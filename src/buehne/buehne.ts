@@ -4,7 +4,7 @@ import '../stil.css';
 import type { Strecke, FahrtKurz, FahrtDetail, Werte, Zustand, Ereignis } from '../kern/typen';
 import { ausFahrt } from '../kern/erzeugen';
 import { bahn, anstiege, fahrzeit, type Bahn } from '../kern/strecke';
-import { grundleistung, lage, zone } from '../kern/coach';
+import { grundleistung, grundFuer, lage, zone } from '../kern/coach';
 import { fmt, zeit, tag } from '../kern/format';
 import { segmente, versuche } from '../kern/segmente';
 import { bestwerte, form, formWort, ftpHinweis, ftpVerlauf, isoTag, meilensteine, serie, tagAus, tagNr, wocheIst, zeitraeume, type FtpPunkt, type ZeitArt } from '../kern/form';
@@ -21,7 +21,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 interface Runde { st: Strecke; rt: Bahn; rtR?: Bahn; best: FahrtKurz | null; zuletzt: string | null; tag: string; min: number; seed: number }
 let runden: Runde[] = [], alleFahrten: FahrtKurz[] = [], pick = 0, ftp = 200, gewicht = 84, koerper = 75;
 let saison: Saison | null = null, plan: Tagesplan | null = null, heuteId: string | null = null;
-let testR: Runde | null = null, rev = false, halten = true, planP = 140, werteJetzt: Werte | null = null;
+let testR: Runde | null = null, rev = false, halten = true, werteJetzt: Werte | null = null;
 /* Bahn der Runde in der gewählten Richtung */
 const rtVon = (r: Runde) => rev && !r.st.test ? (r.rtR || (r.rtR = bahn(r.st, true))) : r.rt;
 const heuteTag = () => tagNr(new Date());
@@ -43,14 +43,13 @@ async function ladeRunden() {
   const hoeher = ftpHinweis(fahrten, heuteTag(), ftp, werte && werte.ftpAm);
   if (hoeher && akt === 'lobby') { werteJetzt = await W.werteSetzen({ ftp: hoeher }); ftp = hoeher; toast('FTP', fmt(hoeher) + ' W', 6000); }
   alleFahrten = fahrten; saison = sa;
-  /* Mit Saison gibt der Tag die Zielleistung vor, ohne sind es 70 % der FTP */
+  /* Mit Saison gibt der Tag die Zielleistung vor, ohne richtet sie sich nach der Fahrzeit der Runde (`leistungFuer`) */
   plan = saison ? tagesplan(saison, fahrten, heuteTag(), ftp, true) : null;
-  const P = planP = plan ? plan.watt : grundleistung(ftp);
   const baue = (st: Strecke): Runde => {
     const rt = bahn(st), eigene = fahrten.filter(f => f.routeId === st.id && !f.rev && f.rolle);
     const best = eigene.filter(f => f.ganz).sort((a, b) => a.dauer - b.dauer)[0] || null;
     const zuletzt = eigene.length ? eigene[eigene.length - 1].start : null;
-    return { st, rt, best, zuletzt, tag: '', min: Math.round(fahrzeit(rt, 0, rt.dist, P, gewicht) / 60), seed: seedOf(st.id) };
+    return { st, rt, best, zuletzt, tag: '', min: Math.round(fahrzeit(rt, 0, rt.dist, leistungFuer(rt), gewicht) / 60), seed: seedOf(st.id) };
   };
   runden = strecken.filter(st => !st.test).map(baue);
   const tb = strecken.find(st => st.test); testR = tb ? { ...baue(tb), min: 25 } : null;
@@ -65,7 +64,7 @@ async function ladeRunden() {
     if (!id && plan.art === 'frei') id = eigen.slice().sort((a, b) => a.min - b.min)[0]?.st.id || null;
     if (!id) {
       const lange = eigen.filter(r => !r.st.gen && !r.st.teil && r.min >= plan!.minuten * 1.4).sort((a, b) => (a.zuletzt || '').localeCompare(b.zuletzt || ''))[0];
-      const neu = (lange && teilrunde(lange.st, plan.minuten, P, gewicht, heuteTag())) || erzeugteRunde(plan.art, plan.minuten, P, gewicht, heuteTag());
+      const neu = (lange && teilrunde(lange.st, plan.minuten, plan.watt, gewicht, heuteTag())) || erzeugteRunde(plan.art, plan.minuten, plan.watt, gewicht, heuteTag());
       id = neu.id;
       if (!runden.some(r => r.st.id === id)) { await W.streckeSpeichern(neu); runden.push(baue(neu)); }
     }
@@ -102,7 +101,7 @@ function fuelleLobby() {
   [...r.st.name].forEach((ch, i) => { const s = document.createElement('span'); s.textContent = ch === ' ' ? ' ' : ch; s.style.animationDelay = (i * .035) + 's'; h.appendChild(s); });
   h.style.fontSize = r.st.name.length > 12 ? `clamp(40px,${Math.max(3.6, 7.4 * 12 / r.st.name.length)}vw,${Math.round(112 * 12 / r.st.name.length)}px)` : '';
   /* in Gegenrichtung zählen Fahrzeit und Rivale dieser Richtung */
-  const rt = rtVon(r), min = rev && !r.st.test ? Math.round(fahrzeit(rt, 0, rt.dist, planP, gewicht) / 60) : r.min;
+  const rt = rtVon(r), min = rev && !r.st.test ? Math.round(fahrzeit(rt, 0, rt.dist, leistungFuer(rt), gewicht) / 60) : r.min;
   const best = rev ? alleFahrten.filter(f => f.routeId === r.st.id && f.rev && f.rolle && f.ganz).sort((a, b) => a.dauer - b.dauer)[0] || null : r.best;
   $('hKm').textContent = fmt(r.rt.dist / 1000, 1); $('hHm').textContent = fmt(r.st.gain); $('hMin').textContent = String(min);
   $('hRival').hidden = !best;
@@ -263,6 +262,9 @@ async function saisonZeile() {
   $('resSa').textContent = teile.join(' · ');
 }
 
+/* Grundleistung einer Runde: der Tag der Saison, sonst nach ihrer Fahrzeit (kurze Runden zügiger) */
+function leistungFuer(rt: Bahn) { return plan ? plan.watt : grundFuer(ftp, fahrzeit(rt, 0, rt.dist, grundleistung(ftp), gewicht) / 60); }
+
 /* ---------- Anzeige während der Fahrt ---------- */
 function anzeige() {
   if (!z || !aktRt) return;
@@ -272,8 +274,12 @@ function anzeige() {
   $('watt').textContent = w == null ? '–' : String(Math.round(w)); $('arc').setAttribute('stroke-dasharray', (clamp((w || 0) / skala, 0, 1) * 688) + ' 917');
   $('watt').style.color = wc; $('arc').style.stroke = wc; $('zone').style.color = wc;
   $('tick').style.transformOrigin = '165px 165px'; $('tick').style.transform = `rotate(${135 + clamp(z.ziel / skala, 0, 1) * 270}deg)`;
-  $('zone').textContent = w == null ? 'Rolle wecken' : (lg === 'ok' ? 'Im Ziel' : lg === 'drunter' ? 'Mehr Druck' : 'Zu viel') + ' · ' + zone(w, z.ftp);
-  $('coachT').textContent = z.test ? `FTP-Test · Stufe ${z.test.stufe}` : (z.coach ? 'Coach' : 'Ziel') + (z.halten ? ' · hält' : '');
+  /* Die Farbe sagt, ob es passt; das Wort nennt nur den Bereich, groß genug für zwei Meter */
+  $('zone').textContent = w == null ? 'Rolle wecken' : zone(w, z.ftp);
+  $('coachT').textContent = z.test ? `FTP-Test · Stufe ${z.test.stufe}` : z.warm > 0 ? `Einrollen · ${zeit(z.warm)}` : (z.coach ? 'Coach' : 'Ziel') + (z.halten ? ' · hält' : '');
+  /* Schnitt der Fahrt unter den Werten */
+  const m = z.mittel, schn = (id: string, v: number | null, st = 0) => { $(id).textContent = v == null ? '\u00a0' : 'Ø ' + fmt(v, st); };
+  $('wattM').textContent = m.w == null ? 'Watt' : `Ø ${fmt(m.w)} Watt`; schn('kmhM', m.kmh, 1); schn('hrM', m.hr); schn('rpmM', m.cad);
   $('coachW').textContent = String(z.ziel);
   $('coach').classList.toggle('on', z.coach); $('pm').classList.toggle('auto', z.coach);
   /* Tempo: hervorgehoben, wenn schnell */

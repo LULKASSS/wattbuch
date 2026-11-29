@@ -1,12 +1,16 @@
 /* Coach: sagt in jeder Sekunde, welche Leistung jetzt passt (Rechnung aus der alten App übernommen).
    Im Flachen eine Grundleistung, die mit der Steigung voraus mitgeht (+5 % je Prozent, höchstens +15 % / −25 %).
    Anstiege sind vorab erkannt: Am Berg gibt es mehr, kurze vertragen viel (+25 %), lange wenig (+8 %); über der FTP
-   nur so viel, wie die Reserve bis hinter die Kuppe hergibt. Am Anfang wird eingerollt. */
+   nur so viel, wie die Reserve bis hinter die Kuppe hergibt. Am Anfang wird kurz eingerollt (je kürzer die Runde,
+   desto kürzer), und auch dabei geht das Ziel schon mit der Steigung. */
 import { clamp, tempoBei } from './physik';
 import { anstiege, gradeAt, type Anstieg, type Bahn } from './strecke';
 export const w5 = (w: number) => Math.round(w / 5) * 5;
 /* Annahme: Grundleistung für eine zügige Runde = 70 % der FTP */
 export const grundleistung = (ftp: number) => w5(ftp * 0.7);
+/* Ohne Saison richtet sich die Grundleistung nach der Fahrzeit: bis 30 min 85 % der FTP, ab 90 min 70 %, dazwischen gleichmäßig.
+   minuten = Fahrzeit der Runde bei 70 % der FTP. */
+export const grundFuer = (ftp: number, minuten: number) => w5(ftp * (0.7 + 0.15 * clamp((90 - minuten) / 60, 0, 1)));
 export const zielEinfach = (basis: number, gradeVoraus: number) => w5(basis * (1 + clamp(gradeVoraus * 0.05, -0.25, 0.15)));
 /* Liegt die Leistung im Ziel (±5 %), darunter oder darüber? */
 export function lage(w: number, ziel: number): 'ok' | 'drunter' | 'drueber' {
@@ -50,8 +54,9 @@ export class Coach {
      Joule (aus dem besten 5-min-Wert, sonst 18 kJ). */
   constructor(readonly rt: Bahn, readonly ftp: number, readonly m: number, public basis: number, public oben: number, readonly wStrich = 18000) {
     this.wbal = wStrich;
-    /* Einrollen: fünf Minuten, bei kurzen Runden höchstens ein Sechstel der Fahrzeit */
-    this.warm = Math.min(300, this.zeit(0, rt.dist, basis) / 6);
+    /* Einrollen: 6 % der Fahrzeit, mindestens 90 s, höchstens 5 min und nie mehr als ein Viertel der Runde */
+    const T = this.zeit(0, rt.dist, basis);
+    this.warm = Math.round(Math.min(300, Math.max(90, T * .06), T / 4));
     this.climbs = anstiege(rt).map(c => { const w = this.amBerg(c.s, c); return { ...c, w, t: this.zeit(c.s, c.top, w) }; });
   }
   zeit(d0: number, d1: number, P: number): number { let t = 0; for (let x = d0; x < d1; x += this.rt.step) { const s = Math.min(this.rt.step, d1 - x); t += s / tempoBei(P, gradeAt(this.rt, x + s / 2), this.m); } return t; }
@@ -71,20 +76,22 @@ export class Coach {
     }
     return w5(Math.max(w, base));
   }
-  private einrollen(el: number) { const a = Math.min(this.ftp * .5, this.basis); return w5(a + (this.basis - a) * clamp(el / Math.max(this.warm, 1), 0, 1)); }
+  private einrollen(el: number) { const a = Math.min(this.ftp * .5, this.basis); return a + (this.basis - a) * clamp(el / Math.max(this.warm, 1), 0, 1); }
+  /* Sekunden, die das Einrollen noch dauert */
+  rest(el: number) { return Math.max(0, this.warm - el); }
   /* Zielleistung an der Stelle d nach el gefahrenen Sekunden */
   ziel(d: number, el: number): number {
     const warm = el < this.warm, ww = this.einrollen(el), c = this.climbs.find(x => d < x.over);
     if (c && d >= c.s) { const cw = this.amBerg(d, c); return warm ? Math.min(cw, w5(ww * 1.25)) : cw; }
-    if (warm) return ww;
     const g = (gradeAt(this.rt, d + 40) + gradeAt(this.rt, d + 100)) / 2;
+    if (warm) return w5(ww * (1 + clamp(.05 * g, -.25, .15)));
     return w5(clamp(this.basis * (1 + clamp(.05 * g, -.25, .15)), this.ftp * .45, Math.max(this.oben, this.basis)));
   }
   /* Was der Coach an dieser Stelle zu sagen hat (jede Ansage nur einmal) */
   ansage(d: number, el: number): CoachAnsage | null {
     const einmal = (k: string, a: CoachAnsage) => this.gesagt.has(k) ? null : (this.gesagt.add(k), a);
     const min = (t: number) => t < 90 ? `${Math.round(t)} s` : `${Math.round(t / 60)} min`;
-    if (el >= 2 && this.warm >= 60 && el < this.warm) { const a = einmal('w', { kopf: 'Coach', text: `Erst einrollen · ${min(this.warm)}` }); if (a) return a; }
+    if (el >= 2 && this.warm >= 60 && el < this.warm) { const a = einmal('w', { kopf: 'Coach', text: `Einrollen · ${min(this.warm)}` }); if (a) return a; }
     const c = this.climbs.find(x => d < x.over);
     if (c && d >= c.s && d < c.top && c.t >= 40) {
       const w = this.ziel(d, el), tOver = this.zeit(d, c.over, w);

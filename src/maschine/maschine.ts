@@ -4,9 +4,9 @@
 import type { Befehl, Ereignis, Ergebnis, Fahrt, Phase, Strecke, Werte, Zustand } from '../kern/typen';
 import { WERTE_START } from '../kern/typen';
 import { schritt, clamp } from '../kern/physik';
-import { bahn, eleAt, gradeAt, anstiege, ausPunkten, type Bahn, type Anstieg } from '../kern/strecke';
+import { bahn, eleAt, gradeAt, anstiege, ausPunkten, fahrzeit, type Bahn, type Anstieg } from '../kern/strecke';
 import { erzeuge, GEN_START, testbahn } from '../kern/erzeugen';
-import { grundleistung, Coach, Rampe } from '../kern/coach';
+import { grundleistung, grundFuer, Coach, Rampe } from '../kern/coach';
 import { Aufnahme, schnitt } from '../kern/aufnahme';
 import { TrittStart, CountAbbruch } from '../kern/start';
 import { Rivale } from '../kern/rivale';
@@ -61,14 +61,21 @@ async function neuLaden() {
   F.basis = F.hand = grundleistung(werte.ftp);
 }
 
-/* basis: Zielleistung des Tages aus der Saison; ohne Saison 70 % der FTP */
+/* Schnitt der Fahrt bis hierher, einmal je aufgenommener Sekunde gerechnet; Puls und Kadenz nur, wo gemessen wurde */
+let mitN = -1, mit = { w: null as number | null, hr: null as number | null, cad: null as number | null };
+function mittel() {
+  const R = F.rec;
+  if (R.n !== mitN) { mitN = R.n; const pos = (a: number[]) => { const b = a.filter(v => v > 0); return b.length ? Math.round(schnitt(b)) : null; }; mit = { w: R.n ? Math.round(schnitt(R.p)) : null, hr: pos(R.hr), cad: pos(R.cad) }; }
+  return { ...mit, kmh: F.t >= 5 ? F.s / F.t * 3.6 : null };
+}
+/* basis: Zielleistung des Tages aus der Saison; ohne Saison nach der Fahrzeit der Runde (85 bis 70 % der FTP) */
 function start(streckeId: string, rev: boolean, durchTritt: boolean, basis?: number, oben?: number, test = false) {
   const st = strecken.find(x => x.id === streckeId);
   if (!st || F.phase !== 'lobby') return;
   if (st.test && !test) { starteTest(durchTritt); return; }
   F.rt = bahn(st, rev); F.climbs = anstiege(F.rt);
   F.haupt = F.climbs.slice().sort((a, b) => b.gain - a.gain)[0] || null;
-  Object.assign(F, { phase: 'count', count: 3, durchTritt, rec: new Aufnahme(), t: 0, s: 0, up: 0, lastAlt: eleAt(F.rt, 0), coach: true, basis: basis && basis >= 60 ? basis : grundleistung(werte.ftp), halten: werte.erg !== false, test: null, stufe: 0, rivale: null, vorn: false, gesagt: {}, ergebnis: null, segs: [], bestzeiten: 0 });
+  Object.assign(F, { phase: 'count', count: 3, durchTritt, rec: new Aufnahme(), t: 0, s: 0, up: 0, lastAlt: eleAt(F.rt, 0), coach: true, basis: basis && basis >= 60 ? basis : grundFuer(werte.ftp, fahrzeit(F.rt, 0, F.rt.dist, grundleistung(werte.ftp), werte.weight + werte.bike) / 60), halten: werte.erg !== false, test: null, stufe: 0, rivale: null, vorn: false, gesagt: {}, ergebnis: null, segs: [], bestzeiten: 0 });
   /* Segmente der Runde mit der bisherigen Bestzeit aus allen früheren Versuchen */
   const rt = F.rt;
   W.laeufe(streckeId, rev).then(l => { if (F.rt === rt) F.segs = segmente(rt).filter(s => s.art === 'anstieg').map(seg => { const v = versuche(seg, l); return { seg, best: v.length ? v[0].zeit : null, n: v.length }; }); });
@@ -198,6 +205,7 @@ function sende() {
     phase: F.phase, pause: F.rec.pause, auto: F.rec.auto, geraete: { ...G.stand },
     w: G.watt, hr: G.puls, cad: G.kadenz, v: F.v, s: F.s, t: F.t, grade: F.rt && F.phase !== 'lobby' ? gradeAt(F.rt, F.s) : 0, up: F.up,
     ziel: ziel(), coach: F.coach, basis: F.basis, ftp: werte.ftp, count: Math.max(0, F.count),
+    warm: ride && F.coach && F.co && !F.test ? F.co.rest(F.t) : 0, mittel: ride || F.phase === 'done' ? mittel() : { w: null, kmh: null, hr: null, cad: null },
     halten: F.halten && F.phase !== 'lobby', test: F.test && F.phase !== 'lobby' ? { stufe: F.test.stufe(F.t) + 1 } : null,
     streckeId: F.rt && F.phase !== 'lobby' ? F.rt.id : null, rev: !!(F.rt && F.rt.rev),
     gs: rv && ride ? rv.ort(F.t) : null, gap: rv && ride ? F.t - rv.wann(F.s) : null, rivaleStart: rv ? rv.start : null,

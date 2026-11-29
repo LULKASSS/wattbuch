@@ -61,8 +61,13 @@ test('Ganze Runde: Countdown, Fahrt, Ergebnis, gespeichert; zweite Runde gegen d
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   await expect(buehne.locator('#rName')).toHaveText('Testrunde');
   await expect(buehne.locator('#watt')).not.toHaveText('0');
-  await expect(buehne.locator('#coachT')).toHaveText('Coach · hält');
+  /* Der Coach rollt kurz ein und sagt das mit der Zeit, die es noch dauert; danach hält die Rolle sein Ziel */
+  await expect(buehne.locator('#coachT')).toHaveText(/^Einrollen · \d:\d\d$/);
   await expect(buehne.locator('#coachW')).toHaveText(/^\d+$/);
+  await expect(buehne.locator('#coachT')).toHaveText('Coach · hält', { timeout: 15_000 });
+  /* Schnitt der Fahrt unter Watt und Tempo */
+  await expect(buehne.locator('#wattM')).toHaveText(/^Ø \d+ Watt$/);
+  await expect(buehne.locator('#kmhM')).toHaveText(/^Ø \d+,\d$/);
   /* Vorgabe: die Rolle hält die Zielleistung; mit h spürt man die Steigung der Strecke (halbe Stärke) */
   await expect.poll(() => maschine.evaluate(() => window.__fakeBle.ergTarget), { timeout: 10_000 }).toBeGreaterThan(50);
   await buehne.keyboard.press('h');
@@ -670,10 +675,10 @@ test('Watt halten und Gegenrichtung: zwei Schalter in der Lobby, Taste h in der 
   await warte(900); await buehne.click('#start');
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   const z = await stand(maschine); expect(z.rev).toBe(true); expect(z.halten).toBe(true);
-  await expect(buehne.locator('#coachT')).toContainText('· hält');
+  await expect(buehne.locator('#coachT')).toHaveText(/^Einrollen · \d:\d\d$/);   // am Anfang steht dort das Einrollen
   await expect.poll(() => maschine.evaluate(() => window.__fakeBle.ergTarget), { timeout: 10_000 }).toBeGreaterThan(50);
   await buehne.keyboard.press('h');
-  await expect(buehne.locator('#coachT')).not.toContainText('hält');
+  await expect.poll(async () => (await stand(maschine)).halten).toBe(false);
   await expect.poll(() => maschine.evaluate(() => window.__fakeBle.ergTarget), { timeout: 10_000 }).toBeNull();   // wieder Steigung
   await expect.poll(async () => (await stand(maschine)).t, { timeout: 15_000 }).toBeGreaterThan(14);
   await buehne.click('#end');

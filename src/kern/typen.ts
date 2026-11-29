@@ -43,6 +43,8 @@ export interface Zustand {
   w: number | null; hr: number | null; cad: number | null;
   v: number; s: number; t: number; grade: number; up: number;
   ziel: number; coach: boolean; basis: number; ftp: number;
+  warm: number;                                     // Sekunden, die der Coach noch einrollen lässt (0 = vorbei)
+  mittel: { w: number | null; kmh: number | null; hr: number | null; cad: number | null };   // Schnitt der Fahrt bis hierher
   halten: boolean;                                  // die Rolle hält die Zielleistung
   test: { stufe: number } | null;                   // FTP-Test läuft
   count: number;

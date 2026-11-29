@@ -83,8 +83,8 @@ body[data-stage=ride] #hud .t{transition-delay:.2s}body[data-stage=ride] #hud .l
 body:not([data-stage=ride]) #hud *{pointer-events:none}
 .hrow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;align-items:start}
 .duel{width:min(420px,40vw);padding:12px 20px 14px;border-radius:16px}
-.duel .h{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--fg2)}
-.duel .h b{font-size:20px;font-weight:600;transition:color .4s}
+.duel .h{display:flex;justify-content:space-between;align-items:baseline;font-size:clamp(13px,1.2vw,17px);color:var(--fg2)}
+.duel .h b{font-size:clamp(20px,2vw,30px);font-weight:600;transition:color .4s}
 .track{position:relative;height:16px;margin-top:8px}
 .track::before{content:"";position:absolute;left:0;right:0;top:7px;height:2px;background:var(--line)}
 .track i{position:absolute;top:0;width:16px;height:16px;margin-left:-8px;border-radius:16px;transition:left .5s linear}
@@ -95,9 +95,14 @@ body[data-stage=ride] #fade{opacity:1}
 .deck{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:clamp(14px,3vw,52px);margin-bottom:64px}
 .grp{display:flex;gap:clamp(14px,2.4vw,38px);padding-bottom:70px}
 .gl{justify-content:flex-end}.gr{justify-content:flex-start}
-.stat{min-width:clamp(62px,7vw,104px);text-align:center;white-space:nowrap}
-.stat b{display:block;font-family:"Sora",sans-serif;font-weight:600;font-size:clamp(24px,2.9vw,40px);line-height:1;letter-spacing:-.035em}
-.stat small{display:block;margin-top:7px;font-size:12.5px;color:var(--fg2);transition:color .5s}
+/* Zahlen und Wörter der Fahrt wachsen mit dem Fenster: lesbar aus zwei Metern, bei 960 px so klein wie nötig */
+#rName{display:block;font-size:clamp(22px,2vw,32px);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rProg{font-size:clamp(14px,1.5vw,22px);color:#E7DCE6;margin-top:4px;white-space:nowrap}
+#clock{font-size:clamp(36px,3.6vw,58px);font-weight:700;line-height:1}
+.stat{min-width:clamp(62px,7vw,132px);text-align:center;white-space:nowrap}
+.stat b{display:block;font-family:"Sora",sans-serif;font-weight:600;font-size:clamp(24px,3.6vw - 7px,58px);line-height:1;letter-spacing:-.035em}
+.stat small{display:block;margin-top:7px;font-size:clamp(12.5px,1.5vw - 2px,22px);color:#E7DCE6;transition:color .5s}
+.stat em{display:block;margin-top:5px;font-style:normal;font-family:"Sora",sans-serif;font-weight:600;font-size:clamp(13px,1.7vw - 2px,25px);line-height:1.15;color:var(--fg);font-variant-numeric:tabular-nums}
 .stat b,#watt,#zone{transition:color .5s}
 #arc{transition:stroke .5s}
 .stat+.stat{position:relative}
@@ -109,11 +114,12 @@ body[data-stage=ride] #fade{opacity:1}
 .gauge .v{position:absolute;left:40px;right:40px;top:54px;text-align:center;border-radius:24px;transition:transform .2s}
 .gauge .v:active{transform:scale(.96)}
 .gauge .v b{display:block;font-size:108px;line-height:1.02;font-weight:600}
-.gauge .unit{display:block;font-size:13px;color:var(--fg2)}
+.gauge .unit{display:block;font-family:"Sora",sans-serif;font-size:21px;font-weight:600;line-height:1.1;color:var(--fg);white-space:nowrap;font-variant-numeric:tabular-nums}
+#zone{display:block;font-size:15px;letter-spacing:.12em;white-space:nowrap}
 #tick{transition:transform .5s var(--ease)}
 .pm{display:flex;justify-content:center;gap:10px;margin-top:8px;align-items:center;font-size:13px;color:var(--fg2)}
 .coach{color:var(--fg);display:inline-flex;align-items:center;gap:9px;height:36px;padding:0 16px 0 13px;border-radius:999px;border:1px solid rgba(246,240,230,.3);background:rgba(16,11,26,.6);font-size:13px;font-weight:600;white-space:nowrap;transition:border-color .3s,background .3s}
-.coach{height:56px;padding:0 22px 0 18px;font-size:15px;gap:11px}
+.coach{height:56px;padding:0 22px 0 18px;font-size:18px;gap:11px;font-variant-numeric:tabular-nums}
 .coach b{color:#fff;font-size:38px;font-weight:600;line-height:1;letter-spacing:-.03em;margin-left:4px;font-variant-numeric:tabular-nums}
 .coach small{font-size:15px;color:var(--fg2);margin-left:-5px}
 #less,#more{flex:none}
@@ -158,6 +164,8 @@ body[data-stage=done] .tags span:nth-child(1){transition-delay:.9s}body[data-sta
 .tags span{height:34px;padding:0 14px;display:inline-flex;align-items:center;border-radius:999px;background:rgba(246,240,230,.1);font-size:13px}
 .res button{margin-top:26px;height:50px;padding:0 32px;border-radius:999px;background:var(--fg);color:var(--ink);font-family:"Sora",sans-serif;font-weight:700;font-size:16px}
 @media (max-width:1180px){.gauge{transform:scale(.74)}.grp{padding-bottom:62px}}
+@media (min-width:1400px) and (min-height:780px){.gauge{transform:scale(1)}}
+@media (min-width:1700px) and (min-height:900px){.gauge{transform:scale(1.12)}}
 @media (max-width:900px){.dock .card:nth-child(n+3),.quest{display:none}.hero h1{font-size:56px}.gauge{transform:scale(.6)}.gr .stat:nth-child(3),.gl .stat:nth-child(3){display:none}}
 
 /* ---------- Neubau: Ergänzungen zum Entwurf ---------- */

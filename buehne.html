@@ -110,27 +110,27 @@
 <div id="fade"></div>
 <div class="layer" id="hud">
   <div class="hrow in t">
-    <div><b class="dsp" id="rName" style="font-size:22px;font-weight:700"></b><div id="rProg" style="font-size:14px;color:#E7DCE6;margin-top:4px"></div></div>
+    <div><b class="dsp" id="rName"></b><div id="rProg"></div></div>
     <div class="glass duel" id="duel"><div class="h"><span>du, <span id="rWhen"></span></span><b class="dsp" id="gap">0:00</b><span>du heute</span></div><div class="track"><i id="dGhost" style="left:50%"></i><i id="dMe" style="left:50%"></i></div></div>
-    <div class="tr"><b class="dsp" id="clock" style="font-size:36px;font-weight:700">0:00</b><button class="endb" id="end"><i></i>Runde beenden</button></div>
+    <div class="tr"><b class="dsp" id="clock">0:00</b><button class="endb" id="end"><i></i>Runde beenden</button></div>
   </div>
   <div class="deck">
     <div class="grp gl in l">
-      <div class="stat"><b id="kmh">0,0</b><small>km/h</small></div>
-      <div class="stat"><b id="hr">–</b><small>Puls</small></div>
-      <div class="stat"><b id="rpm">–</b><small>Kadenz</small></div>
+      <div class="stat"><b id="kmh">0,0</b><small>km/h</small><em id="kmhM">&nbsp;</em></div>
+      <div class="stat"><b id="hr">–</b><small>Puls</small><em id="hrM">&nbsp;</em></div>
+      <div class="stat"><b id="rpm">–</b><small>Kadenz</small><em id="rpmM">&nbsp;</em></div>
     </div>
     <div class="in bm mid">
       <div class="gauge">
         <svg viewBox="0 0 330 330" aria-hidden="true"><g transform="rotate(135 165 165)"><circle cx="165" cy="165" r="146" fill="rgba(7,6,13,.5)" stroke="rgba(246,240,230,.18)" stroke-width="5" stroke-linecap="round" stroke-dasharray="688 917"/><circle id="arc" cx="165" cy="165" r="146" fill="none" stroke="#F3B56B" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 917"/></g><line id="tick" x1="297" y1="165" x2="325" y2="165" stroke="#F6F0E6" stroke-width="4" stroke-linecap="round"/></svg>
-        <button class="v" id="wbtn" aria-label="Coach an oder aus"><span class="lbl" id="zone"></span><b class="dsp" id="watt">0</b><span class="unit">Watt</span></button>
+        <button class="v" id="wbtn" aria-label="Coach an oder aus"><span class="lbl" id="zone"></span><b class="dsp" id="watt">0</b><span class="unit" id="wattM">Watt</span></button>
       </div>
       <div class="pm auto" id="pm"><button id="less" aria-label="10 Watt weniger">−</button><button class="coach on" id="coach"><i></i><span id="coachT">Coach</span><b class="dsp" id="coachW"></b><small>W</small></button><button id="more" aria-label="10 Watt mehr">+</button></div>
     </div>
     <div class="grp gr in r">
-      <div class="stat"><b id="grade">0,0 %</b><small id="gWord">flach</small></div>
-      <div class="stat"><b id="left">0,0</b><small>km übrig</small></div>
-      <div class="stat"><b id="up">0</b><small>Höhenmeter</small></div>
+      <div class="stat"><b id="grade">0,0 %</b><small id="gWord">flach</small><em>&nbsp;</em></div>
+      <div class="stat"><b id="left">0,0</b><small>km übrig</small><em>&nbsp;</em></div>
+      <div class="stat"><b id="up">0</b><small>Höhenmeter</small><em>&nbsp;</em></div>
     </div>
   </div>
   <canvas id="prof" class="in bm"></canvas>

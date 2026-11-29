@@ -118,18 +118,29 @@ describe('Die Runde zum Tag', () => {
 });
 
 /* ---------- Schritt 6: voller Coach und FTP-Test ---------- */
-import { Coach, Rampe } from '../../src/kern/coach';
+import { Coach, Rampe, grundFuer } from '../../src/kern/coach';
 import { testbahn } from '../../src/kern/erzeugen';
 import { anstiege, gradeAt } from '../../src/kern/strecke';
 
 describe('Coach', () => {
   const rt = bahn(erzeuge('berg', 23)), neu = () => new Coach(rt, 200, 84, 140, 180);
-  it('rollt erst ein, bei kurzen Runden kürzer', () => {
-    const c = neu();
-    expect(c.warm).toBe(300); expect(c.ziel(0, 0)).toBe(100); expect(c.ziel(0, 150)).toBe(120);
-    const kurz: Strecke = { id: 'k', name: 'k', dist: 3000, step: 25, gain: 0, ele: Array(121).fill(100), line: [[50, 10], [50.02, 10]] };
-    const k = new Coach(bahn(kurz), 200, 84, 140, 180);
-    expect(k.warm).toBeLessThan(90); expect(k.ziel(2900, 400)).toBe(140);
+  it('rollt kurz ein: 6 % der Fahrzeit, mindestens 90 s, höchstens 5 min, nie mehr als ein Viertel der Runde', () => {
+    const c = neu(), flach = (km: number): Strecke => ({ id: 'k', name: 'k', dist: km * 1000, step: 25, gain: 0, ele: Array(km * 40 + 1).fill(100), line: [[50, 10], [50.02, 10]] });
+    expect(c.warm).toBeGreaterThanOrEqual(90); expect(c.warm).toBeLessThanOrEqual(300);
+    const k = new Coach(bahn(flach(2)), 200, 84, 140, 180), m = new Coach(bahn(flach(15)), 200, 84, 140, 180), l = new Coach(bahn(flach(60)), 200, 84, 140, 180);
+    expect(k.warm).toBeLessThan(90); expect(m.warm).toBeGreaterThanOrEqual(90); expect(m.warm).toBeLessThan(180); expect(l.warm).toBe(300);
+    /* im Flachen von der halben FTP gleichmäßig hoch zur Grundleistung, danach ist Schluss mit Einrollen */
+    expect(m.ziel(0, 0)).toBe(100); expect(m.ziel(500, m.warm / 2)).toBe(120); expect(m.ziel(1000, m.warm)).toBe(140);
+    expect(m.rest(0)).toBe(m.warm); expect(m.rest(m.warm + 5)).toBe(0); expect(k.ziel(1900, 400)).toBe(140);
+  });
+  it('geht schon beim Einrollen mit der Steigung', () => {
+    const c = neu(); let auf = 0, eben = 0;
+    for (let d = 0; d < rt.dist - 200; d += 25) { const g = (gradeAt(rt, d + 40) + gradeAt(rt, d + 100)) / 2, frei = !c.climbs.some(x => d >= x.s && d < x.over); if (!auf && frei && g > 2) auf = d; if (!eben && frei && Math.abs(g) < .3) eben = d; }
+    expect(auf).toBeGreaterThan(0); expect(eben).toBeGreaterThan(0);
+    expect(c.ziel(auf, 30)).toBeGreaterThan(c.ziel(eben, 30));
+  });
+  it('ohne Saison richtet sich die Grundleistung nach der Fahrzeit', () => {
+    expect(grundFuer(200, 20)).toBe(170); expect(grundFuer(200, 30)).toBe(170); expect(grundFuer(200, 60)).toBe(155); expect(grundFuer(200, 90)).toBe(140); expect(grundFuer(200, 180)).toBe(140);
   });
   it('am Berg mehr als im Flachen, nie über dem Deckel, bergab weniger', () => {
     const c = neu(), berg = c.climbs.slice().sort((a, b) => b.gain - a.gain)[0];
@@ -152,7 +163,7 @@ describe('Coach', () => {
   });
   it('sagt jede Sache einmal: einrollen, Leistung am Fuß, kurz vor oben, danach erholen', () => {
     const c = neu(), berg = c.climbs.slice().sort((a, b) => b.gain - a.gain)[0];
-    expect(c.ansage(10, 3)!.text).toMatch(/^Erst einrollen · 5 min$/); expect(c.ansage(20, 4)).toBeNull();
+    expect(c.ansage(10, 3)!.text).toMatch(/^Einrollen · \d+ (s|min)$/); expect(c.ansage(20, 4)).toBeNull();
     expect(c.ansage(berg.s + 10, 900)!.text).toMatch(/^Jetzt \d+ W · \d+ (s|min) bis oben$/); expect(c.ansage(berg.s + 30, 905)).toBeNull();
     expect(c.ansage(berg.top - 30, 1500)!.text).toMatch(/^Noch \d+ s drücken$/);
   });
