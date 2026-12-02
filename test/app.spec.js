@@ -33,6 +33,13 @@ async function starte(dir, tempo = 1, env = {}) {
 }
 const phase = m => m.evaluate(() => window.__wb.z.phase);
 const stand = m => m.evaluate(() => window.__wb.z);
+/* Nach der Fahrt: kein Ergebnisbild, oben rechts steht, was sie gebracht hat; die Fahrten sind offen, mit ihr */
+const nachFahrt = async (b, kopf, timeout = 60_000) => {
+  await expect(b.locator('body')).toHaveAttribute('data-sicht', 'fahrten', { timeout }); await expect(b.locator('body')).toHaveAttribute('data-fahrt', '1');
+  await expect(b.locator('.toast[data-art=ergebnis]').last()).toContainText(kopf);
+  await expect(b.locator('.fh.on')).toHaveCount(1);
+};
+const zurLobby = async b => { await b.click('nav button[data-s=lobby]'); await expect(b.locator('body')).toHaveAttribute('data-sicht', 'lobby'); };
 const fahrten = dir => { const d = path.join(dir, 'daten', 'fahrten'); return fs.existsSync(d) ? fs.readdirSync(d).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'))) : []; };
 
 test('Erster Start: drei erzeugte Runden, Geräte verbinden sich von selbst, Runde wählen', async () => {
@@ -72,15 +79,14 @@ test('Ganze Runde: Countdown, Fahrt, Ergebnis, gespeichert; zweite Runde gegen d
   await expect.poll(() => maschine.evaluate(() => window.__fakeBle.ergTarget), { timeout: 10_000 }).toBeGreaterThan(50);
   await buehne.keyboard.press('h');
   await expect.poll(() => maschine.evaluate(() => window.__fakeBle.grade), { timeout: 15_000 }).toBeGreaterThan(1);
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'done', { timeout: 60_000 });
-  await expect(buehne.locator('#resL')).toHaveText('Erste Zeit');
+  await nachFahrt(buehne, 'Erste Zeit');
   const erste = fahrten(dir); expect(erste).toHaveLength(1);
   const r = erste[0]; expect(r.ganz).toBe(true); expect(r.routeId).toBe('test-kurz'); expect(r.route).toBe('Testrunde'); expect(r.app).toBe('neu');
   expect(r.p.length).toBeGreaterThan(200); expect(r.dist.length).toBe(r.p.length); expect(r.dist.at(-1)).toBeGreaterThan(2990); expect(r.gain).toBeGreaterThan(35);
   expect(fs.existsSync(path.join(dir, 'daten', 'laufend.jsonl'))).toBe(false);
 
-  await buehne.click('#home');
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'lobby');
+  await expect(buehne.locator('.fh.on')).toContainText('Testrunde');
+  await zurLobby(buehne);
   await expect(buehne.locator('#hRival')).toBeVisible();   // der Versuch von eben ist jetzt der Rivale
   /* nach der Runde startet Weitertreten keine neue */
   await maschine.evaluate(() => { window.__simFahrer.aus = true; window.__fakeBle.set({ power: 150, cad: 85 }); });
@@ -90,9 +96,8 @@ test('Ganze Runde: Countdown, Fahrt, Ergebnis, gespeichert; zweite Runde gegen d
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   await expect(buehne.locator('#duel')).not.toHaveClass(/leer/);
   await expect.poll(async () => (await stand(maschine)).gap, { timeout: 30_000 }).toBeLessThan(-2);   // schneller als beim ersten Mal
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'done', { timeout: 60_000 });
-  await expect(buehne.locator('#resL')).toHaveText('Neue Bestzeit');
-  await expect(buehne.locator('#resP')).toContainText('vor dir vom');
+  await nachFahrt(buehne, 'Neue Bestzeit');
+  await expect(buehne.locator('.toast[data-art=ergebnis]')).toContainText('vor dir vom');
   expect(fahrten(dir)).toHaveLength(2);
   expect(probleme).toEqual([]);
   await app.close(); fs.rmSync(dir, { recursive: true, force: true });
@@ -106,8 +111,11 @@ test('Coach aus und an, Plus und Minus, Pfeiltasten, Pause, Auto-Pause, Runde be
   const basis = (await stand(maschine)).basis;
   await buehne.keyboard.press('ArrowUp');   // Coach an: Pfeil hebt sein Niveau
   await expect.poll(async () => (await stand(maschine)).basis).toBe(basis + 5);
+  /* der Coach steht oben rechts unter der Uhr: an = Knopf leuchtet, kein − und + */
+  await expect(buehne.locator('.tr #coach')).toHaveClass(/on/); await expect(buehne.locator('#more')).toBeHidden();
   await buehne.click('#wbtn');              // Klick auf die Watt-Zahl schaltet den Coach aus
   await expect(buehne.locator('#pm')).not.toHaveClass(/auto/);
+  await expect(buehne.locator('#coach')).not.toHaveClass(/on/); await expect(buehne.locator('#more')).toBeVisible();
   const ziel = (await stand(maschine)).ziel;
   const zielIst = async soll => expect.poll(async () => (await stand(maschine)).ziel).toBe(soll);
   await buehne.click('#more'); await zielIst(ziel + 10);
@@ -132,7 +140,7 @@ test('Coach aus und an, Plus und Minus, Pfeiltasten, Pause, Auto-Pause, Runde be
   await expect(buehne.locator('body')).not.toHaveClass(/paused/, { timeout: 15_000 });
 
   await buehne.click('#end');
-  await expect(buehne.locator('#resL')).toHaveText('Runde beendet');
+  await nachFahrt(buehne, 'Runde beendet');
   const [r] = fahrten(dir); expect(r.ganz).toBe(false); expect(r.p.every(v => v >= 5 || true)).toBe(true); expect(r.p.length).toBeGreaterThan(12);
   expect(probleme).toEqual([]);
   await app.close(); fs.rmSync(dir, { recursive: true, force: true });
@@ -260,7 +268,7 @@ test('Konto: alte Fahrten sind da und werden Rivale, neue Fahrt geht ins Konto u
   await buehne.click('#start');
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   await expect(buehne.locator('#rWhen')).toHaveText('12. Oktober');
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'done', { timeout: 60_000 });
+  await nachFahrt(buehne, '');
   await expect.poll(() => zeilen.length, { timeout: 15_000 }).toBe(4);
   const neu = zeilen.find(z => z.data && z.data.app === 'neu');
   expect(neu.data.routeId).toBe('test-kurz'); expect(neu.data.route).toBe('Testrunde'); expect(neu.data.ganz).toBe(true); expect(neu.data.p.length).toBe(neu.data.dist.length); expect(neu.start).toBe(neu.data.start); expect(neu.geloescht).toBe(false);
@@ -268,7 +276,7 @@ test('Konto: alte Fahrten sind da und werden Rivale, neue Fahrt geht ins Konto u
   expect((await stand(maschine)).ftp).toBe(240);
   /* die neue Tabelle gibt es in diesem Konto noch nicht: einmal gefragt, kein Fehler, der Abgleich läuft trotzdem durch */
   expect(K.log.filter(l => l.includes('wattbuch_dokumente'))).toEqual(['GET /rest/v1/wattbuch_dokumente']);
-  await buehne.click('#home'); await buehne.click('#lvlB'); await expect(buehne.locator('#kSt')).toContainText('abgeglichen');
+  await zurLobby(buehne); await buehne.click('#lvlB'); await expect(buehne.locator('#kSt')).toContainText('abgeglichen');
   /* eigene Sicherung: Wattbuch-Fahrten ja, Strava-Fahrten nein, Strecke ja */
   const sich = path.join(dir, 'Sicherung');
   await expect.poll(() => fs.readdirSync(path.join(sich, 'fahrten')).sort(), { timeout: 10_000 }).toEqual([alt.id + '.json', neu.id + '.json'].sort());
@@ -448,21 +456,23 @@ test('Strava: verbinden, meistgefahrene Runde wird Strecke, Fahrt geht von selbs
   /* Runde fahren: geht nach der Wartezeit von selbst hoch und wird zum Virtual Ride */
   await buehne.locator('#cards .card', { hasText: 'Testrunde' }).click(); await warte(600);
   await buehne.click('#start');
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'done', { timeout: 60_000 });
-  await expect(buehne.locator('#resS')).toHaveText('geht gleich zu Strava');
-  await expect(buehne.locator('#resS')).toHaveText('liegt bei Strava', { timeout: 15_000 });
+  await nachFahrt(buehne, '');
+  const sv1 = buehne.locator('.toast[data-art=strava]');
+  await expect(sv1).toContainText('wird gleich hochgeladen'); await expect(sv1.locator('button')).toBeVisible();
+  await expect(sv1.locator('b')).toHaveText('hochgeladen', { timeout: 15_000 }); await expect(sv1).toHaveClass(/gut/); await expect(sv1.locator('button')).toBeHidden();
   const [r] = fahrten(dir), up = sv.seen.uploads[0];
   expect(r.strava.state).toBe('ok'); expect(r.strava.vr).toBe(true); expect(r.strava.url).toBe('https://www.strava.com/activities/987654321');
   for (const s of ['name="data_type"', 'tcx', 'name="trainer"', 'Testrunde', '<ns3:Watts>', 'wattbuch-' + r.id, 'Normalized Power']) expect(up.body).toContain(s);
   expect(sv.seen.sports).toEqual([{ id: '987654321', body: { sport_type: 'VirtualRide', trainer: true } }]);
   expect(sv.seen.uploads).toHaveLength(1);
-  /* zweite Fahrt: Hochladen im Ergebnisbild abbrechen */
-  await buehne.click('#home'); await maschine.evaluate(() => { window.__simFahrer.faktor = 1.3; });
+  /* zweite Fahrt: Hochladen im Hinweis abbrechen */
+  await zurLobby(buehne); await maschine.evaluate(() => { window.__simFahrer.faktor = 1.3; });
   await buehne.locator('#cards .card', { hasText: 'Testrunde' }).click(); await warte(600);
   await buehne.click('#start');
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'done', { timeout: 60_000 });
-  await buehne.click('#resS');
-  await expect(buehne.locator('#resS')).toHaveText('nicht bei Strava');
+  await nachFahrt(buehne, '');
+  const sv2 = buehne.locator('.toast[data-art=strava]', { hasText: 'wird gleich hochgeladen' });
+  await sv2.locator('button').click();
+  await expect(buehne.locator('.toast[data-art=strava]', { hasText: 'nicht hochgeladen' })).toBeVisible();
   await warte(2500); expect(sv.seen.uploads).toHaveLength(1);
   expect(probleme).toEqual([]);
   await app.close(); sv.zu(); fs.rmSync(dir, { recursive: true, force: true });
@@ -531,12 +541,11 @@ test('Rivalen und Fahrten: Segmente mit Bestzeit und Versuchen, Segment-Bestzeit
   const gesagt = []; await buehne.exposeFunction('__merk', t => gesagt.push(t));
   await buehne.evaluate(() => new MutationObserver(m => m.forEach(x => x.addedNodes.forEach(n => window.__merk(n.textContent)))).observe(document.getElementById('toasts'), { childList: true }));
   await buehne.click('#start');
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'done', { timeout: 60_000 });
+  await nachFahrt(buehne, 'Neue Bestzeit');
   expect(gesagt.some(t => /Anstieg · 0,\d km.*Bestzeit \d:\d\d/.test(t))).toBe(true);
   expect(gesagt.some(t => /Segment geschafft.*schneller als je zuvor/.test(t))).toBe(true);
-  await expect(buehne.locator('#resL')).toHaveText('Neue Bestzeit');
-  await expect(buehne.locator('#resB')).toHaveText('1 Segment-Bestzeit');
-  await buehne.click('#home');
+  await expect(buehne.locator('.toast[data-art=segmente]')).toHaveText(/Segmente\s*1 Bestzeit/);
+  await zurLobby(buehne);
   await expect(buehne.locator('#hName')).toHaveText('Testrunde');   // oben steht die Runde, die zuletzt gefahren wurde
   await buehne.click('nav button[data-s=rivalen]');
   await expect(buehne.locator('.rv .n').first()).toHaveText('2×'); await expect(buehne.locator('.rv .n').nth(1)).toHaveText('3×');
@@ -585,10 +594,13 @@ test('Saison: Ziel nennen, der Tag gibt Runde und Zielleistung vor, Ergebnis zei
   await buehne.click('#start');
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   expect((await stand(maschine)).basis).toBe(watt);
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'done', { timeout: 60_000 });
-  await expect(buehne.locator('#resSa')).toHaveText(/^Woche 1 · Wochenziel zu \d+ %$/, { timeout: 10_000 });
-  await buehne.click('#home');
+  await nachFahrt(buehne, '');
+  await expect(buehne.locator('.toast[data-art=saison]')).toHaveText(/^Woche 1\s*Wochenziel (zu \d+ %|geschafft)$/, { timeout: 10_000 });
+  await zurLobby(buehne);
+  /* vorn steht jetzt die Runde, die zuletzt gefahren wurde, auch mit Saison; die erzeugte ist wieder weg */
+  await expect(buehne.locator('#hName')).toHaveText('Testrunde');
   await expect(buehne.locator('#hTag')).toHaveText('Heute geschafft');
+  await expect.poll(() => fs.readdirSync(path.join(dir, 'daten', 'strecken')).map(f => JSON.parse(fs.readFileSync(path.join(dir, 'daten', 'strecken', f), 'utf8'))).filter(s => s.plan).length).toBe(0);
   await buehne.click('nav button[data-s=start]');
   await expect(buehne.locator('#saHeute')).toHaveText('Geschafft'); await expect(buehne.locator('#saWoche')).toHaveText('1 von 3 Fahrten');
   await expect(buehne.locator('#saTage .tg.heute')).toHaveClass(/fertig/); await expect(buehne.locator('#saHeuteB')).toHaveClass(/fertig/);
@@ -646,15 +658,13 @@ test('FTP-Test: Rampe an der Rolle, Ergebnis wird die neue FTP', async () => {
   expect((await stand(maschine)).ziel).toBeGreaterThanOrEqual(100);
   await expect.poll(() => maschine.evaluate(() => window.__fakeBle.ergTarget), { timeout: 10_000 }).toBeGreaterThanOrEqual(100);   // die Rolle hält die Stufe
   await buehne.keyboard.press('ArrowUp'); await buehne.keyboard.press('c');   // im Test ohne Wirkung
-  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'done', { timeout: 80_000 });
-  await expect(buehne.locator('#resL')).toHaveText('FTP-Test');
+  await nachFahrt(buehne, 'FTP-Test', 80_000);
   const [r] = fahrten(dir);
   expect(r.name).toBe('FTP-Test'); expect(r.routeId).toBeNull(); expect(r.route).toBeNull(); expect(r.ftpTest.before).toBe(200);
   expect(r.ftpTest.best).toBeGreaterThan(290); expect(r.ftpTest.best).toBeLessThanOrEqual(312); expect(r.ftpTest.ftp).toBe(Math.round(r.ftpTest.best * .75));
-  await expect(buehne.locator('#resT')).toHaveText(r.ftpTest.ftp + ' W');
-  await expect(buehne.locator('#resP')).toHaveText(`Beste Minute ${r.ftpTest.best} W · vorher 200 W`);
+  await expect(buehne.locator('.toast[data-art=ergebnis]')).toContainText(`${r.ftpTest.ftp} W · beste Minute ${r.ftpTest.best} W`);
   expect(JSON.parse(fs.readFileSync(path.join(dir, 'daten', 'werte.json'), 'utf8')).ftp).toBe(r.ftpTest.ftp);
-  await buehne.click('#home');
+  await zurLobby(buehne);
   await expect(buehne.locator('#stufe')).toHaveText(r.ftpTest.ftp + ' W');
   await expect(buehne.locator('#hName')).toHaveText('Testrunde'); await expect(buehne.locator('#hRival')).toBeHidden();
   await buehne.click('nav button[data-s=start]');
@@ -682,9 +692,9 @@ test('Watt halten und Gegenrichtung: zwei Schalter in der Lobby, Taste h in der 
   await expect.poll(() => maschine.evaluate(() => window.__fakeBle.ergTarget), { timeout: 10_000 }).toBeNull();   // wieder Steigung
   await expect.poll(async () => (await stand(maschine)).t, { timeout: 15_000 }).toBeGreaterThan(14);
   await buehne.click('#end');
-  await expect(buehne.locator('#resL')).toHaveText('Runde beendet');
+  await nachFahrt(buehne, 'Runde beendet');
   const [r] = fahrten(dir); expect(r.rev).toBe(true); expect(r.route).toBe('Testrunde (umgekehrt)');
-  await buehne.click('#home');
+  await zurLobby(buehne);
   await expect(buehne.locator('#oRev')).not.toHaveClass(/on/); await expect(buehne.locator('#oHalt')).toHaveClass(/on/);
   expect(probleme).toEqual([]);
   await app.close(); fs.rmSync(dir, { recursive: true, force: true });

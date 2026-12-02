@@ -1,7 +1,7 @@
 /* Bühne: das sichtbare Fenster. Zeigt die Welt und die Anzeige und schickt Befehle an den Maschinenraum.
    Hier wird nichts aufgenommen und nichts gerechnet, was die Fahrt ausmacht: Hängt die Grafik, läuft die Fahrt weiter. */
 import '../stil.css';
-import type { Strecke, FahrtKurz, FahrtDetail, Werte, Zustand, Ereignis } from '../kern/typen';
+import type { Strecke, FahrtKurz, FahrtDetail, Werte, Zustand, Ereignis, Ergebnis } from '../kern/typen';
 import { ausFahrt } from '../kern/erzeugen';
 import { bahn, anstiege, fahrzeit, type Bahn } from '../kern/strecke';
 import { grundleistung, grundFuer, lage, zone } from '../kern/coach';
@@ -46,17 +46,22 @@ async function ladeRunden() {
   /* Mit Saison gibt der Tag die Zielleistung vor, ohne richtet sie sich nach der Fahrzeit der Runde (`leistungFuer`) */
   plan = saison ? tagesplan(saison, fahrten, heuteTag(), ftp, true) : null;
   const baue = (st: Strecke): Runde => {
-    const rt = bahn(st), eigene = fahrten.filter(f => f.routeId === st.id && !f.rev && f.rolle);
+    const rt = bahn(st), alle = fahrten.filter(f => f.routeId === st.id && f.rolle), eigene = alle.filter(f => !f.rev);
     const best = eigene.filter(f => f.ganz).sort((a, b) => a.dauer - b.dauer)[0] || null;
-    const zuletzt = eigene.length ? eigene[eigene.length - 1].start : null;
+    const zuletzt = alle.length ? alle[alle.length - 1].start : null;   // in beiden Richtungen
     return { st, rt, best, zuletzt, tag: '', min: Math.round(fahrzeit(rt, 0, rt.dist, leistungFuer(rt), gewicht) / 60), seed: seedOf(st.id) };
   };
   runden = strecken.filter(st => !st.test).map(baue);
   const tb = strecken.find(st => st.test); testR = tb ? { ...baue(tb), min: 25 } : null;
   let heute: Runde | undefined;
+  /* Die Runde, die zuletzt gefahren wurde, steht vorn (auch mit Saison; der Tag gibt dann nur die Zielleistung vor) */
+  const gefahren = runden.filter(r => r.zuletzt && !r.st.plan).sort((a, b) => b.zuletzt!.localeCompare(a.zuletzt!))[0];
   /* Tag des FTP-Tests: die flache Bahn ist die Runde für heute */
   if (plan && plan.art === 'test' && testR) { runden.push(testR); heute = testR; }
-  else if (plan) {
+  else if (gefahren) {
+    for (const r of runden.filter(r => r.st.plan)) W.streckeWeg(r.st.id);
+    runden = runden.filter(r => !r.st.plan); heute = gefahren;
+  } else if (plan) {
     /* Die Runde zum Tag: eine eigene, die zur Dauer passt; sonst ein Stück einer langen eigenen Strecke; sonst eine
        erzeugte. Was für einen früheren Tag angelegt und nie gefahren wurde, verschwindet wieder. */
     const eigen = runden.filter(r => !r.st.plan), kand = eigen.map(r => ({ id: r.st.id, min: r.min, zuletzt: r.zuletzt }));
@@ -72,10 +77,9 @@ async function ladeRunden() {
     runden = runden.filter(r => !r.st.plan || r.st.id === id);
     heute = runden.find(r => r.st.id === id);
   } else {
-    /* Ohne Saison: die Runde, die zuletzt gefahren wurde; ist noch keine gefahren, die kürzeste bis 90 Minuten */
-    const gefahren = runden.filter(r => r.zuletzt).sort((a, b) => b.zuletzt!.localeCompare(a.zuletzt!))[0];
+    /* Noch keine gefahren und keine Saison: die kürzeste bis 90 Minuten */
     const kurz = runden.filter(r => r.min <= 90), wahl = kurz.length ? kurz : runden;
-    heute = gefahren || wahl.slice().sort((a, b) => a.min - b.min)[0];
+    heute = wahl.slice().sort((a, b) => a.min - b.min)[0];
   }
   const heuteT = !plan ? 'Heute für dich' : plan.art === 'frei' ? (plan.erledigt ? 'Heute geschafft' : 'Heute frei') : plan.art === 'test' ? 'Heute · FTP-Test' : `Heute · ${ART[plan.art].name} · ${plan.watt} W`;
   for (const r of runden) r.tag = r === heute ? heuteT : r.best ? 'Rivale wartet' : '';
@@ -184,10 +188,12 @@ $('oRev').onclick = () => { if (akt !== 'lobby' || !runden[pick]) return; rev = 
 $('oHalt').onclick = async () => { halten = !halten; $('oHalt').classList.toggle('on', halten); await W.werteSetzen({ erg: halten }); };
 
 /* ---------- Einblendungen ---------- */
-function toast(l: string, b: string, ms = 3600) {
-  const e = document.createElement('div'); e.className = 'toast'; e.innerHTML = '<span class="lbl"></span><b></b>'; e.firstChild!.textContent = l; e.lastChild!.textContent = b; $('toasts').appendChild(e);
-  setTimeout(() => { e.classList.add('out'); setTimeout(() => e.remove(), 600); }, ms);
+function toast(l: string, b: string, ms = 3600, art = '', gut = false) {
+  const e = document.createElement('div'); e.className = 'toast' + (gut ? ' gut' : ''); e.innerHTML = '<span class="lbl"></span><b></b>'; e.firstChild!.textContent = l; e.lastChild!.textContent = b;
+  if (art) e.dataset.art = art; $('toasts').appendChild(e);
+  if (ms) ausblenden(e, ms); return e;
 }
+function ausblenden(e: HTMLElement, ms: number) { setTimeout(() => { e.classList.add('out'); setTimeout(() => e.remove(), 600); }, ms); }
 function gross(t: string) { const e = $('bigT'); e.textContent = t; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
 W.aufEreignis((e: Ereignis) => { if (e.art === 'gross') gross(e.text); else toast(e.kopf || '', e.text, e.ms); });
 
@@ -199,9 +205,15 @@ function setzeAkt(a: Akt) {
     const ring = $('ring'); ring.style.transition = 'none'; ring.style.strokeDashoffset = '817'; void ring.getBoundingClientRect(); ring.style.transition = 'stroke-dashoffset 3s linear'; ring.style.strokeDashoffset = '0';
   }
   if (a !== 'lobby') { blatt(null); pop(null); }
-  if (a === 'done') ergebnis();
   if (a !== 'lobby' && sicht !== 'lobby') setzeSicht('lobby');
-  if (a === 'lobby' && vor === 'done') ladeRunden().then(i => { pick = i; rev = false; baueKarten(); fuelleLobby(); zeige(pick); });
+  /* Kommt die gespeicherte Fahrt nicht, geht es trotzdem zurück (aufgenommen ist sie im Journal) */
+  if (a === 'done') setTimeout(() => { if (akt === 'done') W.befehl({ was: 'lobby' }); }, 8000);
+  /* Nach der Fahrt: gleich in die Fahrten, die eben gefahrene offen; vorn steht jetzt ihre Runde */
+  if (a === 'lobby' && vor === 'done') ladeRunden().then(i => {
+    pick = i; rev = false; baueKarten(); fuelleLobby();
+    const id = nachFahrt; nachFahrt = '';
+    if (id && alleFahrten.some(f => f.id === id)) { if (runden[pick]) wahl(runden[pick]); setzeSicht('fahrten'); oeffneFahrt(id); } else zeige(pick);
+  });
 }
 let cntVor = 0;
 W.aufZustand((n: Zustand) => {
@@ -218,7 +230,7 @@ W.aufZustand((n: Zustand) => {
   }
   if (!n.streckeId) aktRt = null;
   setzeAkt(n.phase === 'done' && !n.ergebnis ? 'lobby' : n.phase);
-  if (n.phase === 'done' && n.ergebnis && n.ergebnis.id && n.ergebnis.id !== resId) { resId = n.ergebnis.id; stravaMarke(n.ergebnis.strava); saisonZeile(); }
+  if (n.phase === 'done' && n.ergebnis && n.ergebnis.id && n.ergebnis.id !== resId) { resId = nachFahrt = n.ergebnis.id; ergebnis(n.ergebnis); W.befehl({ was: 'lobby' }); }
   if (n.phase === 'count') { const c = Math.max(1, Math.ceil(n.count)); if (c !== cntVor) { cntVor = c; const e = $('cnt'); e.textContent = String(c); e.classList.remove('t'); void e.offsetWidth; e.classList.add('t'); } } else cntVor = 0;
   document.body.classList.toggle('paused', n.phase === 'ride' && n.pause);
   $('pauseT').textContent = n.auto ? 'Lostreten oder Leertaste' : 'Leertaste';
@@ -231,35 +243,25 @@ function geraete(n: Zustand) {
   $('devT').textContent = g.rolle !== 'an' ? (gemerkt.rolle || g.rolle === 'sucht' ? 'Rolle wecken' : 'Rolle verbinden') : an.join(', ') + ' bereit';
   if (document.body.dataset.blatt === 'geraete') zeigeGeraete();
 }
-function ergebnis() {
-  const e = z && z.ergebnis; if (!e) return;
-  if (e.ftpTest !== undefined) {   // FTP-Test: die neue FTP groß, daneben die beste Minute
-    const f = e.ftpTest; $('resL').textContent = 'FTP-Test'; $('resT').textContent = f ? fmt(f.ftp) + ' W' : zeit(e.zeit);
-    $('resP').textContent = f ? `Beste Minute ${fmt(f.best)} W · vorher ${fmt(f.vorher)} W` : 'Zu kurz für ein Ergebnis';
-    $('resSa').textContent = ''; $('resW').textContent = 'Ø ' + fmt(e.avgW) + ' W'; $('resK').textContent = zeit(e.zeit); $('resH').textContent = ''; $('resB').textContent = '';
-    if (e.id && e.id !== resId) { resId = e.id; stravaMarke(e.strava); saisonZeile(); } else if (!e.id) { resId = null; stravaMarke(null); }
-    return;
+/* Nach der Fahrt kein eigenes Bild: oben rechts, was sie gebracht hat und ob sie zu Strava geht */
+function ergebnis(e: Ergebnis) {
+  if (e.ftpTest !== undefined) {   // FTP-Test: die neue FTP, daneben die beste Minute
+    const f = e.ftpTest; toast('FTP-Test', f ? `${fmt(f.ftp)} W · beste Minute ${fmt(f.best)} W` : 'Zu kurz für ein Ergebnis', 9000, 'ergebnis', !!f && f.ftp > f.vorher);
+  } else {
+    const a = e.abstand, gleich = a != null && Math.abs(a) < 1, sek = (n: number) => fmt(Math.abs(n)) + (Math.abs(Math.round(n)) === 1 ? ' Sekunde' : ' Sekunden');
+    const kopf = !e.ganz ? 'Runde beendet' : a == null ? 'Erste Zeit' : gleich ? 'Gleichauf' : a < 0 ? 'Neue Bestzeit' : 'Knapp dahinter';
+    const text = !e.ganz ? `${fmt(e.km, 1)} km in ${zeit(e.zeit)}` : a == null || !e.rivale ? `${zeit(e.zeit)} · ab jetzt dein Rivale` : `${zeit(e.zeit)} · ` + (gleich ? 'Kopf an Kopf mit dir vom ' + tag(e.rivale.start) : sek(a) + (a < 0 ? ' vor dir vom ' : ' hinter dir vom ') + tag(e.rivale.start));
+    toast(kopf, text, 9000, 'ergebnis', !!e.ganz && a != null && a < 0);
+    if (e.bestzeiten) toast('Segmente', e.bestzeiten === 1 ? '1 Bestzeit' : e.bestzeiten + ' Bestzeiten', 9000, 'segmente', true);
   }
-  const a = e.abstand, gleich = a != null && Math.abs(a) < 1;
-  $('resL').textContent = !e.ganz ? 'Runde beendet' : a == null ? 'Erste Zeit' : gleich ? 'Gleichauf' : a < 0 ? 'Neue Bestzeit' : 'Knapp dahinter';
-  const t0 = performance.now(), el = $('resT');
-  (function up() { const k = Math.min(1, (performance.now() - t0) / 1100); el.textContent = zeit(e.zeit * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(up); })();
-  const sek = (n: number) => fmt(Math.abs(n)) + (Math.abs(Math.round(n)) === 1 ? ' Sekunde' : ' Sekunden');
-  $('resP').textContent = !e.ganz ? `${fmt(e.km, 1)} km gefahren` : a == null || !e.rivale ? 'Ab jetzt dein Rivale auf dieser Runde' : gleich ? 'Kopf an Kopf mit dir vom ' + tag(e.rivale.start) : sek(a) + (a < 0 ? ' vor dir vom ' : ' hinter dir vom ') + tag(e.rivale.start);
-  $('resSa').textContent = '';
-  if (e.id && e.id !== resId) { resId = e.id; stravaMarke(e.strava); saisonZeile(); } else if (!e.id) { resId = null; stravaMarke(null); }
-  $('resW').textContent = 'Ø ' + fmt(e.avgW) + ' W'; $('resK').textContent = e.ganz ? fmt(e.km, 1) + ' km' : ''; $('resH').textContent = e.hm ? fmt(e.hm) + ' Höhenmeter' : '';
-  $('resB').textContent = e.bestzeiten ? (e.bestzeiten === 1 ? '1 Segment-Bestzeit' : e.bestzeiten + ' Segment-Bestzeiten') : '';
+  saisonZeile(); stravaMarke(e.strava);
 }
-
-/* Ergebnisbild: was die Fahrt für die Saison gebracht hat (sobald sie gespeichert ist) */
+/* Was die Fahrt für die Saison gebracht hat (sobald sie gespeichert ist) */
 async function saisonZeile() {
-  const f = await W.fahrten(), heute = heuteTag(), teile: string[] = [];
-  if (saison) { const p = tagesplan(saison, f, heute, ftp, true); teile.push(`Woche ${p.woche.nr}`, p.ist >= p.soll ? 'Wochenziel geschafft' : `Wochenziel zu ${Math.round(p.ist / Math.max(p.soll, 1) * 100)} %`); }
-  else { const n = serie(f, heute); if (n >= 2) teile.push(`${n} Wochen in Folge`); }
-  const m = meilensteine(f, 1)[0], letzte = f[f.length - 1];
-  if (m && letzte && m.start === letzte.start) teile.push(m.text);
-  $('resSa').textContent = teile.join(' · ');
+  const f = await W.fahrten(), heute = heuteTag(), m = meilensteine(f, 1)[0], letzte = f[f.length - 1];
+  if (saison) { const p = tagesplan(saison, f, heute, ftp, true), da = p.ist >= p.soll; toast(`Woche ${p.woche.nr}`, da ? 'Wochenziel geschafft' : `Wochenziel zu ${Math.round(p.ist / Math.max(p.soll, 1) * 100)} %`, 9000, 'saison', da); }
+  else { const n = serie(f, heute); if (n >= 2) toast('Serie', `${n} Wochen in Folge`, 9000, 'saison', true); }
+  if (m && letzte && m.start === letzte.start) toast('Meilenstein', m.text, 9000, 'meilenstein', true);
 }
 
 /* Grundleistung einer Runde: der Tag der Saison, sonst nach ihrer Fahrzeit (kurze Runden zügiger) */
@@ -355,13 +357,18 @@ $('svB').onclick = async () => {
   b.disabled = true; b.textContent = 'Im Browser bestätigen'; $('svMsg').textContent = '';
   const r = await W.stravaVerbinden(); zeigeStrava(r.ok ? r : { ...(await W.strava()), ok: false, error: r.error });
 };
-/* Ergebnisbild: ob die Fahrt zu Strava geht. Solange sie wartet, bricht ein Klick das Hochladen ab. */
-let resId: string | null = null;
+/* Ob die Fahrt zu Strava geht: bleibt stehen, solange sie wartet (dann lässt sie sich abbrechen) und hochlädt */
+let resId: string | null = null, nachFahrt = '', svT: HTMLElement | null = null;
 function stravaMarke(state: string | null | undefined) {
-  const b = $<HTMLButtonElement>('resS'); b.hidden = !state; b.className = state === 'wartet' ? 'wartet' : ''; b.disabled = state !== 'wartet';
-  b.textContent = state === 'wartet' ? 'geht gleich zu Strava' : state === 'ok' ? 'liegt bei Strava' : state === 'aus' ? 'nicht bei Strava' : state === 'laeuft' ? 'geht zu Strava' : 'Strava später';
+  if (!state) return;
+  if (!svT || !svT.isConnected) {
+    svT = toast('Strava', '', 0, 'strava'); const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Abbrechen'; svT.appendChild(b);
+    const id = resId; b.onclick = () => { if (id) W.stravaAbbrechen(id); };
+  }
+  const t = svT; t.querySelector('b')!.textContent = state === 'wartet' ? 'wird gleich hochgeladen' : state === 'laeuft' ? 'wird hochgeladen' : state === 'ok' ? 'hochgeladen' : state === 'aus' ? 'nicht hochgeladen' : 'später';
+  t.querySelector('button')!.hidden = state !== 'wartet'; t.classList.toggle('gut', state === 'ok');
+  if (state !== 'wartet' && state !== 'laeuft') { svT = null; ausblenden(t, 6000); }
 }
-$('resS').onclick = () => { if (resId) W.stravaAbbrechen(resId); };
 W.aufStrava(x => { if (x.id === resId) stravaMarke(x.state); });
 async function blatt(was: 'geraete' | 'profil' | null) {
   if (akt !== 'lobby') was = null;
@@ -756,7 +763,7 @@ $('stapel').onclick = () => setzeSicht('lobby');
 $('dBalken').onclick = e => { const cv = $<HTMLCanvasElement>('dBalken'), i = Math.floor((e.offsetX / cv.clientWidth * cv.width - 8) / ((cv.width - 16) / 8)); if (i < 0 || i > 7) return; pop('km', 'woche'); kmSel = 4 + i; fuellePop(); };
 
 /* ---------- Bedienung ---------- */
-$('start').onclick = $('startH').onclick = start; $('end').onclick = () => W.befehl({ was: 'ende' }); $('home').onclick = () => W.befehl({ was: 'lobby' });
+$('start').onclick = $('startH').onclick = start; $('end').onclick = () => W.befehl({ was: 'ende' });
 $('coach').onclick = $('wbtn').onclick = () => W.befehl({ was: 'coach' });
 $('less').onclick = () => W.befehl({ was: 'stufe', d: -10 }); $('more').onclick = () => W.befehl({ was: 'stufe', d: 10 });
 addEventListener('keydown', e => {
@@ -767,7 +774,6 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowUp' && akt === 'ride') { W.befehl({ was: 'stufe', d: 10 }); e.preventDefault(); }
   else if (e.key === 'ArrowDown' && akt === 'ride') { W.befehl({ was: 'stufe', d: -10 }); e.preventDefault(); }
   else if (e.key === 'Enter' && akt === 'lobby' && (sicht === 'lobby' || sicht === 'start')) start();
-  else if (e.key === 'Enter' && akt === 'done') W.befehl({ was: 'lobby' });
   else if (e.key === 'ArrowRight' && akt === 'lobby' && (sicht === 'lobby' || sicht === 'rivalen' || sicht === 'start')) waehle(pick + 1);
   else if (e.key === 'ArrowLeft' && akt === 'lobby' && (sicht === 'lobby' || sicht === 'rivalen' || sicht === 'start')) waehle(pick - 1);
   else if (e.key === 'Escape' && sicht === 'fahrten' && fhAuf) oeffneFahrt('');

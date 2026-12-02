@@ -117,18 +117,26 @@ body[data-stage=ride] #fade{opacity:1}
 .gauge .unit{display:block;font-family:"Sora",sans-serif;font-size:21px;font-weight:600;line-height:1.1;color:var(--fg);white-space:nowrap;font-variant-numeric:tabular-nums}
 #zone{display:block;font-size:15px;letter-spacing:.12em;white-space:nowrap}
 #tick{transition:transform .5s var(--ease)}
-.pm{display:flex;justify-content:center;gap:10px;margin-top:8px;align-items:center;font-size:13px;color:var(--fg2)}
-.coach{color:var(--fg);display:inline-flex;align-items:center;gap:9px;height:36px;padding:0 16px 0 13px;border-radius:999px;border:1px solid rgba(246,240,230,.3);background:rgba(16,11,26,.6);font-size:13px;font-weight:600;white-space:nowrap;transition:border-color .3s,background .3s}
-.coach{height:56px;padding:0 22px 0 18px;font-size:18px;gap:11px;font-variant-numeric:tabular-nums}
-.coach b{color:#fff;font-size:38px;font-weight:600;line-height:1;letter-spacing:-.03em;margin-left:4px;font-variant-numeric:tabular-nums}
-.coach small{font-size:15px;color:var(--fg2);margin-left:-5px}
-#less,#more{flex:none}
-.coach i{width:8px;height:8px;border-radius:8px;background:var(--fg2);transition:background .3s,box-shadow .3s}
-.coach.on{border-color:rgba(243,181,107,.7)}
-.coach.on i{background:var(--a);box-shadow:0 0 10px var(--a)}
-.pm.auto #less,.pm.auto #more{opacity:0;pointer-events:none}
-#less,#more{width:36px;height:36px;border-radius:36px;border:1px solid rgba(246,240,230,.3);font-size:18px;line-height:1;transition:background .2s,opacity .3s}
+/* Coach oben rechts unter der Uhr: an = sein Ziel groß und der Knopf leuchtet; aus = eigenes Ziel mit − und + */
+/* der Tacho bleibt, wo er war: unten frei für die Enden des Rings, darunter das Profil */
+.mid .gauge{margin-bottom:64px}
+/* in der Fahrt stehen die Hinweise unter Ziel und Knöpfen */
+body[data-stage=ride] #toasts,body[data-stage=count] #toasts{top:clamp(236px,17vw,262px)}
+.ziel{display:flex;flex-direction:column;align-items:flex-end;gap:4px;margin-top:4px}
+#coachT{color:var(--fg2);white-space:nowrap;font-size:clamp(12px,1.05vw,16px);transition:color .3s}
+.ziel.auto #coachT{color:var(--a)}
+.zw{display:flex;align-items:center;gap:10px}
+#coachW{font-size:clamp(30px,3vw,50px);font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.zw small{align-self:flex-end;margin:0 0 3px -6px;font-size:clamp(14px,1.2vw,20px);font-weight:600;color:var(--fg2)}
+.ziel.auto #less,.ziel.auto #more{display:none}
+#less,#more{flex:none;width:36px;height:36px;border-radius:36px;border:1px solid rgba(246,240,230,.3);background:rgba(16,11,26,.6);font-size:18px;line-height:1;transition:background .2s}
 #less:hover,#more:hover{background:rgba(246,240,230,.12)}
+.knoepfe{display:flex;gap:10px;margin-top:4px}
+.coach{display:inline-flex;align-items:center;gap:10px;height:40px;padding:0 18px 0 14px;border-radius:999px;font-size:14px;font-weight:600;white-space:nowrap;background:rgba(16,11,26,.7);border:1px solid rgba(246,240,230,.38);backdrop-filter:blur(14px);transition:background .3s,border-color .3s,color .3s}
+.coach i{width:9px;height:9px;border-radius:9px;background:var(--fg2);transition:background .3s,box-shadow .3s}
+.coach:hover{background:rgba(246,240,230,.12)}
+.coach.on{color:var(--b);background:rgba(243,181,107,.16);border-color:rgba(243,181,107,.75)}
+.coach.on i{background:var(--a);box-shadow:0 0 12px var(--a)}
 #prof{position:fixed;left:40px;right:40px;bottom:14px;width:calc(100% - 80px);height:44px;display:block}
 .endb{display:inline-flex;align-items:center;gap:10px;height:40px;padding:0 18px 0 14px;border-radius:999px;font-size:14px;font-weight:600;background:rgba(16,11,26,.7);border:1px solid rgba(246,240,230,.38);backdrop-filter:blur(14px);transition:background .2s,border-color .2s}
 .endb i{width:11px;height:11px;border-radius:3px;background:var(--bad)}
@@ -137,6 +145,9 @@ body[data-stage=ride] #fade{opacity:1}
 .toast{padding:14px 20px;min-width:260px;border-radius:16px;background:rgba(16,11,26,.8);border:1px solid rgba(243,181,107,.55);backdrop-filter:blur(14px);animation:tin .7s var(--ease) both}
 .toast.out{animation:tout .5s ease forwards}
 .toast b{display:block;margin-top:4px;font-size:18px;font-weight:600}
+.toast.gut{border-color:rgba(143,217,176,.6)}.toast.gut b{color:var(--ok)}
+.toast button{pointer-events:auto;margin-top:10px;height:32px;padding:0 14px;border-radius:999px;background:rgba(246,240,230,.1);border:1px solid rgba(243,181,107,.6);color:var(--fg);font:inherit;font-size:13px;transition:background .2s}
+.toast button:hover{background:rgba(242,160,147,.22)}.toast button[hidden]{display:none}
 @keyframes tin{from{transform:translateX(120%);opacity:0}}
 @keyframes tout{to{transform:translateX(120%);opacity:0}}
 #big{display:flex;align-items:center;justify-content:center;pointer-events:none}
@@ -149,20 +160,6 @@ body[data-stage=ride] #fade{opacity:1}
 body.paused #pause{opacity:1}
 #pause b{display:block;font-size:clamp(60px,9vw,130px)}
 #pause span{font-size:15px;color:var(--fg2)}
-/* Ergebnis */
-#done{display:flex;align-items:center;justify-content:center;background:rgba(7,6,13,.6);opacity:0;transition:opacity .5s}
-body[data-stage=done] #done{opacity:1}
-body:not([data-stage=done]) #done *{pointer-events:none}
-.res{width:min(560px,88%);padding:40px 44px;text-align:center;border-radius:30px;background:linear-gradient(170deg,rgba(42,26,58,.96),rgba(14,11,22,.97));border:1px solid rgba(243,181,107,.55);box-shadow:0 30px 100px rgba(0,0,0,.6);transform:scale(.7);transition:transform .7s cubic-bezier(.22,1.5,.36,1)}
-body[data-stage=done] .res{transform:none}
-.res .big{display:block;font-size:104px;line-height:1;margin-top:8px}
-.res p{margin:8px 0 0;font-size:17px;color:var(--fg2)}
-.tags{display:flex;justify-content:center;gap:10px;margin-top:22px;flex-wrap:wrap}
-.tags span{opacity:0;transform:translateY(10px);transition:opacity .5s ease,transform .5s var(--ease)}
-body[data-stage=done] .tags span{opacity:1;transform:none}
-body[data-stage=done] .tags span:nth-child(1){transition-delay:.9s}body[data-stage=done] .tags span:nth-child(2){transition-delay:1.05s}body[data-stage=done] .tags span:nth-child(3){transition-delay:1.2s}
-.tags span{height:34px;padding:0 14px;display:inline-flex;align-items:center;border-radius:999px;background:rgba(246,240,230,.1);font-size:13px}
-.res button{margin-top:26px;height:50px;padding:0 32px;border-radius:999px;background:var(--fg);color:var(--ink);font-family:"Sora",sans-serif;font-weight:700;font-size:16px}
 @media (max-width:1180px){.gauge{transform:scale(.74)}.grp{padding-bottom:62px}}
 @media (min-width:1400px) and (min-height:780px){.gauge{transform:scale(1)}}
 @media (min-width:1700px) and (min-height:900px){.gauge{transform:scale(1.12)}}
@@ -187,7 +184,6 @@ nav button:disabled:hover{color:var(--fg2)}
 .card{min-width:0}
 .card b,.card small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .hero h1{white-space:nowrap}
-.tags span:empty{display:none}
 #pause span:empty{display:none}
 .lvl{min-width:0}
 .lvl div:first-child{gap:14px}
@@ -237,12 +233,6 @@ body:not([data-blatt=geraete]) #blGeraete,body:not([data-blatt=profil]) #blProfi
 #svWer{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#svWer:empty{display:none}
 #svBox .bbtn{margin-top:6px}
 #svMsg{margin:0;font-size:13px;color:var(--bad)}#svMsg:empty{display:none}
-.tags button{margin:0;height:34px;padding:0 14px;border-radius:999px;background:rgba(246,240,230,.1);color:var(--fg);font:inherit;font-size:13px;font-weight:400;opacity:0;transition:opacity .5s ease 1.3s,background .2s}
-body[data-stage=done] .tags button{opacity:1}
-.tags button[hidden]{display:none}
-.tags button.wartet{border:1px solid rgba(243,181,107,.6)}
-.tags button.wartet:hover{background:rgba(242,160,147,.22)}
-.tags button:disabled{cursor:default}
 
 /* ---------- Bereiche Rivalen und Fahrten (über der Welt der gewählten Runde) ---------- */
 #rivalen,#fahrten{padding:104px 44px 30px;opacity:0;transition:opacity .4s,transform .7s var(--ease);transform:translateY(14px);pointer-events:none}

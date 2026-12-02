@@ -36,5 +36,5 @@ await warte(4000); await bild('3-fahrt'); await warte(fahrt * 1000); await bild(
 console.log('Welt:', JSON.stringify(await page.evaluate(() => window.__wb.welt)));
 await page.keyboard.press('c'); await warte(1500); await bild('4-coach-aus'); await page.keyboard.press('c');
 await page.keyboard.press(' '); await warte(1200); await bild('5-pause'); await page.keyboard.press(' ');
-await warte(800); await page.click('#end'); await warte(2600); await bild('6-ergebnis');
+await warte(800); await page.click('#end'); await warte(3500); await bild('6-nach-der-fahrt');
 await app.close(); console.log('Bilder in', ziel);

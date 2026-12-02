@@ -112,7 +112,9 @@
   <div class="hrow in t">
     <div><b class="dsp" id="rName"></b><div id="rProg"></div></div>
     <div class="glass duel" id="duel"><div class="h"><span>du, <span id="rWhen"></span></span><b class="dsp" id="gap">0:00</b><span>du heute</span></div><div class="track"><i id="dGhost" style="left:50%"></i><i id="dMe" style="left:50%"></i></div></div>
-    <div class="tr"><b class="dsp" id="clock">0:00</b><button class="endb" id="end"><i></i>Runde beenden</button></div>
+    <div class="tr"><b class="dsp" id="clock">0:00</b>
+      <div class="ziel auto" id="pm"><span class="lbl" id="coachT">Coach</span><div class="zw"><button id="less" aria-label="10 Watt weniger">−</button><b class="dsp" id="coachW"></b><small>W</small><button id="more" aria-label="10 Watt mehr">+</button></div></div>
+      <div class="knoepfe"><button class="coach on" id="coach"><i></i>Coach</button><button class="endb" id="end"><i></i>Runde beenden</button></div></div>
   </div>
   <div class="deck">
     <div class="grp gl in l">
@@ -125,7 +127,6 @@
         <svg viewBox="0 0 330 330" aria-hidden="true"><g transform="rotate(135 165 165)"><circle cx="165" cy="165" r="146" fill="rgba(7,6,13,.5)" stroke="rgba(246,240,230,.18)" stroke-width="5" stroke-linecap="round" stroke-dasharray="688 917"/><circle id="arc" cx="165" cy="165" r="146" fill="none" stroke="#F3B56B" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 917"/></g><line id="tick" x1="297" y1="165" x2="325" y2="165" stroke="#F6F0E6" stroke-width="4" stroke-linecap="round"/></svg>
         <button class="v" id="wbtn" aria-label="Coach an oder aus"><span class="lbl" id="zone"></span><b class="dsp" id="watt">0</b><span class="unit" id="wattM">Watt</span></button>
       </div>
-      <div class="pm auto" id="pm"><button id="less" aria-label="10 Watt weniger">−</button><button class="coach on" id="coach"><i></i><span id="coachT">Coach</span><b class="dsp" id="coachW"></b><small>W</small></button><button id="more" aria-label="10 Watt mehr">+</button></div>
     </div>
     <div class="grp gr in r">
       <div class="stat"><b id="grade">0,0 %</b><small id="gWord">flach</small><em>&nbsp;</em></div>
@@ -164,14 +165,6 @@
 <div class="layer" id="big"><span class="dsp" id="bigT"></span></div>
 
 <div class="layer" id="pause"><div><b class="dsp">Pause</b><span id="pauseT"></span></div></div>
-<div class="layer" id="done"><div class="res">
-  <div class="lbl" id="resL"></div>
-  <b class="dsp big" id="resT">0:00</b>
-  <p id="resP"></p>
-  <p id="resSa"></p>
-  <div class="tags"><span id="resW"></span><span id="resK"></span><span id="resH"></span><span id="resB"></span><button id="resS" type="button" hidden></button></div>
-  <button id="home">Zur Lobby</button>
-</div></div>
 <div class="layer on" id="flash" style="transition-duration:1.4s"></div>
 <script type="module" src="/src/buehne/buehne.ts"></script>
 </body>
