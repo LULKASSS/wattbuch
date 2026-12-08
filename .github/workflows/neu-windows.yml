@@ -1,0 +1,38 @@
+# Baut „Wattbuch Neu“ für Windows auf einem Windows-Rechner von GitHub, nachdem dort alle Tests gelaufen sind
+# (auch die App-Tests mit simulierter Rolle). Startet mit einem Tag neu-* (npm run app:windows):
+# neu-v<Version> legt ein Vorab-Release an, nie „Latest“, denn die installierte alte App holt ihre Updates aus dem
+# jüngsten Release; jeder andere neu-*-Tag ist eine Probe und legt den Installer nur als Artefakt ab.
+name: Wattbuch Neu für Windows
+on:
+  push:
+    tags: ['neu-*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - name: Testbilder bei Fehlern
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: testergebnisse, path: test-results, retention-days: 7 }
+      - run: npx electron-builder --win nsis --x64 --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Probe – Installer als Artefakt
+        if: ${{ !startsWith(github.ref_name, 'neu-v') }}
+        uses: actions/upload-artifact@v4
+        with: { name: installer, path: dist/Wattbuch-Neu-Setup-win-x64.exe, retention-days: 7 }
+      - name: Vorab-Release
+        if: ${{ startsWith(github.ref_name, 'neu-v') }}
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          v="${GITHUB_REF_NAME#neu-v}"
+          gh release create "$GITHUB_REF_NAME" dist/Wattbuch-Neu-Setup-win-x64.exe --verify-tag --prerelease --latest=false \
+            --title "Wattbuch Neu $v für Windows" --notes-file .github/windows-hinweis.md

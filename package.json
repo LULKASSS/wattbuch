@@ -2,7 +2,7 @@
   "name": "wattbuch-neu",
   "productName": "Wattbuch Neu",
   "version": "0.1.0",
-  "description": "Rollentraining als Runde in einer 3D-Welt (Mac-App)",
+  "description": "Rollentraining als Runde in einer 3D-Welt (Mac und Windows)",
   "main": "app/main.cjs",
   "private": true,
   "author": "Lukas Rückborn",
@@ -16,7 +16,8 @@
     "app:build": "vite build && electron-builder --mac --arm64 --dir",
     "app:install": "node scripts/install-app.mjs",
     "entwurf": "node scripts/serve.mjs",
-    "postinstall": "node node_modules/electron/install.js"
+    "postinstall": "node node_modules/electron/install.js",
+    "app:windows": "node scripts/windows.mjs"
   },
   "build": {
     "appId": "de.rueckborn.wattbuch.neu",
@@ -35,6 +36,23 @@
       "extendInfo": {
         "NSBluetoothAlwaysUsageDescription": "Wattbuch verbindet sich per Bluetooth mit Rollentrainer, Pulsgurt und Trittfrequenzsensor."
       }
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Wattbuch-Neu-Setup-win-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Wattbuch Neu",
+      "uninstallDisplayName": "Wattbuch Neu"
     }
   },
   "devDependencies": {

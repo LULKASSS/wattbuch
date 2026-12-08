@@ -391,10 +391,17 @@ $('blatt').addEventListener('pointerdown', e => { if (e.target === $('blatt')) b
 for (const [id, feld, mal] of [['pFtp', 'ftp', 1], ['pKg', 'weight', 1], ['pDiff', 'diff', .01]] as [string, string, number][])
   $<HTMLInputElement>(id).addEventListener('change', async e => { const v = +(e.target as HTMLInputElement).value; if (isFinite(v)) { await W.werteSetzen({ [feld]: v * mal } as any); neuLaden(); } });
 $('kForm').addEventListener('submit', async e => {
-  e.preventDefault(); const b = $('kForm').querySelector('button')!; b.disabled = true; $('kMsg').textContent = '';
+  e.preventDefault(); const b = $<HTMLButtonElement>('kIn'); b.disabled = true; $('kMsg').textContent = '';
   const r = await W.anmelden($<HTMLInputElement>('kMail').value, $<HTMLInputElement>('kPw').value); b.disabled = false;
   if (r.ok) { $<HTMLInputElement>('kPw').value = ''; zeigeKonto(r); } else $('kMsg').textContent = r.error || 'Anmeldung hat nicht geklappt';
 });
+$('kNeu').onclick = async () => {
+  const b = $<HTMLButtonElement>('kNeu'); b.disabled = true; $('kMsg').textContent = '';
+  const r = await W.anlegen($<HTMLInputElement>('kMail').value, $<HTMLInputElement>('kPw').value); b.disabled = false;
+  if (!r.ok) $('kMsg').textContent = r.error || 'Konto anlegen hat nicht geklappt';
+  else if (r.mail) $('kMsg').textContent = 'Link in der Mail öffnen, dann anmelden';
+  else { $<HTMLInputElement>('kPw').value = ''; zeigeKonto(r); }
+};
 $('kAus').onclick = async () => zeigeKonto(await W.abmelden());
 /* Daten haben sich geändert (Konto hat Fahrten gebracht, Werte geändert): Lobby neu aufbauen, gewählte Runde bleibt */
 let ladeT: ReturnType<typeof setTimeout> | null = null;
@@ -786,6 +793,7 @@ addEventListener('keydown', e => {
 function groesse() { const pc = $<HTMLCanvasElement>('prof'), pr = Math.min(devicePixelRatio || 1, 2); pc.width = Math.max(200, Math.round((innerWidth - 80) * pr)); pc.height = Math.round(44 * pr); welt.groesse(); passeAn(); }
 addEventListener('resize', groesse);
 W.aufVollbild(v => document.body.classList.toggle('voll', v));
+W.fenster().then(f => document.body.classList.toggle('win', f === 'win'));
 W.geraete().then(g => { gemerkt = g; });
 
 /* ---------- Schleife ---------- */

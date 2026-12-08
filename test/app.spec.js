@@ -5,7 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 
-test.skip(process.platform !== 'darwin', 'nur auf dem Mac');
+test.skip(!['darwin', 'win32'].includes(process.platform), 'nur auf Mac und Windows');
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const warte = ms => new Promise(r => setTimeout(r, ms));
 
@@ -213,6 +213,22 @@ test('Kleines Fenster: nichts bricht um, nichts ragt hinaus', async () => {
   await app.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('Windows-Fenster: kein Menü, die Fensterknöpfe rechts oben verdecken nichts', async () => {
+  const dir = ordner(), { app, buehne, probleme } = await starte(dir, 1, { WATTBUCH_FENSTER: 'win' });
+  await expect(buehne.locator('body')).toHaveClass(/\bwin\b/);
+  if (process.platform === 'win32') expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu())).toBeNull();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('buehne')).setSize(960, 600));
+  await warte(600);
+  /* Platz der drei Knöpfe: 138 × 40 rechts oben; nichts Bedienbares darunter, nichts ragt hinaus */
+  const frei = was => buehne.evaluate(was => [...document.querySelectorAll(was)].filter(e => e.getBoundingClientRect().width > 0).every(e => { const r = e.getBoundingClientRect(); return r.right <= innerWidth + 1 && r.left >= -1 && (r.right <= innerWidth - 138 || r.top >= 40); }), was);
+  expect(await frei('.top button,.top nav')).toBe(true);
+  await buehne.click('#start');
+  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
+  await warte(2500); expect(await frei('#hud .hrow button,#hud .hrow b,#hud .hrow .lbl')).toBe(true);
+  expect(probleme).toEqual([]);
+  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
 /* ---------- Schritt 2: Konto, alte Daten, Sicherung, Geräte ---------- */
 /* Nachgebautes Supabase: Anmeldung und die beiden Tabellen der alten App. Tests laufen nie gegen das echte Konto. */
 /* dok: Zeilen der neuen Tabelle wattbuch_dokumente; ohne Angabe gibt es die Tabelle nicht (404), wie vor der Migration */
@@ -223,6 +239,7 @@ async function konto(zeilen, werte, dok = null) {
       const u = new URL(req.url, 'http://x'), send = (c, o) => { res.writeHead(c, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
       log.push(req.method + ' ' + u.pathname);
       if (u.pathname === '/auth/v1/token') { const b = JSON.parse(body || '{}'); return b.password === 'geheim-im-test' || b.refresh_token ? send(200, { access_token: 'a', refresh_token: 'r', expires_in: 3600, user: { id: 'u1', email: 'test@example.com' } }) : send(400, { error_code: 'invalid_credentials' }); }
+      if (u.pathname === '/auth/v1/signup') { const b = JSON.parse(body || '{}'); return b.password.length < 6 ? send(422, { error_code: 'weak_password', msg: 'Password should be at least 6 characters.' }) : send(200, { id: 'u2', email: b.email }); }
       if (req.headers.authorization !== 'Bearer a') return send(401, {});
       if (u.pathname === '/rest/v1/wattbuch_fahrten' && req.method === 'GET') { const gt = (u.searchParams.get('geaendert') || '').replace('gt.', ''); return send(200, zeilen.filter(z => !gt || z.geaendert > gt).sort((a, b) => a.geaendert.localeCompare(b.geaendert)).slice(0, 10)); }
       if (u.pathname === '/rest/v1/wattbuch_fahrten' && req.method === 'POST') { const out = []; for (const r of JSON.parse(body)) { const z = { ...r, geaendert: t(uhr++) }, i = zeilen.findIndex(x => x.id === r.id); if (i >= 0) zeilen[i] = { ...zeilen[i], ...z }; else zeilen.push(z); out.push({ id: z.id, geaendert: z.geaendert }); } return send(201, out); }
@@ -249,9 +266,15 @@ test('Konto: alte Fahrten sind da und werden Rivale, neue Fahrt geht ins Konto u
   await expect(buehne.locator('#hRival')).toBeHidden();
   await buehne.click('#lvlB');
   await expect(buehne.locator('#kForm')).toBeVisible();
-  await buehne.fill('#kMail', 'test@example.com'); await buehne.fill('#kPw', 'falsch'); await buehne.click('#kForm button');
+  /* Konto anlegen: erst kommt die Mail mit dem Bestätigungslink */
+  await buehne.fill('#kMail', 'neu@example.com'); await buehne.fill('#kPw', 'kurz'); await buehne.click('#kNeu');
+  await expect(buehne.locator('#kMsg')).toHaveText('Passwort zu kurz');
+  await buehne.fill('#kPw', 'lang-genug'); await buehne.click('#kNeu');
+  await expect(buehne.locator('#kMsg')).toHaveText('Link in der Mail öffnen, dann anmelden');
+  expect(K.log).toContain('POST /auth/v1/signup');
+  await buehne.fill('#kMail', 'test@example.com'); await buehne.fill('#kPw', 'falsch'); await buehne.click('#kIn');
   await expect(buehne.locator('#kMsg')).toHaveText('E-Mail oder Passwort stimmt nicht');
-  await buehne.fill('#kPw', 'geheim-im-test'); await buehne.click('#kForm button');
+  await buehne.fill('#kPw', 'geheim-im-test'); await buehne.click('#kIn');
   await expect(buehne.locator('#kWer')).toHaveText('test@example.com');
   /* Fahrten und Werte aus dem Konto: FTP als Stufe, die alte Fahrt ist Rivale mit der Zeit für eine Runde (500 s) */
   await expect(buehne.locator('#stufe')).toHaveText('230 W', { timeout: 10_000 });
@@ -561,7 +584,7 @@ test('Rivalen und Fahrten: Segmente mit Bestzeit und Versuchen, Segment-Bestzeit
 test('Saison: Ziel nennen, der Tag gibt Runde und Zielleistung vor, Ergebnis zeigt die Woche; Strecken und Saison gleichen sich übers Konto ab', async () => {
   const zeilen = [], werte = [], dok = [], K = await konto(zeilen, werte, dok);
   const dir = ordner(), { app, buehne, maschine, probleme } = await starte(dir, 20, { WATTBUCH_SUPABASE_URL: K.url });
-  await buehne.click('#lvlB'); await expect(buehne.locator('#kForm')).toBeVisible(); await buehne.fill('#kMail', 'test@example.com'); await buehne.fill('#kPw', 'geheim-im-test'); await buehne.click('#kForm button');
+  await buehne.click('#lvlB'); await expect(buehne.locator('#kForm')).toBeVisible(); await buehne.fill('#kMail', 'test@example.com'); await buehne.fill('#kPw', 'geheim-im-test'); await buehne.click('#kIn');
   await expect(buehne.locator('#kWer')).toHaveText('test@example.com');
   await expect.poll(() => dok.map(d => d.sammlung + '/' + d.id), { timeout: 10_000 }).toEqual(['strecken/test-kurz']);   // die eigene Strecke liegt jetzt im Konto
   await buehne.keyboard.press('Escape');
@@ -621,7 +644,7 @@ test('Saison: Ziel nennen, der Tag gibt Runde und Zielleistung vor, Ergebnis zei
 
   /* Zweiter Mac, leer: nach dem Anmelden sind Strecke, Fahrt und Saison da */
   const dir2 = ordner(false), B = await starte(dir2, 1, { WATTBUCH_SUPABASE_URL: K.url });
-  await B.buehne.click('#lvlB'); await expect(B.buehne.locator('#kForm')).toBeVisible(); await B.buehne.fill('#kMail', 'test@example.com'); await B.buehne.fill('#kPw', 'geheim-im-test'); await B.buehne.click('#kForm button');
+  await B.buehne.click('#lvlB'); await expect(B.buehne.locator('#kForm')).toBeVisible(); await B.buehne.fill('#kMail', 'test@example.com'); await B.buehne.fill('#kPw', 'geheim-im-test'); await B.buehne.click('#kIn');
   await expect(B.buehne.locator('#cards .card', { hasText: 'Testrunde' })).toHaveCount(1, { timeout: 15_000 });
   await B.buehne.keyboard.press('Escape');
   await B.buehne.click('nav button[data-s=start]');

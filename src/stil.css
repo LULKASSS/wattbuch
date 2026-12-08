@@ -171,6 +171,10 @@ body.paused #pause{opacity:1}
 button,nav,.card,.endb{-webkit-app-region:no-drag}
 body:not(.voll) .top{padding-left:56px}
 body:not(.voll) #hud .hrow>div:first-child{padding-left:56px}
+/* Windows: keine Ampel links, dafür die Fensterknöpfe rechts oben (138 × 40) */
+body.win:not(.voll) .top,body.win:not(.voll) #hud .hrow>div:first-child{padding-left:0}
+body.win:not(.voll) .top,body.win:not(.voll) #hud .hrow>div:last-child{padding-right:104px}
+body.win:not(.voll) #blatt{padding-top:84px}
 nav button:disabled{opacity:.42;cursor:default}
 nav button:disabled:hover{color:var(--fg2)}
 .dev i{background:rgba(246,240,230,.25);transition:background .4s}
@@ -220,6 +224,7 @@ body:not([data-blatt=geraete]) #blGeraete,body:not([data-blatt=profil]) #blProfi
 .fz em{font-style:normal;font-size:13px;color:var(--fg2)}
 #kForm{display:grid;gap:8px;margin-top:12px}
 #kForm[hidden],#kAn[hidden]{display:none}
+.kKn{display:flex;gap:8px}.kKn .bbtn{flex:1;margin:0}
 #kForm input{height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:rgba(246,240,230,.05);color:var(--fg);font:inherit;font-size:14px;outline:0}
 #kForm input:focus{border-color:var(--a)}
 .bbtn{justify-self:start;height:38px;background:var(--fg);color:var(--ink);border-color:transparent;font-family:"Sora",sans-serif}

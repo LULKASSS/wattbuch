@@ -11,8 +11,10 @@ contextBridge.exposeInMainWorld('wattbuch', {
   saison: () => ipcRenderer.invoke('saison:lesen'),
   saisonSetzen: s => ipcRenderer.invoke('saison:setzen', s),
   /* Konto, Werte, Geräte (Bühne) */
+  fenster: () => ipcRenderer.invoke('app:fenster'),
   konto: () => ipcRenderer.invoke('konto:status'),
   anmelden: (email, pw) => ipcRenderer.invoke('konto:anmelden', email, pw),
+  anlegen: (email, pw) => ipcRenderer.invoke('konto:anlegen', email, pw),
   abmelden: () => ipcRenderer.invoke('konto:abmelden'),
   aufKonto: auf('konto'),
   aufDaten: auf('daten'),

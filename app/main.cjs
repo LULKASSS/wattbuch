@@ -29,6 +29,9 @@ if (!TEST_DATA && !app.requestSingleInstanceLock()) app.quit();
 let offen = null;   // Art, für die das Geräte-Blatt gerade sucht
 let buehne = null, maschine = null, daten = null, konto = null, sv = null, sicherung = null, wach = null, letzter = null, faehrt = false;
 const ARTEN = ['rolle', 'puls', 'kadenz'];
+/* Fensterart: Windows (Knöpfe rechts oben) oder Mac (Ampel links oben). WATTBUCH_FENSTER=win zeigt am Mac den Platz für die Windows-Knöpfe */
+const WIN = process.platform === 'win32';
+const FENSTER = WIN || process.env.WATTBUCH_FENSTER === 'win' ? 'win' : 'mac';
 const lebt = w => w && !w.isDestroyed() && !w.webContents.isDestroyed();
 const anBuehne = (kanal, x) => { if (lebt(buehne)) buehne.webContents.send(kanal, x); };
 const anMaschine = (kanal, x) => { if (lebt(maschine)) maschine.webContents.send(kanal, x); };
@@ -85,8 +88,12 @@ function verbinde(nur) {
 function baueBuehne() {
   buehne = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Wattbuch Neu', backgroundColor: '#07060D', show: false,
-    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, webPreferences: prefs()
+    /* Ohne Titelbalken. Windows: die drei Fensterknöpfe liegen durchsichtig oben rechts über der Bühne (Platz dafür: body.win) */
+    ...(WIN ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#07060D00', symbolColor: '#F6F0E6', height: 40 } } : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } }),
+    webPreferences: prefs()
   });
+  /* Windows hat kein Menü (es würde als Leiste erscheinen), Vollbild deshalb mit F11 */
+  if (WIN) buehne.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'F11') { e.preventDefault(); buehne.setFullScreen(!buehne.isFullScreen()); } });
   buehne.once('ready-to-show', () => buehne.show());
   const wc = buehne.webContents;
   const voll = () => anBuehne('vollbild', buehne.isFullScreen());
@@ -106,6 +113,7 @@ function baueBuehne() {
 }
 
 function menue() {
+  if (WIN) return Menu.setApplicationMenu(null);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: 'appMenu' }, { role: 'editMenu' },
     { label: 'Darstellung', submenu: [{ role: 'togglefullscreen', label: 'Vollbild' }, { type: 'separator' }, { role: 'reload', label: 'Neu laden' }, { role: 'toggleDevTools', label: 'Entwicklerwerkzeuge' }] },
@@ -150,10 +158,12 @@ app.whenReady().then(() => {
   let dT = null;
   daten.aufAenderung(() => { sicherung.bald(); clearTimeout(dT); dT = setTimeout(() => { anBuehne('daten'); anMaschine('befehl', { was: 'werte' }); }, 400); });
   const heil = fn => async (_e, ...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, error: e.message }; } };
+  ipcMain.handle('app:fenster', () => FENSTER);
   ipcMain.handle('konto:status', () => konto.status());
   /* Mit simulierter Rolle nie ins echte Konto: erfundene Fahrten sollen dort nicht landen */
   const KONTO_AUS = SIM && !process.env.WATTBUCH_SUPABASE_URL;
   ipcMain.handle('konto:anmelden', heil((email, pw) => { if (KONTO_AUS) throw new Error('Kein Konto in der Simulation'); return konto.anmelden(String(email || '').trim(), String(pw || '')); }));
+  ipcMain.handle('konto:anlegen', heil((email, pw) => { if (KONTO_AUS) throw new Error('Kein Konto in der Simulation'); return konto.anlegen(String(email || '').trim(), String(pw || '')); }));
   ipcMain.handle('konto:abmelden', () => konto.abmelden());
   ipcMain.handle('werte:setzen', (_e, w) => {
     const fin = (x, a, b) => typeof x === 'number' && isFinite(x) && x >= a && x <= b, neu = { ...(daten.werte() || {}) };

@@ -28,6 +28,10 @@ function createKonto({ daten, melde = () => {}, log = () => {} }) {
     const m = String(d.error_code || d.msg || d.error_description || d.message || '');
     if (/invalid_credentials|invalid login/i.test(m)) return 'E-Mail oder Passwort stimmt nicht';
     if (/email_not_confirmed|not confirmed/i.test(m)) return 'E-Mail noch nicht bestätigt';
+    if (/weak_password|at least \d+ char/i.test(m)) return 'Passwort zu kurz';
+    if (/user_already_exists|already registered/i.test(m)) return 'Konto gibt es schon';
+    if (/email_address_invalid|invalid format/i.test(m)) return 'E-Mail stimmt nicht';
+    if (/rate_limit/i.test(m)) return 'Gerade zu viele Versuche';
     return m || 'Anmeldung hat nicht geklappt';
   }
   async function sbAuth(p, body) {
@@ -39,6 +43,16 @@ function createKonto({ daten, melde = () => {}, log = () => {} }) {
   const session = d => { K.s = { access: d.access_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in || 3600) * 1000, id: d.user && d.user.id, email: d.user && d.user.email }; };
   async function anmelden(email, pw) {
     session(await sbAuth('token?grant_type=password', { email, password: pw }));
+    return angemeldet();
+  }
+  /* Konto anlegen. Meist schickt Supabase erst eine Mail mit Bestätigungslink (der führt auf die Webseite der alten App,
+     die „Konto aktiviert“ zeigt), danach meldet man sich hier an. Ohne Bestätigung kommt gleich eine Sitzung zurück. */
+  async function anlegen(email, pw) {
+    const d = await sbAuth('signup?redirect_to=' + encodeURIComponent('https://lulkasss.github.io/wattbuch/'), { email, password: pw });
+    if (!d.access_token) return { ...status(), mail: true };
+    session(d); return angemeldet();
+  }
+  function angemeldet() {
     /* Erster Abgleich: alles hier Aufgenommene vormerken, das Konto gewinnt bei Fahrten, die es schon kennt */
     Object.assign(K, { first: true, pulled: null, werte: false, wg: null, err: '', mine: {}, lout: new Map(), out: new Map(daten.fahrtIds().filter(f => f.neu).map(f => [f.id, Date.now()])),
       dpulled: null, dmine: {}, ohneDok: 0, dout: new Map([...daten.strecken().filter(synct).map(x => ['strecken/' + x.id, [Date.now(), false]]), ...(daten.saison() ? [['saison/ziel', [Date.now(), false]]] : [])]) });
@@ -185,6 +199,6 @@ function createKonto({ daten, melde = () => {}, log = () => {} }) {
     return lauf;
   }
   const takt = setInterval(() => bald(0), 5 * 60000);
-  return { status, anmelden, abmelden, abgleich, merke, fahrtWeg, merkeWerte, merkeDok, synct, weg: () => K.weg, stop: () => { clearInterval(takt); clearTimeout(timer); } };
+  return { status, anmelden, anlegen, abmelden, abgleich, merke, fahrtWeg, merkeWerte, merkeDok, synct, weg: () => K.weg, stop: () => { clearInterval(takt); clearTimeout(timer); } };
 }
 module.exports = { createKonto };
