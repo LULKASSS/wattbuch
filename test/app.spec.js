@@ -4,10 +4,17 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
+import { execSync } from 'node:child_process';
 
 test.skip(!['darwin', 'win32'].includes(process.platform), 'nur auf Mac und Windows');
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const warte = ms => new Promise(r => setTimeout(r, ms));
+/* Testordner wegräumen. Windows hält Dateien noch kurz fest, solange Reste der App beendet werden */
+const weg = dir => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch {} };
+/* App hart beenden wie bei Stromausfall. Unter Windows samt aller Fensterprozesse, sonst halten sie den Ordner fest */
+const hartAus = app => { const pid = app.process().pid; if (process.platform === 'win32') { try { execSync(`taskkill /pid ${pid} /T /F`, { stdio: 'ignore' }); } catch {} } else app.process().kill('SIGKILL'); };
+/* Nur eigener Benutzer darf lesen (0600); Windows kennt diese Rechte nicht, dort schützt der Benutzerordner */
+const nurIch = f => process.platform === 'win32' || (fs.statSync(f).mode & 0o077) === 0;
 
 /* Erfundene kurze Strecke: 3 km mit einem Hügel, damit eine ganze Runde in Sekunden durch ist */
 function kurzeStrecke() {
@@ -58,7 +65,7 @@ test('Erster Start: drei erzeugte Runden, Geräte verbinden sich von selbst, Run
   expect(await buehne.evaluate(() => window.__wb.welt.kacheln)).toBeGreaterThan(10);
   expect(await phase(maschine)).toBe('lobby');   // ohne Tritt startet nichts
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('Ganze Runde: Countdown, Fahrt, Ergebnis, gespeichert; zweite Runde gegen den Rivalen', async () => {
@@ -100,7 +107,7 @@ test('Ganze Runde: Countdown, Fahrt, Ergebnis, gespeichert; zweite Runde gegen d
   await expect(buehne.locator('.toast[data-art=ergebnis]')).toContainText('vor dir vom');
   expect(fahrten(dir)).toHaveLength(2);
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('Coach aus und an, Plus und Minus, Pfeiltasten, Pause, Auto-Pause, Runde beenden', async () => {
@@ -143,7 +150,7 @@ test('Coach aus und an, Plus und Minus, Pfeiltasten, Pause, Auto-Pause, Runde be
   await nachFahrt(buehne, 'Runde beendet');
   const [r] = fahrten(dir); expect(r.ganz).toBe(false); expect(r.p.every(v => v >= 5 || true)).toBe(true); expect(r.p.length).toBeGreaterThan(12);
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('Start beim ersten Tritt, Abbruch im Countdown', async () => {
@@ -160,7 +167,7 @@ test('Start beim ersten Tritt, Abbruch im Countdown', async () => {
   /* Esc bricht nur den Countdown ab, nicht die Fahrt */
   await buehne.keyboard.press('Escape'); await warte(300); expect(await phase(maschine)).toBe('ride');
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('Bühne stürzt ab: Aufnahme läuft weiter, Bühne hängt sich wieder an', async () => {
@@ -175,7 +182,7 @@ test('Bühne stürzt ab: Aufnahme läuft weiter, Bühne hängt sich wieder an', 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('buehne')).webContents.executeJavaScript('document.getElementById("end").click()'));
   await expect.poll(() => fahrten(dir).length, { timeout: 10_000 }).toBe(1);
   const [r] = fahrten(dir); expect(r.p.length).toBeGreaterThan(t + 5); expect(r.p.every(v => v > 50)).toBe(true);   // keine Lücke
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('App stürzt ab: Fahrt ist beim nächsten Start da; Maschinenraum stürzt ab: Fahrt geht weiter', async () => {
@@ -190,12 +197,12 @@ test('App stürzt ab: Fahrt ist beim nächsten Start da; Maschinenraum stürzt a
   let letzt = '';
   await expect.poll(async () => { letzt = await lies(); const [p, t, g] = JSON.parse(letzt); return p === 'ride' && t > 22 && g === 'an' ? 'ok' : letzt; }, { timeout: 30_000 }).toBe('ok');
   /* jetzt die ganze App hart beenden */
-  app.process().kill('SIGKILL'); await warte(1500);
+  hartAus(app); await warte(1500);
   expect(fs.existsSync(path.join(dir, 'daten', 'laufend.jsonl'))).toBe(true);
   ({ app, buehne, maschine } = await starte(dir));
   const [r] = fahrten(dir); expect(r).toBeTruthy(); expect(r.gerettet).toBe(true); expect(r.p.length).toBeGreaterThan(22); expect(r.routeId).toBe('test-kurz');
   expect(fs.existsSync(path.join(dir, 'daten', 'laufend.jsonl'))).toBe(false);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('Kleines Fenster: nichts bricht um, nichts ragt hinaus', async () => {
@@ -210,7 +217,7 @@ test('Kleines Fenster: nichts bricht um, nichts ragt hinaus', async () => {
   await warte(2500); expect(await passt('.hrow,.deck,.stat,.gauge,#prof,#end')).toBe(true);
   expect(await buehne.evaluate(() => [...document.querySelectorAll('.stat b')].every(b => b.getBoundingClientRect().height < parseFloat(getComputedStyle(b).fontSize) * 1.3))).toBe(true);
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('Windows-Fenster: kein Menü, die Fensterknöpfe rechts oben verdecken nichts', async () => {
@@ -226,7 +233,7 @@ test('Windows-Fenster: kein Menü, die Fensterknöpfe rechts oben verdecken nich
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   await warte(2500); expect(await frei('#hud .hrow button,#hud .hrow b,#hud .hrow .lbl')).toBe(true);
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 /* ---------- Schritt 2: Konto, alte Daten, Sicherung, Geräte ---------- */
@@ -329,9 +336,9 @@ test('Konto: alte Fahrten sind da und werden Rivale, neue Fahrt geht ins Konto u
   expect(fs.readdirSync(path.join(sich, 'fahrten'))).toEqual([]);
   expect(fahrten(dir).length).toBe(0);
   expect(fs.existsSync(path.join(sich, 'strecken', 'test-kurz.json'))).toBe(true);
-  expect(fs.statSync(path.join(dir, 'daten', 'konto.json')).mode & 0o077).toBe(0);
+  expect(nurIch(path.join(dir, 'daten', 'konto.json'))).toBe(true);
   expect(probleme).toEqual([]);
-  K.zu(); fs.rmSync(dir, { recursive: true, force: true });
+  K.zu(); weg(dir);
 });
 
 test('Übernahme aus der alten App: Strecken und Werte einmalig lesen; leerer Datenordner kommt aus der Sicherung zurück', async () => {
@@ -357,7 +364,7 @@ test('Übernahme aus der alten App: Strecken und Werte einmalig lesen; leerer Da
   await expect(buehne.locator('#cards .card')).toHaveCount(1);
   await expect(buehne.locator('#hName')).toHaveText('Testrunde');
   await expect(buehne.locator('#stufe')).toHaveText('215 W');
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('Geräte: ohne gemerktes Gerät sucht nichts von selbst; Erstwahl im Blatt, gemerkt, vergessen', async () => {
@@ -399,7 +406,7 @@ test('Geräte: ohne gemerktes Gerät sucht nichts von selbst; Erstwahl im Blatt,
   await buehne.click('.gz button[data-art=puls]');   // „Vergessen“
   await expect.poll(gemerkt).toEqual({});
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 /* ---------- Schritt 3: Strava ---------- */
@@ -466,7 +473,7 @@ test('Strava: verbinden, meistgefahrene Runde wird Strecke, Fahrt geht von selbs
   expect(sv.seen.central).toEqual([{ apikey: expect.stringMatching(/^sb_publishable_/), body: { code: 'testcode' } }]);
   expect(sv.seen.tokens).toEqual([]);
   const cf = path.join(dir, 'daten', 'strava.json');
-  expect(fs.readFileSync(cf, 'utf8')).not.toContain('clientSecret'); expect(fs.statSync(cf).mode & 0o077).toBe(0);
+  expect(fs.readFileSync(cf, 'utf8')).not.toContain('clientSecret'); expect(nurIch(cf)).toBe(true);
   /* die dreimal gefahrene Runde ist jetzt eine Strecke mit geglätteter Höhe; ganze Fahrten übernimmt die gemeinsame App nicht */
   await buehne.keyboard.press('Escape');
   await expect(buehne.locator('#cards .card')).toHaveCount(2, { timeout: 15_000 });
@@ -498,7 +505,7 @@ test('Strava: verbinden, meistgefahrene Runde wird Strecke, Fahrt geht von selbs
   await expect(buehne.locator('.toast[data-art=strava]', { hasText: 'nicht hochgeladen' })).toBeVisible();
   await warte(2500); expect(sv.seen.uploads).toHaveLength(1);
   expect(probleme).toEqual([]);
-  await app.close(); sv.zu(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); sv.zu(); weg(dir);
 });
 
 test('Strava mit eigener App: Draußen-Fahrten werden übernommen, mit und ohne Wattmesser', async () => {
@@ -527,7 +534,7 @@ test('Strava mit eigener App: Draußen-Fahrten werden übernommen, mit und ohne 
   await expect.poll(() => fs.existsSync(path.join(dir, 'daten', 'strecken', 'sr402.json'))).toBe(true);
   await buehne.click('nav button[data-s=lobby]'); await expect(buehne.locator('#cards .card')).toHaveCount(2);
   expect(probleme).toEqual([]);
-  await app.close(); sv.zu(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); sv.zu(); weg(dir);
 });
 
 /* ---------- Schritt 4: Segmente, Rivalen, Fahrten ---------- */
@@ -577,7 +584,7 @@ test('Rivalen und Fahrten: Segmente mit Bestzeit und Versuchen, Segment-Bestzeit
   await expect(buehne.locator('#cards .card')).toHaveCount(1);
   expect(fs.existsSync(path.join(dir, 'daten', 'strecken', 'test-kurz.json'))).toBe(false); expect(fahrten(dir)).toHaveLength(3);
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 /* ---------- Schritt 5: Saison und Fortschritt ---------- */
@@ -666,7 +673,7 @@ test('Saison: Ziel nennen, der Tag gibt Runde und Zielleistung vor, Ergebnis zei
   await expect.poll(() => dok.find(d => d.sammlung === 'saison').geloescht, { timeout: 10_000 }).toBe(true);
   expect(K.log.filter(l => /^(DELETE|PATCH|PUT)/.test(l))).toEqual([]);
   expect(B.probleme).toEqual([]);
-  await B.app.close(); K.zu(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir2, { recursive: true, force: true });
+  await B.app.close(); K.zu(); weg(dir); fs.rmSync(dir2, { recursive: true, force: true });
 });
 
 /* ---------- Schritt 6: FTP-Test, Watt halten, Gegenrichtung ---------- */
@@ -694,7 +701,7 @@ test('FTP-Test: Rampe an der Rolle, Ergebnis wird die neue FTP', async () => {
   await buehne.click('#dMeilen');
   await expect(buehne.locator('#ppListe .pr', { hasText: 'FTP-Test' })).toContainText(`${r.ftpTest.ftp} W`);
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 test('Watt halten und Gegenrichtung: zwei Schalter in der Lobby, Taste h in der Fahrt', async () => {
@@ -720,7 +727,7 @@ test('Watt halten und Gegenrichtung: zwei Schalter in der Lobby, Taste h in der 
   await zurLobby(buehne);
   await expect(buehne.locator('#oRev')).not.toHaveClass(/on/); await expect(buehne.locator('#oHalt')).toHaveClass(/on/);
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 /* ---------- Startseite ---------- */
@@ -784,7 +791,7 @@ test('Startseite: letzte Fahrt und eigene Zahlen, FTP zieht von selbst nach, Pro
   await buehne.click('#startH');
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
 
 /* ---------- Fahrt ansehen ---------- */
@@ -823,5 +830,5 @@ test('Fahrten: ein Klick zeigt die Zahlen der Fahrt und dahinter ihre Welt, auch
   await buehne.click('#start');
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   expect(probleme).toEqual([]);
-  await app.close(); fs.rmSync(dir, { recursive: true, force: true });
+  await app.close(); weg(dir);
 });
