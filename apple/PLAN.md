@@ -123,3 +123,12 @@ Jeder Schritt endet mit etwas, das Lukas am Gerät anfassen kann.
 - `xcodebuild -project apple/Wattbuch.xcodeproj -scheme Wattbuch -destination 'generic/platform=tvOS Simulator' build` – bauen (auch `iOS Simulator`, `tvOS`, `iOS`).
 - Im Simulator mit simulierter Rolle: App mit dem Argument `-sim` starten (`xcrun simctl launch <Gerät> de.rueckborn.wattbuch -sim`). Simulierte Fahrten liegen in einem eigenen Ordner.
 - Signatur: `apple/Lokal.xcconfig` mit `DEVELOPMENT_TEAM = …` (liegt nur auf dem Mac, nicht im Repo).
+
+## Tiefe richtig verstanden, Strava (10.12.2026)
+Lukas: Tiefe heißt Farben, die sich räumlich anfühlen, nicht tiefe Berge; die Berge waren zu tief. Strava einfach verbinden, ohne Rückfrage.
+- **Welt:** Überhöhung in der Lobby höchstens 1,5-fach (statt 3), Sonne kräftiger und Himmelslicht schwächer (zur Sonne helle, abgewandt dunkle Flanken), über dem Bild ein warmer Dunst, der die Ferne verschluckt (wie der Nebel am Mac). Das Band neben der Straße lässt Stücke weg, die in engen Kehren über sich selbst klappen, und läuft breiter ins Gelände aus. Offen: Bei der Bergwertung stehen am Grat noch einzelne helle Streifen.
+- **Daten aufs Apple TV:** Strecken, Fahrten und Werte vom Mac liegen per `devicectl device copy to` im Zwischenspeicher der App (`Library/Caches/daten/`); die Göttinger Hausrunde steht vorn. Räumt tvOS den Zwischenspeicher, sind sie weg, bis das Konto kommt.
+- **Strava** (`Wattbuch/Strava.swift`): wie am Mac über die gemeinsame Strava-App und die Supabase-Funktion `strava-token`. Jede Rollenfahrt geht 15 s nach dem Speichern als TCX hoch und wird zum Virtual Ride, Fehlschläge bis viermal (vorgemerkt in `strava-offen.json`), nie mit simulierter Rolle. Der Zugang liegt im Schlüsselbund; eine `strava.json` im Datenordner wird beim Start übernommen und gelöscht. So ist das Apple TV mit dem Zugang des Macs verbunden (hinübergelegt, nicht im Repo). Risiko: Gibt Strava beim Erneuern einen neuen Refresh-Token aus, gilt der alte auf dem anderen Gerät nicht mehr; dann einmal neu verbinden.
+- **Anmelden am iPhone:** Knopf „Strava“ in der Lobby (nur ohne Verbindung): Strava-Seite im In-App-Browser, Rückleitung auf `http://localhost:<port>/strava`, wo die App selbst hört. Im Simulator bis zur Strava-Seite geprüft, Anmelden selbst muss Lukas.
+- Noch nicht: Strava-Routen und Draußen-Runden übernehmen, Hinweis „wird gleich hochgeladen“ mit Abbrechen, Zugang vom iPhone ans Apple TV weiterreichen.
+

@@ -26,6 +26,8 @@ struct Wurzel: View {
       Kulisse(bahn: m.bahn).ignoresSafeArea()
       Weltbild().ignoresSafeArea()
       /* wie am Mac: zum Rand hin dunkler, in der Fahrt unten ein dunkler Verlauf, damit die Zahlen lesbar bleiben */
+      /* Luftperspektive: Was fern liegt (oben im Bild), versinkt im warmen Dunst. Am Mac macht das der Nebel der Welt. */
+      LinearGradient(stops: [.init(color: Color(red: 0.66, green: 0.34, blue: 0.40).opacity(0), location: 0), .init(color: Color(red: 0.70, green: 0.36, blue: 0.38).opacity(m.z.phase == .lobby ? 0.5 : 0.3), location: 0.16), .init(color: Color(red: 0.66, green: 0.34, blue: 0.43).opacity(0), location: m.z.phase == .lobby ? 0.62 : 0.4)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false)
       RadialGradient(colors: [.clear, Farbe.grund.opacity(m.z.phase == .lobby ? 0.6 : 0.25)], center: UnitPoint(x: 0.62, y: 0.5), startRadius: 200, endRadius: 1300).ignoresSafeArea().allowsHitTesting(false)
       LinearGradient(colors: [.clear, Farbe.grund.opacity(0.8)], startPoint: UnitPoint(x: 0.5, y: 0.72), endPoint: .bottom).ignoresSafeArea().opacity(m.z.phase == .lobby ? 0 : 1).allowsHitTesting(false)
       if m.z.phase == .ride { Staub(tempo: m.z.pause ? 0 : m.z.v).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }

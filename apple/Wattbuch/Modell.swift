@@ -21,6 +21,7 @@ import WattbuchFunk
   @ObservationIgnored private let ruhe = ProcessInfo.processInfo.arguments.contains("-ruhe")   // simulierte Rolle tritt in der Lobby nicht los
   let geraete: Geraete?
   let ecke = Ecke()
+  let strava: Strava
   @ObservationIgnored private var bildNr = 0
 
   @ObservationIgnored private var werk: Fahrwerk
@@ -42,6 +43,8 @@ import WattbuchFunk
     let basis = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     #endif
     speicher = Speicher(ordner: basis.appendingPathComponent(sim ? "sim" : "daten", isDirectory: true))
+    let sp = speicher
+    strava = Strava(ordner: speicher.ordner, fahrt: { sp.fahrt($0) })
     var strecken = speicher.strecken()
     if strecken.isEmpty { strecken = GEN_START.map { erzeuge($0.0, seed: $0.1) }; strecken.forEach(speicher.streckeSpeichern) }   // erster Start: drei erzeugte Runden
     if !strecken.contains(where: { $0.test == true }) { let t = testbahn(); strecken.append(t); speicher.streckeSpeichern(t) }
@@ -64,7 +67,8 @@ import WattbuchFunk
     let jetzt = ProcessInfo.processInfo.systemUptime, dt = jetzt - zuletzt; zuletzt = jetzt
     if let s = quelle as? SimGeraete { s.ziel = z.phase == .lobby ? (ruhe ? 0 : 150) : max(80, z.ziel) }
     let aus = werk.takt(dt: dt, quelle.eingang())
-    if speicher.verarbeite(aus.journal) != nil { merkeVorwissen() }
+    if let r = speicher.verarbeite(aus.journal) { merkeVorwissen(); if !sim { strava.merke(r) } }   // mit simulierter Rolle nie zu Strava
+    if let e = strava.meldet { warteschlange.append(e); strava.gezeigt() }
     quelle.steuere(grade: aus.grade, erg: aus.erg)
     let neu = werk.zustand
     if neu.streckeId != z.streckeId || neu.rev != z.rev || bahn == nil { bahn = werk.rt ?? runden.indices.contains(wahl).then { WattbuchKern.bahn(runden[wahl], rev: rev) } }

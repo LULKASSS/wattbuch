@@ -76,7 +76,7 @@ struct Landform: Sendable {
     let fein = (fbm(x * 0.007 + 3, z * 0.007 + 7) - 0.5) * 20 * weich(8, 90, d)
     let berg = weich(700, 3500, d) * B * (0.3 + fbm(x * 0.0004 + 9 + seed, z * 0.0004 + 4))
     let flach = max(6.5, 1.3 * masche), sink = 0.35 + 0.04 * masche
-    return (mische(yN - sink, yRef + huegel + fein + berg, weich(flach, flach + 110, d)), d)
+    return (mische(yN - sink, yRef + huegel + fein + berg, weich(flach, flach + 200, d)), d)   // breiter Übergang: an Graten sonst steile Wände
   }
   func wald(_ x: Double, _ z: Double) -> Double { fbm(x * 0.003 + 40, z * 0.003 + seed) }
   /* Grundfarbe des Bodens nach der Höhe */
@@ -89,8 +89,8 @@ struct Landform: Sendable {
   /* Fertige Farbe einer Fläche: Himmelslicht von oben, tiefe Abendsonne, Dunst mit dem Abstand zur Straße */
   static func beleuchte(_ grund: V3, _ n: V3, dunst: Double) -> V3 {
     let oben = linear(farbe(0x8a5fb0)), unten = linear(farbe(0x140a1e)), licht = linear(farbe(0xffa868))
-    let hemi = (unten + (oben - unten) * ((n.y + 1) / 2)) * 0.95, s = max(0, simd_dot(n, sonne))
-    var c = linear(grund) * (hemi + licht * (2.4 * s)) * 0.5
+    let hemi = (unten + (oben - unten) * ((n.y + 1) / 2)) * 0.8, s = max(0, simd_dot(n, sonne))
+    var c = linear(grund) * (hemi + licht * (3.2 * s)) * 0.5   // kräftige Sonne: Flanken zur Sonne hell, abgewandte dunkel, so wirkt das Gelände räumlich
     c += (linear(farbe(0xA8566F)) - c) * dunst
     return film(c)
   }
@@ -177,6 +177,9 @@ func baueWelt(_ bahn: Bahn) -> Bauteile {
     if !vor.isEmpty {
       for j in 0..<(quer.count - 1) {
         let A = vor[j], B = vor[j + 1], C = reihe[j + 1], D = reihe[j], m = (A.0 + B.0 + C.0 + D.0) / 4, g = form.boden(m.x, m.y, m.z), du = dunst((A.1 + C.1) / 2)
+        /* In engen Kehren klappt das Band innen über sich selbst und steht dann als Wand da: solche Stücke weglassen, darunter liegt das mittlere Gitter */
+        let vorwaerts = { (u: V3, w: V3) in (w.x - u.x) * k.tx[i] + (w.z - u.z) * k.tz[i] }
+        if vorwaerts(A.0, D.0) < k.ds * 0.5 || vorwaerts(B.0, C.0) < k.ds * 0.5 { continue }
         band.dreieck(A.0, B.0, C.0, nach: auf, grund: g, dunst: du); band.dreieck(A.0, C.0, D.0, nach: auf, grund: g * 0.94, dunst: du)
       }
     }
@@ -354,7 +357,7 @@ func baueHimmel() -> Himmelsteile {
     bilder += 1; zeit += dt
     if zeit >= 5 { print("Welt:", Int((Double(bilder) / zeit).rounded()), "Bilder/s"); bilder = 0; zeit = 0 }
     #endif
-    let D = weite(), ueber = min(3, max(1, D / 3200))
+    let D = weite(), ueber = min(1.5, max(1, D / 4500))   // am Mac bis dreifach; hier wirkten die Berge damit wie Schluchten
     func nach(_ r: Double) -> Double { 1 - exp(-dt * r) }
     if z.phase == .count && vor != .count { sturz = 0; oP = camP; oL = camL }
     if z.phase == .lobby && vor != .lobby { sAnz = 0 }

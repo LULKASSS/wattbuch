@@ -49,6 +49,9 @@ struct Lobby: View {
               }
               Button(m.rev ? "Andersherum ✓" : "Andersherum") { m.waehle(m.wahl, rev: !m.rev) }.buttonStyle(Knopf(h: h)).padding(.leading, h * 0.02)
               Button("Geräte") { blatt = true }.buttonStyle(Knopf(h: h))
+              #if os(iOS)
+              if !m.strava.verbunden && !m.sim { Button("Strava") { m.strava.verbinden() }.buttonStyle(Knopf(h: h)) }
+              #endif
             }
             .padding(.vertical, h * 0.02).padding(.horizontal, h * 0.012)
           }
