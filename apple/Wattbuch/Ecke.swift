@@ -1,53 +1,116 @@
 /* Die Ecke: die Anzeige der Fahrt als kleines Bild über dem, was sonst am Fernseher läuft (Wunsch von Lukas,
-   09.12.2026). Fremde Apps lassen sich am Apple TV nicht überdecken; der einzige Weg ist Bild-in-Bild. Dafür wird
-   die Anzeige ein paarmal pro Sekunde als Bild gezeichnet und wie ein Video in die Bild-in-Bild-Ecke des Systems
-   gegeben. Solange die Ecke läuft, läuft auch die App weiter (Bluetooth, Aufnahme, Journal). */
+   09.12.2026). Fremde Apps lassen sich am Apple TV nicht überdecken; der einzige Weg ist Bild-in-Bild.
+   - iPhone und iPad: Die Anzeige wird ein paarmal pro Sekunde als Bild gezeichnet und direkt in die Bild-in-Bild-
+     Ecke gegeben.
+   - Apple TV: Das lässt tvOS nicht zu (dort gibt es Bild-in-Bild nur für einen echten Videospieler, bestätigt von
+     Apple im Juni 2026). Deshalb macht die App aus den Bildern einen kleinen Live-Videostrom (`Sendung`), reicht
+     ihn auf diesem Gerät an sich selbst weiter und spielt ihn ab. Der Preis: Die Ecke hinkt ein paar Sekunden nach.
+   Solange die Ecke läuft, läuft auch die App weiter (Bluetooth, Aufnahme, Journal). */
 import SwiftUI
 import AVKit
 import WattbuchKern
+#if os(tvOS)
+import Network
+import MediaPlayer
+#endif
 
 @MainActor final class Ecke: NSObject, AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate {
-  let schicht = AVSampleBufferDisplayLayer()
+  #if os(tvOS)
+  private let spieler = AVPlayer()
+  private let schicht: AVPlayerLayer
+  private let sendung = Sendung()
+  private var laeuft = false
+  private var sitzung: MPNowPlayingSession?
+  #else
+  private let schicht = AVSampleBufferDisplayLayer()
+  #endif
+  var flaeche: CALayer { schicht }
   private var pip: AVPictureInPictureController?
   private(set) var an = false
   private(set) var moeglich = false
   private var will = false
   private var nr = 0
+  private let zwang = ProcessInfo.processInfo.arguments.contains("-ecke")   // Probe: auch ohne Rolle
 
   override init() {
+    #if os(tvOS)
+    schicht = AVPlayerLayer(player: spieler)
+    #endif
     super.init()
     schicht.videoGravity = .resizeAspect
     moeglich = AVPictureInPictureController.isPictureInPictureSupported()
     guard moeglich else { return }
-    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: .mixWithOthers)   // der Ton der anderen App läuft weiter
-    try? AVAudioSession.sharedInstance().setActive(true)
+    do {
+      try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: .mixWithOthers)   // der Ton der anderen App läuft weiter
+      try AVAudioSession.sharedInstance().setActive(true)
+    } catch { print("Ecke: Ton", error.localizedDescription) }
+    #if os(tvOS)
+    sendung.starte()
+    #else
+    var uhr: CMTimebase?
+    CMTimebaseCreateWithSourceClock(allocator: nil, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &uhr)
+    if let uhr { CMTimebaseSetTime(uhr, time: CMClockGetTime(CMClockGetHostTimeClock())); CMTimebaseSetRate(uhr, rate: 1); schicht.controlTimebase = uhr }
+    #endif
+  }
+  /* Erst anlegen, wenn die Schicht im Fenster liegt und ein Bild hat */
+  private func lege() {
+    guard pip == nil, moeglich, schicht.superlayer != nil else { return }
+    #if os(tvOS)
+    guard sendung.bereit else { return }
+    if !laeuft {
+      laeuft = true
+      let stueck = AVPlayerItem(url: URL(string: "http://127.0.0.1:\(Sendung.port)/live.m3u8")!)
+      stueck.preferredForwardBufferDuration = 1
+      spieler.replaceCurrentItem(with: stueck)
+      spieler.automaticallyWaitsToMinimizeStalling = false
+      spieler.isMuted = true
+      spieler.play()
+      let s = MPNowPlayingSession(players: [spieler])   // ohne das gibt tvOS keine Ecke her
+      s.nowPlayingInfoCenter.nowPlayingInfo = [MPMediaItemPropertyTitle: "Wattbuch", MPNowPlayingInfoPropertyIsLiveStream: true]
+      s.becomeActiveIfPossible { _ in }
+      sitzung = s
+    }
+    guard let p = AVPictureInPictureController(playerLayer: schicht) else { return }
+    #else
     let p = AVPictureInPictureController(contentSource: .init(sampleBufferDisplayLayer: schicht, playbackDelegate: self))
-    p.delegate = self
-    #if os(iOS)
     p.canStartPictureInPictureAutomaticallyFromInline = true
     #endif
+    p.delegate = self
     pip = p
   }
   /* an = die Ecke soll zu sehen sein (Rolle verbunden) */
   func setze(_ soll: Bool) {
-    will = soll
+    will = soll || zwang
     guard let pip else { return }
-    if soll && !pip.isPictureInPictureActive && pip.isPictureInPicturePossible { pip.startPictureInPicture() }
-    if !soll && pip.isPictureInPictureActive { pip.stopPictureInPicture() }
+    if will && !pip.isPictureInPictureActive && pip.isPictureInPicturePossible { pip.startPictureInPicture() }
+    if !will && pip.isPictureInPictureActive { pip.stopPictureInPicture() }
   }
   /* Ein neues Bild der Anzeige */
   func zeige(_ z: Zustand, strecke: String) {
     let r = ImageRenderer(content: EckeBild(z: z, strecke: strecke).frame(width: 640, height: 360))
     r.scale = 1
-    guard let bild = r.cgImage, let puffer = Ecke.puffer(bild) else { return }
+    guard let bild = r.cgImage, let pb = Ecke.pixel(bild) else { return }
+    #if os(tvOS)
+    sendung.bild(pb)
+    #else
+    guard let puffer = Ecke.puffer(pb) else { return }
     if schicht.sampleBufferRenderer.status == .failed { schicht.sampleBufferRenderer.flush() }
     schicht.sampleBufferRenderer.enqueue(puffer)
+    #endif
+    lege()
     if will { setze(true) }
     #if DEBUG
-    nr += 1; if nr % 20 == 1 { print("Ecke: geht", moeglich, "bereit", pip?.isPictureInPicturePossible ?? false, "an", pip?.isPictureInPictureActive ?? false, "schicht", schicht.sampleBufferRenderer.status.rawValue, schicht.sampleBufferRenderer.error?.localizedDescription ?? "") }
+    nr += 1
+    if nr % 20 == 1 {
+      var mehr = ""
+      #if os(tvOS)
+      mehr = "sendung \(sendung.stand) spieler \(spieler.status.rawValue) \(spieler.timeControlStatus.rawValue) \(spieler.currentItem?.status.rawValue ?? -1) \(spieler.currentItem?.error?.localizedDescription ?? "") \(spieler.error?.localizedDescription ?? "")"
+      #endif
+      print("Ecke: geht", moeglich, "bereit", pip?.isPictureInPicturePossible ?? false, "an", pip?.isPictureInPictureActive ?? false, mehr)
+    }
     #endif
   }
-  private static func puffer(_ bild: CGImage) -> CMSampleBuffer? {
+  private static func pixel(_ bild: CGImage) -> CVPixelBuffer? {
     var pb: CVPixelBuffer?
     let attr: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary, kCVPixelBufferCGBitmapContextCompatibilityKey: true]
     CVPixelBufferCreate(nil, bild.width, bild.height, kCVPixelFormatType_32BGRA, attr as CFDictionary, &pb)
@@ -57,6 +120,10 @@ import WattbuchKern
                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
     ctx?.draw(bild, in: CGRect(x: 0, y: 0, width: bild.width, height: bild.height))
     CVPixelBufferUnlockBaseAddress(pb, [])
+    return pb
+  }
+  #if !os(tvOS)
+  private static func puffer(_ pb: CVPixelBuffer) -> CMSampleBuffer? {
     var form: CMVideoFormatDescription?
     CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pb, formatDescriptionOut: &form)
     guard let form else { return nil }
@@ -69,9 +136,10 @@ import WattbuchKern
     }
     return sb
   }
+  #endif
 
-  nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { Task { @MainActor in self.an = true } }
-  nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) { Task { @MainActor in self.an = false } }
+  nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { print("Ecke: an"); Task { @MainActor in self.an = true } }
+  nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) { print("Ecke: aus"); Task { @MainActor in self.an = false } }
   nonisolated func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) { print("Ecke:", error.localizedDescription) }
   nonisolated func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) {}
   nonisolated func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange { CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity) }
@@ -80,11 +148,100 @@ import WattbuchKern
   nonisolated func pictureInPictureController(_ c: AVPictureInPictureController, skipByInterval i: CMTime, completion: @escaping @Sendable () -> Void) { completion() }
 }
 
-/* Die Schicht muss im Fenster liegen, sonst gibt das System keine Ecke her */
+#if os(tvOS)
+/* Die Sendung: aus den Bildern der Anzeige wird ein Live-Videostrom (HLS, Stücke von einer Sekunde), den die App
+   nur auf diesem Gerät an sich selbst ausliefert. Alles bleibt im Speicher, nichts verlässt das Apple TV. */
+final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
+  static let port: UInt16 = 48211
+  private let schloss = NSLock()
+  private var kopf = Data()
+  private var stuecke: [(nr: Int, dauer: Double, daten: Data)] = []
+  private var naechste = 0
+  private var schreiber: AVAssetWriter?
+  private var eingang: AVAssetWriterInput?
+  private var adapter: AVAssetWriterInputPixelBufferAdaptor?
+  private var start = 0.0
+  private var letzte = -1.0
+  private var lauscher: NWListener?
+
+  var bereit: Bool { schloss.withLock { stuecke.count >= 3 } }
+  var stand: String { schloss.withLock { "\(naechste) Stücke, Schreiber \(schreiber?.status.rawValue ?? -1) \(schreiber?.error?.localizedDescription ?? "")" } }
+
+  func starte() {
+    let w = AVAssetWriter(contentType: .mpeg4Movie)
+    w.outputFileTypeProfile = .mpeg4AppleHLS
+    w.preferredOutputSegmentInterval = CMTime(seconds: 1, preferredTimescale: 1)
+    w.initialSegmentStartTime = .zero
+    w.delegate = self
+    let druck: [String: Any] = [AVVideoAverageBitRateKey: 500_000, AVVideoMaxKeyFrameIntervalDurationKey: 1, AVVideoAllowFrameReorderingKey: false]
+    let e = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 360, AVVideoCompressionPropertiesKey: druck])
+    e.expectsMediaDataInRealTime = true
+    let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: e, sourcePixelBufferAttributes: nil)
+    w.add(e)
+    guard w.startWriting() else { print("Ecke: Schreiber", w.error?.localizedDescription ?? ""); return }
+    w.startSession(atSourceTime: .zero)
+    schreiber = w; eingang = e; adapter = a; start = CACurrentMediaTime()
+    lausche()
+  }
+  func bild(_ pb: CVPixelBuffer) {
+    guard let eingang, let adapter, eingang.isReadyForMoreMediaData else { return }
+    let t = CACurrentMediaTime() - start
+    guard t > letzte + 0.05 else { return }
+    letzte = t
+    adapter.append(pb, withPresentationTime: CMTime(seconds: t, preferredTimescale: 600))
+  }
+  func assetWriter(_ writer: AVAssetWriter, didOutputSegmentData daten: Data, segmentType: AVAssetSegmentType, segmentReport: AVAssetSegmentReport?) {
+    schloss.withLock {
+      if segmentType == .initialization { kopf = daten; return }
+      let d = segmentReport?.trackReports.first?.duration.seconds ?? 1
+      stuecke.append((naechste, d.isFinite && d > 0 ? d : 1, daten)); naechste += 1
+      if stuecke.count > 12 { stuecke.removeFirst(stuecke.count - 12) }
+    }
+  }
+  private func liste() -> Data {
+    schloss.withLock {
+      let zeigt = stuecke.suffix(6)
+      var t = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:\(zeigt.first?.nr ?? 0)\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"kopf.mp4\"\n"
+      for s in zeigt { t += "#EXTINF:\(String(format: "%.3f", s.dauer)),\nstueck\(s.nr).m4s\n" }
+      return Data(t.utf8)
+    }
+  }
+  private func lausche() {
+    let p = NWParameters.tcp
+    p.allowLocalEndpointReuse = true
+    p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: Sendung.port)!)
+    guard let l = try? NWListener(using: p) else { print("Ecke: kein Lauscher"); return }
+    l.newConnectionHandler = { [weak self] v in
+      v.start(queue: .global())
+      v.receive(minimumIncompleteLength: 1, maximumLength: 8192) { daten, _, _, _ in
+        guard let self, let daten, let zeile = String(data: daten, encoding: .utf8)?.split(separator: "\r\n").first else { v.cancel(); return }
+        let teile = zeile.split(separator: " ")
+        let pfad = teile.count > 1 ? String(teile[1]) : ""
+        var inhalt: Data?, art = "video/mp4"
+        if pfad.hasPrefix("/live.m3u8") { inhalt = self.liste(); art = "application/vnd.apple.mpegurl" }
+        else if pfad == "/kopf.mp4" { inhalt = self.schloss.withLock { self.kopf } }
+        else if pfad.hasPrefix("/stueck"), let n = Int(pfad.dropFirst(7).dropLast(4)) { inhalt = self.schloss.withLock { self.stuecke.first { $0.nr == n }?.daten } }
+        var antwort: Data
+        if let inhalt { antwort = Data("HTTP/1.1 200 OK\r\nContent-Type: \(art)\r\nContent-Length: \(inhalt.count)\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n".utf8); antwort.append(inhalt) }
+        else { antwort = Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8) }
+        v.send(content: antwort, completion: .contentProcessed { _ in v.cancel() })
+      }
+    }
+    l.start(queue: .global())
+    lauscher = l
+  }
+}
+#endif
+
+/* Die Schicht muss im Fenster liegen und eine Größe haben, sonst gibt das System keine Ecke her */
 struct EckeAnker: UIViewRepresentable {
   let ecke: Ecke
-  func makeUIView(context: Context) -> UIView { let v = UIView(); v.layer.addSublayer(ecke.schicht); return v }
-  func updateUIView(_ v: UIView, context: Context) { ecke.schicht.frame = v.bounds }
+  final class Flaeche: UIView {
+    var schicht: CALayer?
+    override func layoutSubviews() { super.layoutSubviews(); schicht?.frame = bounds }
+  }
+  func makeUIView(context: Context) -> Flaeche { let v = Flaeche(); v.schicht = ecke.flaeche; v.layer.addSublayer(ecke.flaeche); return v }
+  func updateUIView(_ v: Flaeche, context: Context) { v.setNeedsLayout() }
 }
 
 /* Was in der Ecke steht: Watt in Signalfarbe, Ziel, Uhr, Puls, Kadenz, Strecke */

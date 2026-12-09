@@ -15,8 +15,8 @@ struct Wurzel: View {
   @Environment(Modell.self) private var m
   var body: some View {
     ZStack {
-      EckeAnker(ecke: m.ecke).frame(width: 320, height: 180).opacity(0.02)
       Farbe.grund.ignoresSafeArea()
+      EckeAnker(ecke: m.ecke).frame(width: 320, height: 180).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).allowsHitTesting(false)
       if m.z.phase == .lobby { Lobby().transition(.opacity) } else { FahrtAnsicht().transition(.opacity) }
       Einblendungen()
     }
