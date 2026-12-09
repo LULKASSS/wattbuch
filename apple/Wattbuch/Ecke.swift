@@ -300,17 +300,17 @@ struct EckeBild: View {
         VStack(alignment: .leading, spacing: 0) {
           if z.phase == .lobby {
             Text("Tritt los").schild(24)
-            Text(name).font(.system(size: 58, weight: .bold)).tracking(-2).lineLimit(1).minimumScaleFactor(0.5).padding(.top, 6)
-            if let bahn { Text(fmt(bahn.dist / 1000, 1) + " km · " + fmt(bahn.gain) + " Hm").font(.system(size: 32, weight: .semibold)).foregroundStyle(Farbe.fg2).padding(.top, 4) }
+            Text(name).font(.sora(58)).tracking(-2).lineLimit(1).minimumScaleFactor(0.5).padding(.top, 6)
+            if let bahn { Text(fmt(bahn.dist / 1000, 1) + " km · " + fmt(bahn.gain) + " Hm").font(.manrope(32, .semibold)).foregroundStyle(Farbe.fg2).padding(.top, 4) }
           } else if z.phase == .count {
-            Text(String(Int(z.count.rounded(.up)))).font(.system(size: 170, weight: .bold)).padding(.top, -24)
+            Text(String(Int(z.count.rounded(.up)))).font(.sora(170)).padding(.top, -24)
           } else {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-              Text(z.w.map { fmt($0) } ?? "–").font(.system(size: 168, weight: .bold)).tracking(-7).foregroundStyle(farbe)
-              Text("W").font(.system(size: 40, weight: .semibold)).foregroundStyle(Farbe.fg2)
+              Text(z.w.map { fmt($0) } ?? "–").font(.sora(168)).tracking(-7).foregroundStyle(farbe)
+              Text("W").font(.manrope(40, .semibold)).foregroundStyle(Farbe.fg2)
             }
             .padding(.top, -30)
-            Text(z.phase == .done ? "Fertig" : "Ziel " + fmt(z.ziel) + " W").font(.system(size: 40, weight: .bold)).padding(.top, -22)
+            Text(z.phase == .done ? "Fertig" : "Ziel " + fmt(z.ziel) + " W").font(.manrope(40, .bold)).padding(.top, -22)
           }
         }
         Spacer(minLength: 12)
@@ -323,19 +323,19 @@ struct EckeBild: View {
               }
             }
             .padding(.top, 8)
-            if let w = z.w { Text(fmt(w) + " W").font(.system(size: 44, weight: .bold)) }
+            if let w = z.w { Text(fmt(w) + " W").font(.sora(44)) }
           } else {
-            Text(zeit(z.t)).font(.system(size: 62, weight: .bold)).tracking(-2)
+            Text(zeit(z.t)).font(.sora(62)).tracking(-2)
             if let st = z.testStufe { Text("Stufe \(st)").schild(24) }
             else { Text(z.pause ? "Pause" : z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : z.halten ? "Coach hält" : "Coach") : "Eigenes Ziel").schild(24).foregroundStyle(z.pause || z.coach ? Farbe.bernstein : Farbe.fg2) }
-            if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap))).font(.system(size: 34, weight: .bold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2) }
+            if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap))).font(.manrope(34, .bold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2) }
             HStack(spacing: 16) {
               if let hr = z.hr { HStack(spacing: 5) { Image(systemName: "heart.fill").font(.system(size: 22)).foregroundStyle(Farbe.rot); Text(fmt(hr)) } }
               if let c = z.cad { Text(fmt(c)) }
               Text(fmt(z.grade, 1) + " %").foregroundStyle(z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade < -0.5 ? Farbe.kuehl : Farbe.fg)
             }
-            .font(.system(size: 34, weight: .bold))
-            Text(fmt(z.s / 1000, 1) + " km").font(.system(size: 28, weight: .semibold)).foregroundStyle(Farbe.fg2)
+            .font(.manrope(34, .bold))
+            Text(fmt(z.s / 1000, 1) + " km").font(.manrope(28, .semibold)).foregroundStyle(Farbe.fg2)
           }
         }
       }

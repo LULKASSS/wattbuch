@@ -1,7 +1,7 @@
 /* Anzeige der Fahrt, lesbar aus zwei Metern: Alles wächst mit dem Bildschirm. Watt groß in der Farbe der Lage
    (grün im Ziel ±5 %, bernstein darunter, rot darüber), darunter das Ziel; Tempo, Puls, Kadenz mit dem Schnitt der
    Fahrt; oben rechts die Uhr, darunter der Coach. Fernbedienung: Play/Pause = Pause, rechts/hoch = mehr, links/runter =
-   weniger (der Coach rechnet mit dem neuen Niveau weiter), Menü = beenden (zweimal). */
+   weniger (der Coach rechnet mit dem neuen Niveau weiter), Klick = Coach an/aus, Menü = beenden (zweimal). */
 import SwiftUI
 import WattbuchKern
 
@@ -23,6 +23,7 @@ struct FahrtAnsicht: View {
     .focusable().focused($fokus).onAppear { fokus = true }
     #if os(tvOS)
     .onPlayPauseCommand { m.befehl(.pause()) }
+    .onTapGesture { if m.z.phase == .ride { m.befehl(.coach) } }
     .onMoveCommand { r in
       switch r { case .left: m.befehl(.stufe(-10)); case .right: m.befehl(.stufe(10)); case .up: m.befehl(.stufe(10)); case .down: m.befehl(.stufe(-10)); default: break }
     }
@@ -41,7 +42,7 @@ struct FahrtAnsicht: View {
       Button { m.befehl(.coach) } label: { Image(systemName: "figure.outdoor.cycle").foregroundStyle(m.z.coach ? Farbe.bernstein : Farbe.fg2) }
       Button { beenden() } label: { Image(systemName: "xmark").foregroundStyle(endeFrage ? Farbe.rot : Farbe.fg) }
     }
-    .font(.system(size: 17, weight: .semibold)).buttonStyle(.plain)
+    .font(.manrope(17, .semibold)).buttonStyle(.plain)
     .padding(.horizontal, 20).padding(.vertical, 10).background(Farbe.glas, in: Capsule()).overlay(Capsule().stroke(Farbe.linie)).padding(.top, 8)
   }
   #endif
@@ -61,8 +62,8 @@ struct FahrtAnsicht: View {
       HStack(alignment: .top) {
         VStack(alignment: .leading, spacing: h * 0.006) {
           Text(m.bahn?.name ?? "").gross(h * 0.05).lineLimit(1)
-          if let b = m.bahn { Text(fmt(z.s / 1000, 1) + " von " + fmt(b.dist / 1000, 1) + " km").font(.system(size: h * 0.032, weight: .medium)).foregroundStyle(Farbe.fg2) }
-          if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap)) + " zur Bestzeit").font(.system(size: h * 0.032, weight: .semibold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2).padding(.top, h * 0.008) }
+          if let b = m.bahn { Text(fmt(z.s / 1000, 1) + " von " + fmt(b.dist / 1000, 1) + " km").font(.manrope(h * 0.032, .medium)).foregroundStyle(Farbe.fg2) }
+          if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap)) + " zur Bestzeit").font(.manrope(h * 0.032, .semibold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2).padding(.top, h * 0.008) }
         }
         Spacer()
         VStack(alignment: .trailing, spacing: h * 0.004) {
@@ -70,40 +71,53 @@ struct FahrtAnsicht: View {
           if let st = z.testStufe { Text("Stufe \(st)").schild(h * 0.024) }
           else { Text(z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : "Coach") : "Eigenes Ziel").schild(h * 0.022).foregroundStyle(z.coach ? Farbe.bernstein : Farbe.fg2) }
           HStack(alignment: .firstTextBaseline, spacing: h * 0.006) {
-            if z.testStufe == nil { Text("−").font(.system(size: h * 0.04, weight: .medium)).foregroundStyle(Farbe.fg2).padding(.trailing, h * 0.012) }
-            Text(fmt(z.ziel)).gross(h * 0.07).contentTransition(.numericText()).animation(.snappy, value: z.ziel); Text("W").font(.system(size: h * 0.028, weight: .semibold)).foregroundStyle(Farbe.fg2)
-            if z.testStufe == nil { Text("+").font(.system(size: h * 0.04, weight: .medium)).foregroundStyle(Farbe.fg2).padding(.leading, h * 0.012) }
+            if z.testStufe == nil { Text("−").font(.manrope(h * 0.04, .medium)).foregroundStyle(Farbe.fg2).padding(.trailing, h * 0.012) }
+            Text(fmt(z.ziel)).gross(h * 0.07).contentTransition(.numericText()).animation(.snappy, value: z.ziel); Text("W").font(.manrope(h * 0.028, .semibold)).foregroundStyle(Farbe.fg2)
+            if z.testStufe == nil { Text("+").font(.manrope(h * 0.04, .medium)).foregroundStyle(Farbe.fg2).padding(.leading, h * 0.012) }
           }
-          Text(z.pause ? "Pause" : z.halten ? "Watt halten" : " ").font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(z.pause ? Farbe.bernstein : Farbe.fg2)
-          if endeFrage { Text("Nochmal drücken: beenden").font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(Farbe.rot) }
+          if z.coach && z.testStufe == nil { Text("Niveau " + fmt(z.basis) + " W").font(.manrope(h * 0.022, .semibold)).foregroundStyle(Farbe.fg2).contentTransition(.numericText()).animation(.snappy, value: z.basis) }
+          /* Schalter wie am Mac: Coach leuchtet bernstein, solange er führt (Klick auf die Fernbedienung schaltet) */
+          HStack(spacing: h * 0.012) {
+            if z.testStufe == nil { Pille(text: "Coach", punkt: z.coach ? Farbe.bernstein : Farbe.fg2, an: z.coach, h: h) }
+            if z.halten { Pille(text: "Watt halten", punkt: Farbe.gut, an: false, h: h) }
+            if z.pause { Pille(text: "Pause", punkt: Farbe.bernstein, an: true, h: h) }
+          }
+          .padding(.top, h * 0.012)
+          if endeFrage { Text("Nochmal drücken: beenden").font(.manrope(h * 0.026, .semibold)).foregroundStyle(Farbe.rot) }
         }
       }
       Spacer(minLength: 0)
       HStack(alignment: .center, spacing: 0) {
-        HStack(spacing: h * 0.035) {
+        HStack(spacing: h * 0.03) {
           Wert(wert: fmt(z.v * 3.6, 1), einheit: "km/h", schnitt: z.mittel.kmh.map { fmt($0, 1) }, farbe: z.v * 3.6 >= 38 ? Farbe.hell : Farbe.fg, h: h)
+          Strich(h: h)
           Wert(wert: z.hr.map { fmt($0) } ?? "–", einheit: "Puls", schnitt: z.mittel.hr.map { fmt($0) }, farbe: Farbe.fg, h: h)
+          Strich(h: h)
           Wert(wert: z.cad.map { fmt($0) } ?? "–", einheit: "Kadenz", schnitt: z.mittel.cad.map { fmt($0) }, farbe: Farbe.fg, h: h)
         }
         .frame(maxWidth: .infinity)
         /* Tacho: der Bogen füllt sich bis zur Leistung, der Strich zeigt das Ziel */
         ZStack {
-          Circle().fill(Farbe.grund.opacity(0.55))
+          Circle().fill(RadialGradient(colors: [Farbe.grund.opacity(0.92), Farbe.grund.opacity(0.72)], center: .center, startRadius: 0, endRadius: h * 0.14))
+          Circle().fill(RadialGradient(colors: [farbe.opacity(0.16), .clear], center: .center, startRadius: 0, endRadius: h * 0.16)).animation(.easeOut(duration: 0.4), value: farbe)
           Circle().trim(from: 0, to: 0.75).stroke(Farbe.linie, style: StrokeStyle(lineWidth: h * 0.006, lineCap: .round)).rotationEffect(.degrees(135))
           Circle().trim(from: 0, to: 0.75 * min(1, watt / max(z.ziel * 1.5, 1))).stroke(farbe, style: StrokeStyle(lineWidth: h * 0.006, lineCap: .round)).rotationEffect(.degrees(135))
+            .shadow(color: farbe.opacity(0.8), radius: h * 0.012)
             .animation(.easeOut(duration: 0.4), value: watt)
           Rectangle().fill(Farbe.fg).frame(width: h * 0.006, height: h * 0.03).offset(y: -h * 0.13).rotationEffect(.degrees(-135 + 270 / 1.5))
           VStack(spacing: -h * 0.008) {
-            Text(z.w == nil ? "Rolle wecken" : zone(watt, z.ftp)).font(.system(size: h * 0.015, weight: .semibold)).tracking(h * 0.003).textCase(.uppercase).foregroundStyle(farbe)
+            Text(z.w == nil ? "Rolle wecken" : zone(watt, z.ftp)).font(.manrope(h * 0.015, .semibold)).tracking(h * 0.003).textCase(.uppercase).foregroundStyle(farbe)
             Text(z.w.map { fmt($0) } ?? "–").gross(h * 0.115).foregroundStyle(farbe).contentTransition(.numericText()).animation(.easeOut(duration: 0.25), value: farbe)
-            Text("Ø " + (z.mittel.w.map { fmt($0) } ?? "–") + " Watt").font(.system(size: h * 0.022, weight: .bold))
+            Text("Ø " + (z.mittel.w.map { fmt($0) } ?? "–") + " Watt").font(.manrope(h * 0.022, .bold))
           }
         }
         .frame(width: h * 0.26, height: h * 0.26)
-        HStack(spacing: h * 0.035) {
+        HStack(spacing: h * 0.03) {
           Wert(wert: fmt(z.grade, 1) + " %", einheit: z.grade >= 2.5 ? "bergauf" : z.grade <= -1 ? "bergab" : "flach", schnitt: nil,
                farbe: z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade <= -1 ? Farbe.kuehl : Farbe.fg, h: h)
+          Strich(h: h)
           Wert(wert: fmt(max(0, ((m.bahn?.dist ?? 0) - z.s) / 1000), 1), einheit: "km übrig", schnitt: nil, farbe: Farbe.fg, h: h)
+          Strich(h: h)
           Wert(wert: fmt(z.up), einheit: "Höhenmeter", schnitt: nil, farbe: Farbe.fg, h: h)
         }
         .frame(maxWidth: .infinity)
@@ -111,6 +125,27 @@ struct FahrtAnsicht: View {
       .padding(.bottom, -h * 0.02)
       if let b = m.bahn { Profil(bahn: b, ort: z.s).frame(height: h * 0.05) }
     }
+    .compositingGroup().shadow(color: .black.opacity(0.55), radius: h * 0.016, y: h * 0.004)
+  }
+}
+
+/* Senkrechter Strich zwischen zwei Werten, wie am Mac */
+struct Strich: View {
+  let h: CGFloat
+  var body: some View { Rectangle().fill(Farbe.linie).frame(width: 1, height: h * 0.1) }
+}
+
+/* Kleiner Schalter in Glas: Punkt in der Farbe des Zustands, Rand leuchtet, wenn an */
+struct Pille: View {
+  let text: String, punkt: Color, an: Bool, h: CGFloat
+  var body: some View {
+    HStack(spacing: h * 0.008) {
+      Circle().fill(punkt).frame(width: h * 0.012, height: h * 0.012).shadow(color: an ? punkt : .clear, radius: h * 0.008)
+      Text(text).font(.manrope(h * 0.022, .semibold)).foregroundStyle(an ? punkt : Farbe.fg)
+    }
+    .padding(.horizontal, h * 0.018).padding(.vertical, h * 0.009)
+    .background(Farbe.grund.opacity(0.55), in: Capsule())
+    .overlay(Capsule().stroke(an ? punkt.opacity(0.7) : Farbe.linie, lineWidth: 1.5))
   }
 }
 
@@ -119,8 +154,8 @@ struct Wert: View {
   var body: some View {
     VStack(spacing: h * 0.002) {
       Text(wert).gross(h * 0.05).foregroundStyle(farbe).contentTransition(.numericText())
-      Text(einheit).font(.system(size: h * 0.022, weight: .medium)).foregroundStyle(Farbe.fg2)
-      Text(schnitt.map { "Ø " + $0 } ?? " ").font(.system(size: h * 0.022, weight: .bold))
+      Text(einheit).font(.manrope(h * 0.022, .medium)).foregroundStyle(Farbe.fg2)
+      Text(schnitt.map { "Ø " + $0 } ?? " ").font(.manrope(h * 0.022, .bold))
     }
     .fixedSize()
   }
@@ -131,17 +166,24 @@ struct Ergebnisbild: View {
   @Environment(Modell.self) private var m
   let h: CGFloat
   var body: some View {
-    VStack(spacing: h * 0.03) {
+    VStack(alignment: .leading, spacing: h * 0.022) {
       if let e = m.z.ergebnis {
-        Text(e.testLief ? "FTP-Test" : e.ganz ? "Runde geschafft" : "Fahrt beendet").schild(h * 0.024)
-        Text(e.ftpTest.map { fmt($0.ftp) + " W" } ?? zeit(Double(e.zeit))).gross(h * 0.2)
-        if let d = e.abstand { Text(fmt(abs(d)) + " s " + (d < 0 ? "schneller als je zuvor" : "über deiner Bestzeit")).font(.system(size: h * 0.04, weight: .semibold)).foregroundStyle(d < 0 ? Farbe.gut : Farbe.fg2) }
-        HStack(spacing: h * 0.06) {
-          Zahl(wert: fmt(e.km, 1), einheit: "km", h: h); Zahl(wert: fmt(e.hm), einheit: "Hm", h: h); Zahl(wert: fmt(e.avgW), einheit: "W im Schnitt", h: h)
+        Text(e.testLief ? "FTP-Test" : e.ganz ? "Runde geschafft" : "Fahrt beendet").schild(h * 0.022)
+        Text(m.bahn?.name ?? "").gross(h * 0.06).lineLimit(1).minimumScaleFactor(0.6)
+        Text(e.ftpTest.map { fmt($0.ftp) + " W" } ?? zeit(Double(e.zeit))).gross(h * 0.15)
+        if let d = e.abstand { Text(fmt(abs(d)) + " s " + (d < 0 ? "schneller als je zuvor" : "über deiner Bestzeit")).font(.manrope(h * 0.032, .semibold)).foregroundStyle(d < 0 ? Farbe.gut : Farbe.fg2) }
+        HStack(alignment: .top, spacing: h * 0.045) {
+          Stapel(wert: fmt(e.km, 1), einheit: "km", h: h); Stapel(wert: fmt(e.hm), einheit: "Höhenmeter", h: h); Stapel(wert: fmt(e.avgW), einheit: "Watt im Schnitt", h: h)
         }
+        .padding(.top, h * 0.01)
       }
-      Button("Weiter") { m.befehl(.lobby) }.buttonStyle(Knopf(h: h, haupt: true)).padding(.top, h * 0.03)
+      Button("Weiter") { m.befehl(.lobby) }.buttonStyle(Knopf(h: h, haupt: true)).padding(.top, h * 0.02)
     }
+    .padding(h * 0.06)
+    .frame(minWidth: h * 0.8, alignment: .leading)
+    .background(Farbe.grund.opacity(0.78), in: RoundedRectangle(cornerRadius: h * 0.04))
+    .overlay(RoundedRectangle(cornerRadius: h * 0.04).stroke(Farbe.linie))
+    .shadow(color: .black.opacity(0.5), radius: h * 0.05, y: h * 0.02)
   }
 }
 
@@ -153,7 +195,7 @@ struct Einblendungen: View {
     #if os(tvOS)
     h * 0.05
     #else
-    m.z.phase == .lobby ? h * 0.05 : 64
+    m.z.phase == .lobby ? h * 0.05 : 104
     #endif
   }
   var body: some View {
@@ -164,7 +206,7 @@ struct Einblendungen: View {
         if let e = m.hinweis {
           VStack(spacing: h * 0.004) {
             if let k = e.kopf { Text(k).schild(h * 0.02) }
-            Text(e.text).font(.system(size: h * 0.036, weight: .semibold))
+            Text(e.text).font(.manrope(h * 0.036, .semibold))
           }
           .padding(.horizontal, h * 0.04).padding(.vertical, h * 0.02)
           .background(Farbe.glas, in: RoundedRectangle(cornerRadius: h * 0.03)).overlay(RoundedRectangle(cornerRadius: h * 0.03).stroke(Farbe.linie))

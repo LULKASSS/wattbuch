@@ -23,7 +23,7 @@ struct GeraeteZeile: View {
         let s = m.zeigt(a)
         HStack(spacing: 7) {
           Circle().fill(s == .an ? Farbe.gut : s == .sucht ? Farbe.bernstein : Farbe.linie).frame(width: 10, height: 10)
-          Text(titel[a]!).font(.system(size: 17, weight: .medium)).foregroundStyle(s == .an ? Farbe.fg : Farbe.fg2)
+          Text(titel[a]!).font(.manrope(17, .medium)).foregroundStyle(s == .an ? Farbe.fg : Farbe.fg2)
         }
       }
     }
@@ -46,17 +46,17 @@ struct GeraeteBlatt: View {
             if let gem = m.geraete?.gemerkt[a] {
               HStack(spacing: h * 0.03) {
                 Circle().fill(an ? Farbe.gut : Farbe.bernstein).frame(width: h * 0.016, height: h * 0.016)
-                Text(m.namen[a] ?? gem.name).font(.system(size: h * 0.036, weight: .semibold))
-                Text(m.z.geraete[a] == .an ? "verbunden" : a == .kadenz && an ? "kommt von der Rolle" : "wird gesucht").font(.system(size: h * 0.028, weight: .medium)).foregroundStyle(an ? Farbe.gut : Farbe.bernstein)
+                Text(m.namen[a] ?? gem.name).font(.manrope(h * 0.036, .semibold))
+                Text(m.z.geraete[a] == .an ? "verbunden" : a == .kadenz && an ? "kommt von der Rolle" : "wird gesucht").font(.manrope(h * 0.028, .medium)).foregroundStyle(an ? Farbe.gut : Farbe.bernstein)
                 Spacer()
                 Button("Vergessen") { m.geraete?.vergiss(a) }.buttonStyle(Knopf(h: h))
               }
             } else if m.sim {
-              Text(m.namen[a] ?? "").font(.system(size: h * 0.036, weight: .semibold))
+              Text(m.namen[a] ?? "").font(.manrope(h * 0.036, .semibold))
             } else {
               let funde = m.funde.filter { $0.arten.contains(a) }
-              if a == .kadenz { Text(an ? "Kommt von der Rolle" : "Kommt von der Rolle, sobald sie verbunden ist").font(.system(size: h * 0.03, weight: .semibold)).foregroundStyle(an ? Farbe.gut : Farbe.fg2) }
-              else if funde.isEmpty { Text("Suche …").font(.system(size: h * 0.03, weight: .medium)).foregroundStyle(Farbe.fg2) }
+              if a == .kadenz { Text(an ? "Kommt von der Rolle" : "Kommt von der Rolle, sobald sie verbunden ist").font(.manrope(h * 0.03, .semibold)).foregroundStyle(an ? Farbe.gut : Farbe.fg2) }
+              else if funde.isEmpty { Text("Suche …").font(.manrope(h * 0.03, .medium)).foregroundStyle(Farbe.fg2) }
               if !funde.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                   HStack(spacing: h * 0.02) { ForEach(funde) { f in Button(f.name) { m.geraete?.waehle(a, f) }.buttonStyle(Knopf(h: h)) } }.padding(h * 0.012)

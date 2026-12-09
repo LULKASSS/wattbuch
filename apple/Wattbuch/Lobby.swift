@@ -28,7 +28,7 @@ struct Lobby: View {
         }
         HStack(spacing: h * 0.03) {
           Button("Losfahren") { m.losfahren() }.buttonStyle(Knopf(h: h, haupt: true))
-          Text("oder einfach lostreten").font(.system(size: h * 0.024, weight: .medium)).foregroundStyle(Farbe.fg2)
+          Text("oder einfach lostreten").font(.manrope(h * 0.024, .medium)).foregroundStyle(Farbe.fg2)
         }
         .padding(.top, h * 0.045)
         Spacer(minLength: 0)
@@ -39,8 +39,8 @@ struct Lobby: View {
               ForEach(Array(m.runden.enumerated()), id: \.element.id) { i, r in
                 Button { if fokus == i { m.losfahren() } else { m.waehle(i) } } label: {
                   VStack(alignment: .leading, spacing: h * 0.004) {
-                    Text(r.name).font(.system(size: h * 0.028, weight: .bold)).lineLimit(1)
-                    Text(fmt(r.dist / 1000, 1) + " km · " + fmt(r.gain) + " Hm").font(.system(size: h * 0.02, weight: .medium)).opacity(0.8)
+                    Text(r.name).font(.manrope(h * 0.028, .bold)).lineLimit(1)
+                    Text(fmt(r.dist / 1000, 1) + " km · " + fmt(r.gain) + " Hm").font(.manrope(h * 0.02, .medium)).opacity(0.8)
                     if m.profile.indices.contains(i) { Profil(bahn: m.profile[i], ort: nil).frame(height: h * 0.055).padding(.top, h * 0.008) }
                   }
                   .frame(width: h * 0.3, alignment: .leading)
@@ -56,6 +56,7 @@ struct Lobby: View {
         }
         .padding(.horizontal, -h * 0.012)
       }
+      .compositingGroup().shadow(color: .black.opacity(0.45), radius: h * 0.018, y: h * 0.005)   // hebt alles von der Welt ab
       .padding(.horizontal, g.size.width * 0.05).padding(.vertical, g.size.height * 0.05)
     }
     .defaultFocus($fokus, m.wahl)
@@ -70,7 +71,7 @@ struct Stapel: View {
   var body: some View {
     VStack(alignment: .leading, spacing: h * 0.002) {
       Text(wert).gross(h * 0.055)
-      Text(einheit).font(.system(size: h * 0.024, weight: .medium)).foregroundStyle(Farbe.fg2)
+      Text(einheit).font(.manrope(h * 0.024, .medium)).foregroundStyle(Farbe.fg2)
     }
   }
 }
@@ -80,7 +81,7 @@ struct Zahl: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: h * 0.008) {
       Text(wert).gross(h * 0.05)
-      Text(einheit).font(.system(size: h * 0.022, weight: .medium)).foregroundStyle(Farbe.fg2)
+      Text(einheit).font(.manrope(h * 0.022, .medium)).foregroundStyle(Farbe.fg2)
     }
   }
 }
@@ -110,7 +111,7 @@ struct Knopf: ButtonStyle {
   let h: CGFloat; var haupt = false
   @Environment(\.isFocused) private var fokus
   func makeBody(configuration c: Configuration) -> some View {
-    c.label.font(.system(size: haupt ? h * 0.034 : h * 0.026, weight: haupt ? .bold : .semibold))
+    c.label.font(.manrope(haupt ? h * 0.034 : h * 0.026, haupt ? .bold : .semibold))
       .padding(.horizontal, h * 0.035).padding(.vertical, h * 0.018)
       .padding(.horizontal, haupt ? h * 0.05 : 0).padding(.vertical, haupt ? h * 0.014 : 0)
       .foregroundStyle(fokus || haupt ? Farbe.tinte : Farbe.fg)

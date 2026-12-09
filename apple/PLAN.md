@@ -64,6 +64,15 @@ Lukas: Beim Verlassen der App kam die Ecke, aber es lief nichts durch. Ursachen 
 - **Wann die Ecke kommt:** nur außerhalb der App. Im Hintergrund schläft die App ein, solange keine Ecke läuft, und merkt dann auch die Rolle nicht. Deshalb kommt die Ecke beim Verlassen schon, wenn eine Rolle gemerkt ist, und wartet dort („Tritt los“); Lostreten startet die Fahrt. Sie geht, wenn die Rolle nach dem Fahren ausgeht, wenn sich zehn Minuten lang keine gemeldet hat, oder beim Zurückkommen in die App. Am Gerät geprüft: verlassen → Ecke an mit laufendem Bild, zurück → Ecke aus.
 - **Offen:** Ob Lukas die wartende Ecke stört, wenn er nur fernsehen will (dann Wattbuch vorher ganz schließen). Mit echter Rolle, die sich erst im Hintergrund verbindet, nicht geprüft (nur mit simulierter).
 
+## Nachtrunde: Coach, Tiefe, Durchsicht (10.12.2026)
+Lukas wollte über Nacht: was fehlt, was wirkt fehlerhaft, läuft Bild-in-Bild, wird der Coach gut gezeigt, und mehr Tiefe wie am Mac.
+- **Schriften wie am Mac:** Sora (Zahlen, Namen) und Manrope (Rest) liegen als woff2 in `Wattbuch/Schrift/`, CoreText liest sie direkt, kein Umwandeln nötig. Die Schriften sind variabel; SwiftUI wählt dort keine Stärke, daher über die Namen der Stufen (`Font.sora`, `Font.manrope`).
+- **Coach** oben rechts wie am Mac: Zustand (Einrollen mit Restzeit, Coach, Eigenes Ziel), sein Ziel mit − und +, darunter das Niveau („Niveau 140 W“, ändert sich mit den Tasten), dann Pillen Coach (leuchtet bernstein, solange er führt), Watt halten, Pause. **Klick auf die Fernbedienung schaltet den Coach** an und aus (Meldung „Coach · Aus · du stellst das Ziel“).
+- **Tiefe:** Schatten unter allem, was über der Welt liegt, Trennstriche zwischen den Werten, Tacho auf dunkler Scheibe mit Leuchten in der Farbe der Lage, Bogen leuchtet. Ergebnis nach der Fahrt auf einer Tafel statt frei über der Straße.
+- **iPhone:** Hinweise rutschen unter die Bedienleiste (lagen darüber).
+- **Nicht geprüft:** Bildrate am Apple TV mit den Schatten (Gerät schlief, neue Fassung ist installiert). Ecke unverändert bis auf die Schrift.
+- **Fehlt weiter** (größere Brocken): eigene Runden und Strava am Apple TV (Abgleich), Rivale als Geist, Tore, Fahrtwind, Tretbewegung, Seen, Startseite und Fahrten. Coach: Während des Einrollens ändern die Tasten nur das Niveau, das Ziel läuft erst danach darauf zu (Regel wie am Mac).
+
 ## Entscheidungen
 1. **Eine App, ein Projekt, zwei Geräte.** `apple/Wattbuch.xcodeproj` hat ein Ziel für iPhone, iPad und Apple TV. Eine Kennung (`de.rueckborn.wattbuch`), ein Eintrag in App Store Connect, ein TestFlight.
 2. **Die Logik wird übertragen, nicht neu erfunden.** `src/kern/` und der Takt aus `src/maschine/` sind Zeile für Zeile nach Swift gebracht (`apple/WattbuchKern`). `npm run vorgaben` lässt die TypeScript-Fassung rechnen, die Swift-Tests müssen auf dieselben Zahlen kommen. Solange es beide Apps gibt, gilt: Rechenregel ändern heißt beide ändern und die Vorgaben neu erzeugen.

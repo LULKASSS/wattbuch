@@ -1,10 +1,15 @@
 /* Wattbuch für Apple TV und iPhone. Die Oberfläche zeigt nur den Zustand und schickt Befehle; alles, was eine Fahrt
    ausmacht, rechnet das Fahrwerk im Paket WattbuchKern. */
 import SwiftUI
+import CoreText
 import WattbuchKern
 
 @main struct WattbuchApp: App {
   @State private var modell = Modell()
+  /* Schriften der Mac-App (Sora für Zahlen und Namen, Manrope für den Rest), als woff2 mitgeliefert: CoreText liest sie direkt */
+  init() {
+    for n in ["sora", "manrope"] { if let u = Bundle.main.url(forResource: n, withExtension: "woff2") { CTFontManagerRegisterFontURLs([u] as CFArray, .process, true, nil) } }
+  }
   var body: some Scene {
     WindowGroup {
       Wurzel().environment(modell).preferredColorScheme(.dark)
@@ -55,11 +60,23 @@ enum Farbe {
   static let linie = Color(red: 246 / 255, green: 240 / 255, blue: 230 / 255).opacity(0.16)
   static let glas = Color(red: 16 / 255, green: 11 / 255, blue: 26 / 255).opacity(0.58)
 }
+extension Font {
+  /* Die Schriften sind variabel; SwiftUI wählt die Stärke dort nicht selbst, daher über die Namen der Stufen */
+  static func sora(_ pt: CGFloat, _ w: Font.Weight = .bold) -> Font {
+    let n = w == .semibold ? "Sora-Regular_SemiBold" : w == .medium || w == .regular ? "Sora-Regular" : w == .heavy || w == .black ? "Sora-Regular_ExtraBold" : "Sora-Regular_Bold"
+    return .custom(n, fixedSize: pt)
+  }
+  static func manrope(_ pt: CGFloat, _ w: Font.Weight = .medium) -> Font {
+    let n = w == .bold ? "Manrope-Bold" : w == .semibold ? "Manrope-SemiBold" : w == .heavy || w == .black ? "Manrope-ExtraBold" : w == .regular ? "Manrope-Regular" : "Manrope-Medium"
+    return .custom(n, fixedSize: pt)
+  }
+}
+
 extension View {
   /* Große Zahlen und Namen */
-  func gross(_ pt: CGFloat) -> some View { font(.system(size: pt, weight: .bold, design: .default)).tracking(-pt * 0.035) }
+  func gross(_ pt: CGFloat) -> some View { font(.sora(pt)).tracking(-pt * 0.035) }
   /* Kleine Beschriftung in Großbuchstaben */
-  func schild(_ pt: CGFloat) -> some View { font(.system(size: pt, weight: .semibold)).tracking(pt * 0.18).textCase(.uppercase).foregroundStyle(Farbe.hell) }
+  func schild(_ pt: CGFloat) -> some View { font(.manrope(pt, .semibold)).tracking(pt * 0.18).textCase(.uppercase).foregroundStyle(Farbe.hell) }
 }
 
 /* Maß für alle Größen: die Höhe eines 16:9-Bilds, das in die Fläche passt. So stimmt das Bild am Fernseher, am
