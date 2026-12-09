@@ -52,47 +52,61 @@ struct FahrtAnsicht: View {
     else { endeFrage = true; Task { try? await Task.sleep(for: .seconds(4)); endeFrage = false } }
   }
 
+  /* Aufbau wie am Mac: oben links die Runde, oben rechts Uhr und Coach mit seinem Ziel, unten die Werte um den
+     Tacho mit der Wattzahl in Signalfarbe, ganz unten das Profil mit der eigenen Stelle. */
   @ViewBuilder private func fahrt(_ h: CGFloat, _ z: Zustand) -> some View {
     let watt = z.w ?? 0, lg = lage(watt, z.ziel)
     let farbe = z.phase != .ride || z.pause ? Farbe.fg : lg == .ok ? Farbe.gut : lg == .drunter ? Farbe.bernstein : Farbe.rot
     VStack(spacing: 0) {
       HStack(alignment: .top) {
         VStack(alignment: .leading, spacing: h * 0.006) {
-          Text(fmt(z.s / 1000, 1) + " km").gross(h * 0.06)
-          if let b = m.bahn { Text("von " + fmt(b.dist / 1000, 1) + " · " + fmt(z.up) + " Hm").font(.system(size: h * 0.026, weight: .medium)).foregroundStyle(Farbe.fg2) }
-          if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap)) + " zur Bestzeit").font(.system(size: h * 0.03, weight: .semibold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2).padding(.top, h * 0.01) }
+          Text(m.bahn?.name ?? "").gross(h * 0.05).lineLimit(1)
+          if let b = m.bahn { Text(fmt(z.s / 1000, 1) + " von " + fmt(b.dist / 1000, 1) + " km").font(.system(size: h * 0.032, weight: .medium)).foregroundStyle(Farbe.fg2) }
+          if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap)) + " zur Bestzeit").font(.system(size: h * 0.032, weight: .semibold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2).padding(.top, h * 0.008) }
         }
         Spacer()
-        VStack(alignment: .trailing, spacing: h * 0.006) {
+        VStack(alignment: .trailing, spacing: h * 0.004) {
           Text(zeit(z.t)).gross(h * 0.09)
           if let st = z.testStufe { Text("Stufe \(st)").schild(h * 0.024) }
-          else {
-            Text(z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : "Coach") : "Eigenes Ziel").schild(h * 0.022).foregroundStyle(z.coach ? Farbe.bernstein : Farbe.fg2)
+          else { Text(z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : "Coach") : "Eigenes Ziel").schild(h * 0.022).foregroundStyle(z.coach ? Farbe.bernstein : Farbe.fg2) }
+          HStack(alignment: .firstTextBaseline, spacing: h * 0.006) {
+            Text(fmt(z.ziel)).gross(h * 0.07); Text("W").font(.system(size: h * 0.028, weight: .semibold)).foregroundStyle(Farbe.fg2)
           }
-          Text(z.pause ? "Pause" : z.halten ? "Watt halten" : "").font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(z.pause ? Farbe.bernstein : Farbe.fg2)
+          Text(z.pause ? "Pause" : z.halten ? "Watt halten" : " ").font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(z.pause ? Farbe.bernstein : Farbe.fg2)
           if endeFrage { Text("Nochmal drücken: beenden").font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(Farbe.rot) }
         }
       }
       Spacer(minLength: 0)
-      /* Watt und Ziel */
-      VStack(spacing: -h * 0.02) {
-        HStack(alignment: .firstTextBaseline, spacing: h * 0.012) {
-          Text(z.w.map { fmt($0) } ?? "–").gross(h * 0.3).foregroundStyle(farbe).contentTransition(.numericText()).animation(.easeOut(duration: 0.25), value: farbe)
-          Text("W").font(.system(size: h * 0.06, weight: .semibold)).foregroundStyle(Farbe.fg2)
+      HStack(alignment: .center, spacing: 0) {
+        HStack(spacing: h * 0.035) {
+          Wert(wert: fmt(z.v * 3.6, 1), einheit: "km/h", schnitt: z.mittel.kmh.map { fmt($0, 1) }, farbe: z.v * 3.6 >= 38 ? Farbe.hell : Farbe.fg, h: h)
+          Wert(wert: z.hr.map { fmt($0) } ?? "–", einheit: "Puls", schnitt: z.mittel.hr.map { fmt($0) }, farbe: Farbe.fg, h: h)
+          Wert(wert: z.cad.map { fmt($0) } ?? "–", einheit: "Kadenz", schnitt: z.mittel.cad.map { fmt($0) }, farbe: Farbe.fg, h: h)
         }
-        HStack(spacing: h * 0.02) {
-          Text("Ziel " + fmt(z.ziel) + " W").font(.system(size: h * 0.05, weight: .semibold))
-          if let s = z.mittel.w { Text("Ø " + fmt(s)).font(.system(size: h * 0.034, weight: .medium)).foregroundStyle(Farbe.fg2) }
+        .frame(maxWidth: .infinity)
+        /* Tacho: der Bogen füllt sich bis zur Leistung, der Strich zeigt das Ziel */
+        ZStack {
+          Circle().fill(Farbe.grund.opacity(0.55))
+          Circle().trim(from: 0, to: 0.75).stroke(Farbe.linie, style: StrokeStyle(lineWidth: h * 0.008, lineCap: .round)).rotationEffect(.degrees(135))
+          Circle().trim(from: 0, to: 0.75 * min(1, watt / max(z.ziel * 1.5, 1))).stroke(farbe, style: StrokeStyle(lineWidth: h * 0.008, lineCap: .round)).rotationEffect(.degrees(135))
+            .animation(.easeOut(duration: 0.4), value: watt)
+          Rectangle().fill(Farbe.fg).frame(width: h * 0.006, height: h * 0.03).offset(y: -h * 0.19).rotationEffect(.degrees(-135 + 270 / 1.5))
+          VStack(spacing: -h * 0.012) {
+            Text(z.w == nil ? "Rolle wecken" : zone(watt, z.ftp)).font(.system(size: h * 0.02, weight: .semibold)).tracking(h * 0.0036).textCase(.uppercase).foregroundStyle(farbe)
+            Text(z.w.map { fmt($0) } ?? "–").gross(h * 0.17).foregroundStyle(farbe).contentTransition(.numericText()).animation(.easeOut(duration: 0.25), value: farbe)
+            Text("Ø " + (z.mittel.w.map { fmt($0) } ?? "–") + " Watt").font(.system(size: h * 0.03, weight: .bold))
+          }
         }
+        .frame(width: h * 0.38, height: h * 0.38)
+        HStack(spacing: h * 0.035) {
+          Wert(wert: fmt(z.grade, 1) + " %", einheit: z.grade >= 2.5 ? "bergauf" : z.grade <= -1 ? "bergab" : "flach", schnitt: nil,
+               farbe: z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade <= -1 ? Farbe.kuehl : Farbe.fg, h: h)
+          Wert(wert: fmt(max(0, ((m.bahn?.dist ?? 0) - z.s) / 1000), 1), einheit: "km übrig", schnitt: nil, farbe: Farbe.fg, h: h)
+          Wert(wert: fmt(z.up), einheit: "Höhenmeter", schnitt: nil, farbe: Farbe.fg, h: h)
+        }
+        .frame(maxWidth: .infinity)
       }
-      Spacer(minLength: 0)
-      HStack(alignment: .bottom, spacing: h * 0.05) {
-        Wert(wert: fmt(z.v * 3.6, 1), einheit: "km/h", schnitt: z.mittel.kmh.map { fmt($0, 1) }, farbe: z.v * 3.6 >= 38 ? Farbe.hell : Farbe.fg, h: h)
-        Wert(wert: z.hr.map { fmt($0) } ?? "–", einheit: "Puls", schnitt: z.mittel.hr.map { fmt($0) }, farbe: Farbe.fg, h: h)
-        Wert(wert: z.cad.map { fmt($0) } ?? "–", einheit: "U/min", schnitt: z.mittel.cad.map { fmt($0) }, farbe: Farbe.fg, h: h)
-        Wert(wert: fmt(z.grade, 1), einheit: "%", schnitt: nil, farbe: z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade <= -1 ? Farbe.kuehl : Farbe.fg, h: h)
-        if let b = m.bahn { Profil(bahn: b, ort: z.s).frame(height: h * 0.16).frame(maxWidth: .infinity) }
-      }
+      if let b = m.bahn { Profil(bahn: b, ort: z.s).frame(height: h * 0.07).padding(.top, h * 0.015) }
     }
   }
 }
@@ -100,12 +114,10 @@ struct FahrtAnsicht: View {
 struct Wert: View {
   let wert: String, einheit: String, schnitt: String?, farbe: Color, h: CGFloat
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack(alignment: .firstTextBaseline, spacing: h * 0.008) {
-        Text(wert).gross(h * 0.1).foregroundStyle(farbe).contentTransition(.numericText())
-        Text(einheit).font(.system(size: h * 0.026, weight: .medium)).foregroundStyle(Farbe.fg2)
-      }
-      Text(schnitt.map { "Ø " + $0 } ?? " ").font(.system(size: h * 0.028, weight: .medium)).foregroundStyle(Farbe.fg2)
+    VStack(spacing: h * 0.002) {
+      Text(wert).gross(h * 0.07).foregroundStyle(farbe).contentTransition(.numericText())
+      Text(einheit).font(.system(size: h * 0.028, weight: .medium)).foregroundStyle(Farbe.fg2)
+      Text(schnitt.map { "Ø " + $0 } ?? " ").font(.system(size: h * 0.03, weight: .bold))
     }
     .fixedSize()
   }

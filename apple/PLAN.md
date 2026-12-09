@@ -31,6 +31,14 @@ Was das technisch heißt:
 - **Seine eigenen Runden (Göttinger Hausrunde) fehlen am Apple TV,** dort liegen nur drei erzeugte. Sie kommen erst mit dem Abgleich (Schritt 2). Das ist der nächste Schritt nach der Welt oder davor, je nach Lukas.
 - Wunsch: aufsteigen, lostreten, Ecke und Aufnahme starten von selbst. Geht, sobald Wattbuch am Apple TV einmal geöffnet wurde (Start beim Tritt gibt es schon). Ohne geöffnete App kann tvOS sie nicht wecken.
 
+## Die Welt ist da (09.12.2026, nachts)
+Lukas: Die Apple-Fassung sah aus wie eine alte lila App, die echte ist rot mit 3D. Ursache: Der Look der Mac-App kommt fast ganz aus der 3D-Welt, und die fehlte. Jetzt gebaut in `Wattbuch/Welt.swift` mit RealityKit (`RealityView`), Straße als `Kurve.swift` im Paket:
+- Abendhimmel (Formel des Shaders am Mac), kantiges Gelände in den Farben des Macs, Straße mit Randlinien, Mittelstrichen und Leitpfosten, Leuchtlinie der Runde in der Lobby, Bäume, Fahrer aus einfachen Körpern. Kamera wie am Mac: Kreis um die Runde (überhöht), Sturzflug im Countdown, Verfolger in der Fahrt.
+- **Anders als am Mac:** kein Licht und kein Nebel zur Laufzeit. Jede Fläche bekommt beim Bauen ihre fertige Farbe (Höhe, Sonne, Dunst nach Abstand zur Straße), abgelegt als ein Bildpunkt je Dreieck in einem Bild. Das Gelände entsteht einmal je Runde in drei Stufen (Band an der Straße, Gitter um die Runde, grob bis zum Horizont) statt in Kacheln, die mit der Fahrt kommen und gehen.
+- Am echten Apple TV 4K (3. Generation) etwa 56 Bilder pro Sekunde in der Fahrt, Debug-Build, die Ecke lief dabei mit.
+- Lobby und Fahrt-Anzeige im Aufbau des Macs: Name groß, Zahlen mit Einheit darunter, helle Pille „Losfahren“, Karten mit kleinem Profil; in der Fahrt die Werte um den Tacho, oben rechts Uhr, Coach und sein Ziel.
+- **Fehlt gegenüber dem Mac:** Rivale als Geist, Tore, Sterne, Staub und Fahrtwind, Tretbewegung des Fahrers, Detailstufen, Schriften Sora und Manrope (liegen nur als woff2 vor), sehr lange Strecken sind ungeprüft (Bauzeit, Speicher). Die Höhe des Geländes ist nachgebaut, aber nicht gegen den Mac geprüft (keine Vorgaben).
+
 ## Entscheidungen
 1. **Eine App, ein Projekt, zwei Geräte.** `apple/Wattbuch.xcodeproj` hat ein Ziel für iPhone, iPad und Apple TV. Eine Kennung (`de.rueckborn.wattbuch`), ein Eintrag in App Store Connect, ein TestFlight.
 2. **Die Logik wird übertragen, nicht neu erfunden.** `src/kern/` und der Takt aus `src/maschine/` sind Zeile für Zeile nach Swift gebracht (`apple/WattbuchKern`). `npm run vorgaben` lässt die TypeScript-Fassung rechnen, die Swift-Tests müssen auf dieselben Zahlen kommen. Solange es beide Apps gibt, gilt: Rechenregel ändern heißt beide ändern und die Vorgaben neu erzeugen.

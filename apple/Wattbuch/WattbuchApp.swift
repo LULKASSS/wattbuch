@@ -19,6 +19,10 @@ struct Wurzel: View {
       EckeAnker(ecke: m.ecke).frame(width: 360, height: 144).allowsHitTesting(false)   // liegt unter allem, muss aber im Fenster sein
       Farbe.grund.ignoresSafeArea()
       Kulisse(bahn: m.bahn).ignoresSafeArea()
+      Weltbild().ignoresSafeArea()
+      /* wie am Mac: zum Rand hin dunkler, in der Fahrt unten ein dunkler Verlauf, damit die Zahlen lesbar bleiben */
+      RadialGradient(colors: [.clear, Farbe.grund.opacity(m.z.phase == .lobby ? 0.6 : 0.25)], center: UnitPoint(x: 0.62, y: 0.5), startRadius: 200, endRadius: 1300).ignoresSafeArea().allowsHitTesting(false)
+      LinearGradient(colors: [.clear, Farbe.grund.opacity(0.85)], startPoint: UnitPoint(x: 0.5, y: 0.62), endPoint: .bottom).ignoresSafeArea().opacity(m.z.phase == .lobby ? 0 : 1).allowsHitTesting(false)
       if m.z.phase == .lobby { Lobby().transition(.opacity) } else { FahrtAnsicht().transition(.opacity) }
       Einblendungen()
       #if DEBUG
@@ -36,6 +40,7 @@ struct Wurzel: View {
 /* Farben aus dem Entwurf. Signalfarben nur mit Bedeutung. */
 enum Farbe {
   static let grund = Color(red: 7 / 255, green: 6 / 255, blue: 13 / 255)
+  static let tinte = Color(red: 23 / 255, green: 16 / 255, blue: 28 / 255)
   static let fg = Color(red: 246 / 255, green: 240 / 255, blue: 230 / 255)
   static let fg2 = Color(red: 207 / 255, green: 198 / 255, blue: 210 / 255)
   static let bernstein = Color(red: 243 / 255, green: 181 / 255, blue: 107 / 255)

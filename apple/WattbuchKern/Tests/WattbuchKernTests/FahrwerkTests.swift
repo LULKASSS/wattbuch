@@ -184,3 +184,13 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   #expect(rest.gerettet == true && rest.rev == true && rest.p.count == g.rec.n && sp.journalLesen() == nil && sp.fahrten().count == 2)
   _ = lauf
 }
+
+@Test func kurveDerWelt() {
+  let rt = bahn(erzeuge(GEN_START[0].0, seed: GEN_START[0].1), rev: false), k = kurve(rt)
+  #expect(k.n == Int(runde(rt.dist / 5)) + 1)
+  #expect(abs((k.y.min() ?? 0) - 30) < 0.5)                         // tiefster Punkt liegt auf 30
+  #expect(abs(k.ds - 5) < 0.6)                                      // Punkte etwa alle 5 m
+  for i in stride(from: 0, to: k.n, by: 50) { #expect(abs(hypot(k.tx[i], k.tz[i]) - 1) < 1e-6) }
+  let (i, f) = stelle(k, rt.dist / 2)
+  #expect(i == (k.n - 1) / 2 || i == (k.n - 1) / 2 - 1); #expect(f >= 0 && f < 1)
+}

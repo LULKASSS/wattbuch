@@ -9,54 +9,69 @@ struct Lobby: View {
   var body: some View {
     GeometryReader { g in
       let h = mass(g.size), st = m.runden.indices.contains(m.wahl) ? m.runden[m.wahl] : nil
-      VStack(alignment: .leading, spacing: h * 0.02) {
+      VStack(alignment: .leading, spacing: 0) {
         HStack {
           Spacer()
           Button { blatt = true } label: { GeraeteZeile() }.buttonStyle(Zeilenknopf())
         }
-        Spacer()
+        Spacer(minLength: 0)
         if let st {
           Text(m.rev ? "Runde · andersherum" : "Runde").schild(h * 0.02)
-          Text(st.name).gross(h * 0.11).lineLimit(1).minimumScaleFactor(0.5)
-          HStack(spacing: h * 0.04) {
-            Zahl(wert: fmt(st.dist / 1000, 1), einheit: "km", h: h)
-            Zahl(wert: fmt(st.gain), einheit: "Hm", h: h)
-            if let r = m.rivaleDauer { Zahl(wert: zeit(Double(r)), einheit: "Bestzeit", h: h) }
+          Text(st.name).gross(h * 0.15).lineLimit(1).minimumScaleFactor(0.5).shadow(color: .black.opacity(0.35), radius: h * 0.02)
+          HStack(alignment: .top, spacing: h * 0.05) {
+            Stapel(wert: fmt((m.bahn?.dist ?? st.dist) / 1000, 1), einheit: "km", h: h)
+            Stapel(wert: fmt(m.bahn?.gain ?? st.gain), einheit: "Höhenmeter", h: h)
+            if let min = m.minuten { Stapel(wert: String(min), einheit: "Minuten", h: h) }
+            if let r = m.rivaleDauer { Stapel(wert: zeit(Double(r)), einheit: "Bestzeit", h: h) }
           }
-          if let b = m.bahn { Profil(bahn: b, ort: nil).frame(height: h * 0.2).padding(.top, h * 0.02) }
+          .padding(.top, h * 0.01)
         }
-        /* Die Runden nebeneinander: Am Fernseher wählt schon der Fokus, sonst ein Tipp */
+        HStack(spacing: h * 0.03) {
+          Button("Losfahren") { m.losfahren() }.buttonStyle(Knopf(h: h, haupt: true))
+          Text("oder einfach lostreten").font(.system(size: h * 0.024, weight: .medium)).foregroundStyle(Farbe.fg2)
+        }
+        .padding(.top, h * 0.045)
+        Spacer(minLength: 0)
+        /* Die Runden nebeneinander: Am Fernseher wählt schon der Fokus, ein Klick fährt los */
         ScrollViewReader { rolle in
           ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: h * 0.016) {
               ForEach(Array(m.runden.enumerated()), id: \.element.id) { i, r in
-                Button { if fokus == i { m.losfahren() } else { m.waehle(i) } } label: {   // am Fernseher wählt der Fokus, der Klick fährt los
+                Button { if fokus == i { m.losfahren() } else { m.waehle(i) } } label: {
                   VStack(alignment: .leading, spacing: h * 0.004) {
-                    Text(r.name).font(.system(size: h * 0.026, weight: .semibold)).lineLimit(1)
-                    Text(fmt(r.dist / 1000, 1) + " km · " + fmt(r.gain) + " Hm").font(.system(size: h * 0.02, weight: .medium)).opacity(0.75)
+                    Text(r.name).font(.system(size: h * 0.028, weight: .bold)).lineLimit(1)
+                    Text(fmt(r.dist / 1000, 1) + " km · " + fmt(r.gain) + " Hm").font(.system(size: h * 0.02, weight: .medium)).opacity(0.8)
+                    if m.profile.indices.contains(i) { Profil(bahn: m.profile[i], ort: nil).frame(height: h * 0.055).padding(.top, h * 0.008) }
                   }
                   .frame(width: h * 0.3, alignment: .leading)
                 }
                 .buttonStyle(Rundenknopf(h: h, gewaehlt: i == m.wahl)).focused($fokus, equals: i).id(i)
               }
+              Button(m.rev ? "Andersherum ✓" : "Andersherum") { m.waehle(m.wahl, rev: !m.rev) }.buttonStyle(Knopf(h: h)).padding(.leading, h * 0.02)
+              Button("Geräte") { blatt = true }.buttonStyle(Knopf(h: h))
             }
-            .padding(.vertical, h * 0.015).padding(.horizontal, h * 0.01)
+            .padding(.vertical, h * 0.02).padding(.horizontal, h * 0.012)
           }
           .onChange(of: fokus) { _, i in if let i, i != m.wahl { m.waehle(i) }; if let i { withAnimation { rolle.scrollTo(i, anchor: .center) } } }
         }
-        .padding(.horizontal, -h * 0.01).padding(.top, h * 0.01)
-        HStack(spacing: h * 0.025) {
-          Button("Losfahren") { m.losfahren() }.buttonStyle(Knopf(h: h, haupt: true))
-          Button("Andersherum") { m.waehle(m.wahl, rev: !m.rev) }.buttonStyle(Knopf(h: h))
-          Button("Geräte") { blatt = true }.buttonStyle(Knopf(h: h))
-        }
-        .padding(.top, h * 0.012)
+        .padding(.horizontal, -h * 0.012)
       }
       .padding(.horizontal, g.size.width * 0.05).padding(.vertical, g.size.height * 0.05)
     }
     .defaultFocus($fokus, m.wahl)
     .sheet(isPresented: $blatt) { GeraeteBlatt() }
     .onAppear { if let g = m.geraete, g.gemerkt[.rolle] == nil { blatt = true } }   // erster Start: gleich die Rolle wählen
+  }
+}
+
+/* Große Zahl mit der Einheit darunter, wie in der Lobby am Mac */
+struct Stapel: View {
+  let wert: String, einheit: String, h: CGFloat
+  var body: some View {
+    VStack(alignment: .leading, spacing: h * 0.002) {
+      Text(wert).gross(h * 0.055)
+      Text(einheit).font(.system(size: h * 0.024, weight: .medium)).foregroundStyle(Farbe.fg2)
+    }
   }
 }
 
@@ -76,9 +91,10 @@ struct Rundenknopf: ButtonStyle {
   @Environment(\.isFocused) private var fokus
   func makeBody(configuration c: Configuration) -> some View {
     c.label.padding(.horizontal, h * 0.024).padding(.vertical, h * 0.016)
-      .foregroundStyle(fokus ? Farbe.grund : gewaehlt ? Farbe.fg : Farbe.fg2)
-      .background(fokus ? Farbe.bernstein : Farbe.glas, in: RoundedRectangle(cornerRadius: h * 0.022))
-      .overlay(RoundedRectangle(cornerRadius: h * 0.022).stroke(gewaehlt ? Farbe.bernstein : Farbe.linie, lineWidth: gewaehlt ? 2 : 1))
+      .foregroundStyle(fokus || gewaehlt ? Farbe.fg : Farbe.fg2)
+      .background(Color(red: 28 / 255, green: 20 / 255, blue: 40 / 255).opacity(fokus || gewaehlt ? 0.82 : 0.6), in: RoundedRectangle(cornerRadius: h * 0.022))
+      .overlay(RoundedRectangle(cornerRadius: h * 0.022).stroke(fokus || gewaehlt ? Farbe.bernstein : Farbe.linie, lineWidth: fokus ? 4 : gewaehlt ? 2 : 1))
+      .offset(y: fokus || gewaehlt ? -h * 0.01 : 0)
       .scaleEffect(fokus ? 1.05 : c.isPressed ? 0.97 : 1).animation(.easeOut(duration: 0.2), value: fokus)
   }
 }
@@ -94,11 +110,12 @@ struct Knopf: ButtonStyle {
   let h: CGFloat; var haupt = false
   @Environment(\.isFocused) private var fokus
   func makeBody(configuration c: Configuration) -> some View {
-    c.label.font(.system(size: h * 0.026, weight: .semibold))
+    c.label.font(.system(size: haupt ? h * 0.034 : h * 0.026, weight: haupt ? .bold : .semibold))
       .padding(.horizontal, h * 0.035).padding(.vertical, h * 0.018)
-      .foregroundStyle(fokus ? Farbe.grund : haupt ? Farbe.bernstein : Farbe.fg)
-      .background(fokus ? Farbe.bernstein : Farbe.glas, in: Capsule())
-      .overlay(Capsule().stroke(haupt ? Farbe.bernstein : Farbe.linie, lineWidth: haupt ? 2 : 1))
+      .padding(.horizontal, haupt ? h * 0.05 : 0).padding(.vertical, haupt ? h * 0.014 : 0)
+      .foregroundStyle(fokus || haupt ? Farbe.tinte : Farbe.fg)
+      .background(fokus ? Farbe.bernstein : haupt ? Farbe.fg : Farbe.glas, in: Capsule())
+      .overlay(Capsule().stroke(haupt ? Farbe.bernstein : Farbe.linie, lineWidth: haupt ? 3 : 1))
       .scaleEffect(fokus ? 1.06 : c.isPressed ? 0.97 : 1)
       .animation(.easeOut(duration: 0.2), value: fokus)
   }

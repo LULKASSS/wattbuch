@@ -15,7 +15,10 @@ import WattbuchFunk
   private(set) var namen: [GeraetArt: String] = [:]
   private(set) var funde: [Fund] = []
   private(set) var bahn: Bahn?
+  private(set) var minuten: Int?            // Fahrzeit der gewählten Runde bei der Grundleistung
+  private(set) var profile: [Bahn] = []     // die Runden für die kleinen Profile der Lobby
   let sim: Bool
+  @ObservationIgnored private let ruhe = ProcessInfo.processInfo.arguments.contains("-ruhe")   // simulierte Rolle tritt in der Lobby nicht los
   let geraete: Geraete?
   let ecke = Ecke()
   @ObservationIgnored private var bildNr = 0
@@ -59,7 +62,7 @@ import WattbuchFunk
 
   private func takt() {
     let jetzt = ProcessInfo.processInfo.systemUptime, dt = jetzt - zuletzt; zuletzt = jetzt
-    if let s = quelle as? SimGeraete { s.ziel = z.phase == .lobby ? 150 : max(80, z.ziel) }
+    if let s = quelle as? SimGeraete { s.ziel = z.phase == .lobby ? (ruhe ? 0 : 150) : max(80, z.ziel) }
     let aus = werk.takt(dt: dt, quelle.eingang())
     if speicher.verarbeite(aus.journal) != nil { merkeVorwissen() }
     quelle.steuere(grade: aus.grade, erg: aus.erg)
@@ -91,6 +94,12 @@ import WattbuchFunk
     guard !runden.isEmpty, z.phase == .lobby else { return }
     wahl = (i % runden.count + runden.count) % runden.count; rev = r ?? rev
     bahn = WattbuchKern.bahn(runden[wahl], rev: rev)
+    if profile.count != runden.count { profile = runden.map { WattbuchKern.bahn($0, rev: false) } }
+    if let b = bahn {
+      let w = speicher.werte(), masse = w.weight + w.bike
+      var min = fahrzeit(b, 0, b.dist, w.ftp * 0.75, masse) / 60; min = fahrzeit(b, 0, b.dist, grundFuer(w.ftp, minuten: min), masse) / 60
+      minuten = Int(runde(min / 5) * 5)
+    }
     merkeVorwissen()
     werk.befehl(.wahl(streckeId: runden[wahl].id, rev: rev))
   }
