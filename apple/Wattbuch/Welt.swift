@@ -23,6 +23,11 @@ func wertrauschen(_ x: Double, _ z: Double) -> Double {
 func fbm(_ x: Double, _ z: Double) -> Double { var f = 0.0, a = 0.5, x = x, z = z; for _ in 0..<4 { f += a * wertrauschen(x, z); a *= 0.5; x *= 2; z *= 2 }; return f }
 func farbe(_ hex: UInt32) -> V3 { V3(Double((hex >> 16) & 255), Double((hex >> 8) & 255), Double(hex & 255)) / 255 }
 func linear(_ c: V3) -> V3 { V3(pow(c.x, 2.2), pow(c.y, 2.2), pow(c.z, 2.2)) }
+/* Tonabbildung der Mac-App (ACES, Belichtung 1,15), danach zurück in Bildschirmwerte */
+func film(_ c: V3) -> V3 {
+  func f(_ v: Double) -> Double { let x = max(0, v) * 1.15; return pow(min(1, max(0, x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14))), 1 / 2.2) }
+  return V3(f(c.x), f(c.y), f(c.z))
+}
 
 /* ---------- Form des Geländes: Höhe und Farbe als Funktion der Stelle ---------- */
 struct Landform: Sendable {
@@ -78,15 +83,16 @@ struct Landform: Sendable {
   func boden(_ x: Double, _ y: Double, _ z: Double) -> V3 {
     let t = min(1, max(0, (y - y0) / (y1 - y0)))
     var c = farbe(0x141032); c += (farbe(0x4B2458) - c) * weich(0, 0.35, t); c += (farbe(0xD9737C) - c) * weich(0.3, 0.75, t); c += (farbe(0xFFD2A8) - c) * weich(0.88, 1.08, t)
-    return c * ((1 + (streu(x * 0.37, z * 0.37) - 0.5) * 0.16) * (1 - 0.32 * weich(0.5, 0.62, wald(x, z))))
+    let c2 = c * ((1 + (streu(x * 0.37, z * 0.37) - 0.5) * 0.16) * (1 - 0.32 * weich(0.5, 0.62, wald(x, z))))
+    return c2
   }
   /* Fertige Farbe einer Fläche: Himmelslicht von oben, tiefe Abendsonne, Dunst mit dem Abstand zur Straße */
   static func beleuchte(_ grund: V3, _ n: V3, dunst: Double) -> V3 {
     let oben = linear(farbe(0x8a5fb0)), unten = linear(farbe(0x140a1e)), licht = linear(farbe(0xffa868))
     let hemi = (unten + (oben - unten) * ((n.y + 1) / 2)) * 0.95, s = max(0, simd_dot(n, sonne))
-    var c = linear(grund) * (hemi + licht * (2.4 * s)) * 0.62
-    c = V3(pow(min(1, c.x), 1 / 2.2), pow(min(1, c.y), 1 / 2.2), pow(min(1, c.z), 1 / 2.2))
-    return c + (farbe(0xA8566F) - c) * dunst
+    var c = linear(grund) * (hemi + licht * (2.4 * s)) * 0.5
+    c += (linear(farbe(0xA8566F)) - c) * dunst
+    return film(c)
   }
 }
 
@@ -216,7 +222,7 @@ func baueWelt(_ bahn: Bahn) -> Bauteile {
   for f in felder.sorted(by: { $0.x != $1.x ? $0.x < $1.x : $0.y < $1.y }) {
     var s = UInt32(truncatingIfNeeded: Int(f.x) &* 73856093 ^ Int(f.y) &* 19349663)
     func r() -> Double { s = s &* 1664525 &+ 1013904223; return Double(s) / 4294967296 }
-    for _ in 0..<70 {
+    for _ in 0..<150 {
       let x = (Double(f.x) + r()) * 256, z = (Double(f.y) + r()) * 256, gr = 0.6 + r() * 1.1, dreh = r() * 6, hell = 0.07 + r() * 0.06, wahl = r()
       if form.wald(x, z) < 0.5 && wahl > 0.1 { continue }
       guard let nd = form.nah(x, z), nd.0 >= 15, nd.0 < 330 else { continue }
@@ -233,14 +239,14 @@ func baueWelt(_ bahn: Bahn) -> Bauteile {
 /* Himmel: Halbkugel von innen mit einem Bild, Farbe aus Höhe und Nähe zur Sonne (Formel aus dem Shader am Mac) */
 struct Himmelsteile: Sendable { var pos: [SIMD3<Float>], uv: [SIMD2<Float>], idx: [UInt32], punkte: [UInt8], b: Int, h: Int }
 func baueHimmel() -> Himmelsteile {
-  let ringe = 24, teile = 64, b = 512, h = 256, unten = -0.32 * Double.pi / 2, oben = Double.pi / 2
+  let ringe = 24, teile = 64, b = 2048, h = 1024, unten = -0.32 * Double.pi / 2, oben = Double.pi / 2
   func richtung(_ u: Double, _ v: Double) -> V3 { let br = unten + (oben - unten) * v, la = u * 2 * .pi; return V3(cos(br) * cos(la), sin(br), cos(br) * sin(la)) }
   func himmelsfarbe(_ d: V3) -> V3 {
-    let hz = farbe(0xF2A25C), m = farbe(0x8A2F62), zen = farbe(0x0B0820), y = min(1, max(-0.2, d.y))
+    let hz = linear(farbe(0xF2A25C)), m = linear(farbe(0x8A2F62)), zen = linear(farbe(0x0B0820)), y = min(1, max(-0.2, d.y))
     var c = hz + (m - hz) * weich(0, 0.22, y); c += (zen - c) * weich(0.12, 0.7, y)
     let s = max(0, simd_dot(simd_normalize(d), Landform.sonne))
-    c += V3(1, 0.5, 0.2) * (pow(s, 6) * 0.22) + V3(1, 0.7, 0.4) * (pow(s, 90) * 0.35)
-    c = simd_min(c, V3(1, 0.7, 0.4))   // warm bleiben, nicht ins Weiße kippen
+    c += V3(1, 0.62, 0.3) * (pow(s, 6) * 0.3) + V3(1, 0.85, 0.6) * (pow(s, 90) * 0.4)
+    c = simd_min(c, V3(1, 0.8, 0.5))
     return c + (hz * 0.55 - c) * weich(0, -0.2, d.y)
   }
   var pos: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = [], idx: [UInt32] = []
@@ -251,6 +257,17 @@ func baueHimmel() -> Himmelsteile {
     let c = himmelsfarbe(richtung((Double(x) + 0.5) / Double(b), 1 - (Double(y) + 0.5) / Double(h))), o = (y * b + x) * 4   // oberste Zeile = v 1
     punkte[o] = UInt8(max(0, min(255, c.x * 255))); punkte[o + 1] = UInt8(max(0, min(255, c.y * 255))); punkte[o + 2] = UInt8(max(0, min(255, c.z * 255)))
   } }
+  /* Sterne: einzelne helle Punkte, zum Horizont hin weniger */
+  var sd: UInt32 = 77
+  func zufall() -> Double { sd = sd &* 1664525 &+ 1013904223; return Double(sd) / 4294967296 }
+  for _ in 0..<1400 {
+    let la = zufall(), hoch = 0.08 + zufall() * 0.9, v = (asin(hoch) - unten) / (oben - unten), x = Int(la * Double(b)) % b, y = min(h - 1, max(0, Int((1 - v) * Double(h))))
+    let kraft = (0.35 + zufall() * 0.65) * weich(0.08, 0.4, hoch), gross = zufall() > 0.85
+    for dy in 0...(gross ? 1 : 0) { for dx in 0...(gross ? 1 : 0) {
+      let o = (min(h - 1, y + dy) * b + (x + dx) % b) * 4
+      for (i, f) in [1.0, 0.95, 0.87].enumerated() { punkte[o + i] = UInt8(min(255, Double(punkte[o + i]) + 255 * f * kraft)) }
+    } }
+  }
   return Himmelsteile(pos: pos, uv: uv, idx: idx, punkte: punkte, b: b, h: h)
 }
 
@@ -324,7 +341,7 @@ func baueHimmel() -> Himmelsteile {
   }
   private func verfolger(_ s: Double) -> (V3, V3) {
     let k = k!, t = tangente(s); var p = an(s) - t * 7.1; p.x += -t.z * 0.63; p.z += t.x * 0.63; p.y += 3
-    let y0 = p.y - 3 + t.y * 7.1, s2 = min(s + 22, k.len), t2 = tangente(s2); var l = an(s2); l.x += -t2.z * 0.95; l.z += t2.x * 0.95; l.y -= 1.2 + (l.y - y0) * 0.55
+    let y0 = p.y - 3 + t.y * 7.1, s2 = min(s + 22, k.len), t2 = tangente(s2); var l = an(s2); l.x += -t2.z * 0.95; l.z += t2.x * 0.95; l.y -= 2.6 + (l.y - y0) * 0.55
     if s2 - s < 22 { l += t2 * (22 - (s2 - s)) }
     return (p, l)
   }

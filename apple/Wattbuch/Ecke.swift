@@ -30,6 +30,7 @@ import MediaPlayer
   private(set) var moeglich = false
   private var will = false
   private var nr = 0, leer = 0
+  private var vorn = true, soll = false   // vorn = Wattbuch selbst ist zu sehen
   private let geburt = CACurrentMediaTime()
   private var zwang = ProcessInfo.processInfo.arguments.contains("-ecke")   // Probe: auch ohne Rolle
   private let spaet = ProcessInfo.processInfo.arguments.contains("-eckespaet") // Probe: Ecke erst nach 20 s, etwa im Hintergrund
@@ -48,6 +49,9 @@ import MediaPlayer
     } catch { print("Ecke: Ton", error.localizedDescription) }
     #if os(tvOS)
     sendung.starte()
+    let n = NotificationCenter.default
+    n.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.vorn = false; self?.setze(self?.soll ?? false) } }
+    n.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.vorn = true; self?.setze(self?.soll ?? false) } }
     #else
     var uhr: CMTimebase?
     CMTimebaseCreateWithSourceClock(allocator: nil, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &uhr)
@@ -82,11 +86,19 @@ import MediaPlayer
   }
   /* an = die Ecke soll zu sehen sein (Rolle verbunden) */
   func setze(_ soll: Bool) {
+    self.soll = soll
     if spaet && CACurrentMediaTime() - geburt > 20 { zwang = true }
     will = soll || zwang
     guard let pip else { return }
-    if will && !pip.isPictureInPictureActive && pip.isPictureInPicturePossible { pip.startPictureInPicture() }
-    if !will && pip.isPictureInPictureActive { pip.stopPictureInPicture() }
+    #if os(tvOS)
+    /* Solange Wattbuch selbst vorn ist, braucht es keine Ecke (sonst fragt die Home-Taste erst nach ihr statt die
+       App zu verlassen): Sie kommt beim Verlassen und geht beim Zurückkommen. */
+    let zeigen = will && (!vorn || zwang)
+    #else
+    let zeigen = will
+    #endif
+    if zeigen && !pip.isPictureInPictureActive && pip.isPictureInPicturePossible { pip.startPictureInPicture() }
+    if !zeigen && pip.isPictureInPictureActive { pip.stopPictureInPicture() }
   }
   /* Ein neues Bild der Anzeige */
   func zeige(_ z: Zustand, name: String, bahn: Bahn?) {

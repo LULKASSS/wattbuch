@@ -1,7 +1,7 @@
 /* Anzeige der Fahrt, lesbar aus zwei Metern: Alles wächst mit dem Bildschirm. Watt groß in der Farbe der Lage
    (grün im Ziel ±5 %, bernstein darunter, rot darüber), darunter das Ziel; Tempo, Puls, Kadenz mit dem Schnitt der
-   Fahrt; oben rechts die Uhr, darunter der Coach. Fernbedienung: Play/Pause = Pause, links/rechts = Ziel,
-   hoch = Coach, runter = Watt halten, Menü = beenden (zweimal). */
+   Fahrt; oben rechts die Uhr, darunter der Coach. Fernbedienung: Play/Pause = Pause, rechts/hoch = mehr, links/runter =
+   weniger (der Coach rechnet mit dem neuen Niveau weiter), Menü = beenden (zweimal). */
 import SwiftUI
 import WattbuchKern
 
@@ -24,7 +24,7 @@ struct FahrtAnsicht: View {
     #if os(tvOS)
     .onPlayPauseCommand { m.befehl(.pause()) }
     .onMoveCommand { r in
-      switch r { case .left: m.befehl(.stufe(-10)); case .right: m.befehl(.stufe(10)); case .up: m.befehl(.coach); case .down: m.befehl(.halten); default: break }
+      switch r { case .left: m.befehl(.stufe(-10)); case .right: m.befehl(.stufe(10)); case .up: m.befehl(.stufe(10)); case .down: m.befehl(.stufe(-10)); default: break }
     }
     .onExitCommand { beenden() }
     #else
@@ -70,7 +70,9 @@ struct FahrtAnsicht: View {
           if let st = z.testStufe { Text("Stufe \(st)").schild(h * 0.024) }
           else { Text(z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : "Coach") : "Eigenes Ziel").schild(h * 0.022).foregroundStyle(z.coach ? Farbe.bernstein : Farbe.fg2) }
           HStack(alignment: .firstTextBaseline, spacing: h * 0.006) {
-            Text(fmt(z.ziel)).gross(h * 0.07); Text("W").font(.system(size: h * 0.028, weight: .semibold)).foregroundStyle(Farbe.fg2)
+            if z.testStufe == nil { Text("−").font(.system(size: h * 0.04, weight: .medium)).foregroundStyle(Farbe.fg2).padding(.trailing, h * 0.012) }
+            Text(fmt(z.ziel)).gross(h * 0.07).contentTransition(.numericText()).animation(.snappy, value: z.ziel); Text("W").font(.system(size: h * 0.028, weight: .semibold)).foregroundStyle(Farbe.fg2)
+            if z.testStufe == nil { Text("+").font(.system(size: h * 0.04, weight: .medium)).foregroundStyle(Farbe.fg2).padding(.leading, h * 0.012) }
           }
           Text(z.pause ? "Pause" : z.halten ? "Watt halten" : " ").font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(z.pause ? Farbe.bernstein : Farbe.fg2)
           if endeFrage { Text("Nochmal drücken: beenden").font(.system(size: h * 0.026, weight: .semibold)).foregroundStyle(Farbe.rot) }
@@ -87,17 +89,17 @@ struct FahrtAnsicht: View {
         /* Tacho: der Bogen füllt sich bis zur Leistung, der Strich zeigt das Ziel */
         ZStack {
           Circle().fill(Farbe.grund.opacity(0.55))
-          Circle().trim(from: 0, to: 0.75).stroke(Farbe.linie, style: StrokeStyle(lineWidth: h * 0.008, lineCap: .round)).rotationEffect(.degrees(135))
-          Circle().trim(from: 0, to: 0.75 * min(1, watt / max(z.ziel * 1.5, 1))).stroke(farbe, style: StrokeStyle(lineWidth: h * 0.008, lineCap: .round)).rotationEffect(.degrees(135))
+          Circle().trim(from: 0, to: 0.75).stroke(Farbe.linie, style: StrokeStyle(lineWidth: h * 0.006, lineCap: .round)).rotationEffect(.degrees(135))
+          Circle().trim(from: 0, to: 0.75 * min(1, watt / max(z.ziel * 1.5, 1))).stroke(farbe, style: StrokeStyle(lineWidth: h * 0.006, lineCap: .round)).rotationEffect(.degrees(135))
             .animation(.easeOut(duration: 0.4), value: watt)
-          Rectangle().fill(Farbe.fg).frame(width: h * 0.006, height: h * 0.03).offset(y: -h * 0.19).rotationEffect(.degrees(-135 + 270 / 1.5))
-          VStack(spacing: -h * 0.012) {
-            Text(z.w == nil ? "Rolle wecken" : zone(watt, z.ftp)).font(.system(size: h * 0.02, weight: .semibold)).tracking(h * 0.0036).textCase(.uppercase).foregroundStyle(farbe)
-            Text(z.w.map { fmt($0) } ?? "–").gross(h * 0.17).foregroundStyle(farbe).contentTransition(.numericText()).animation(.easeOut(duration: 0.25), value: farbe)
-            Text("Ø " + (z.mittel.w.map { fmt($0) } ?? "–") + " Watt").font(.system(size: h * 0.03, weight: .bold))
+          Rectangle().fill(Farbe.fg).frame(width: h * 0.006, height: h * 0.03).offset(y: -h * 0.13).rotationEffect(.degrees(-135 + 270 / 1.5))
+          VStack(spacing: -h * 0.008) {
+            Text(z.w == nil ? "Rolle wecken" : zone(watt, z.ftp)).font(.system(size: h * 0.015, weight: .semibold)).tracking(h * 0.003).textCase(.uppercase).foregroundStyle(farbe)
+            Text(z.w.map { fmt($0) } ?? "–").gross(h * 0.115).foregroundStyle(farbe).contentTransition(.numericText()).animation(.easeOut(duration: 0.25), value: farbe)
+            Text("Ø " + (z.mittel.w.map { fmt($0) } ?? "–") + " Watt").font(.system(size: h * 0.022, weight: .bold))
           }
         }
-        .frame(width: h * 0.38, height: h * 0.38)
+        .frame(width: h * 0.26, height: h * 0.26)
         HStack(spacing: h * 0.035) {
           Wert(wert: fmt(z.grade, 1) + " %", einheit: z.grade >= 2.5 ? "bergauf" : z.grade <= -1 ? "bergab" : "flach", schnitt: nil,
                farbe: z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade <= -1 ? Farbe.kuehl : Farbe.fg, h: h)
@@ -106,7 +108,8 @@ struct FahrtAnsicht: View {
         }
         .frame(maxWidth: .infinity)
       }
-      if let b = m.bahn { Profil(bahn: b, ort: z.s).frame(height: h * 0.07).padding(.top, h * 0.015) }
+      .padding(.bottom, -h * 0.02)
+      if let b = m.bahn { Profil(bahn: b, ort: z.s).frame(height: h * 0.05) }
     }
   }
 }
@@ -115,9 +118,9 @@ struct Wert: View {
   let wert: String, einheit: String, schnitt: String?, farbe: Color, h: CGFloat
   var body: some View {
     VStack(spacing: h * 0.002) {
-      Text(wert).gross(h * 0.07).foregroundStyle(farbe).contentTransition(.numericText())
-      Text(einheit).font(.system(size: h * 0.028, weight: .medium)).foregroundStyle(Farbe.fg2)
-      Text(schnitt.map { "Ø " + $0 } ?? " ").font(.system(size: h * 0.03, weight: .bold))
+      Text(wert).gross(h * 0.05).foregroundStyle(farbe).contentTransition(.numericText())
+      Text(einheit).font(.system(size: h * 0.022, weight: .medium)).foregroundStyle(Farbe.fg2)
+      Text(schnitt.map { "Ø " + $0 } ?? " ").font(.system(size: h * 0.022, weight: .bold))
     }
     .fixedSize()
   }

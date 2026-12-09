@@ -22,7 +22,8 @@ struct Wurzel: View {
       Weltbild().ignoresSafeArea()
       /* wie am Mac: zum Rand hin dunkler, in der Fahrt unten ein dunkler Verlauf, damit die Zahlen lesbar bleiben */
       RadialGradient(colors: [.clear, Farbe.grund.opacity(m.z.phase == .lobby ? 0.6 : 0.25)], center: UnitPoint(x: 0.62, y: 0.5), startRadius: 200, endRadius: 1300).ignoresSafeArea().allowsHitTesting(false)
-      LinearGradient(colors: [.clear, Farbe.grund.opacity(0.85)], startPoint: UnitPoint(x: 0.5, y: 0.62), endPoint: .bottom).ignoresSafeArea().opacity(m.z.phase == .lobby ? 0 : 1).allowsHitTesting(false)
+      LinearGradient(colors: [.clear, Farbe.grund.opacity(0.8)], startPoint: UnitPoint(x: 0.5, y: 0.72), endPoint: .bottom).ignoresSafeArea().opacity(m.z.phase == .lobby ? 0 : 1).allowsHitTesting(false)
+      if m.z.phase == .ride { Staub(tempo: m.z.pause ? 0 : m.z.v).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }
       if m.z.phase == .lobby { Lobby().transition(.opacity) } else { FahrtAnsicht().transition(.opacity) }
       Einblendungen()
       #if DEBUG
@@ -89,6 +90,32 @@ struct Kulisse: View {
       ctx.fill(kamm(versatz: 0.37, dehnung: 0.6, fuss: hor + h * 0.02, hoehe: h * 0.2), with: .color(Color(red: 0.15, green: 0.11, blue: 0.22)))
       ctx.fill(kamm(versatz: 0, dehnung: 1, fuss: hor + h * 0.16, hoehe: h * 0.17),
                with: .linearGradient(Gradient(colors: [Color(red: 0.085, green: 0.065, blue: 0.14), Farbe.grund]), startPoint: CGPoint(x: 0, y: hor), endPoint: CGPoint(x: 0, y: h)))
+    }
+  }
+}
+
+/* Staub im Abendlicht: weiche helle Punkte, die mit dem Tempo auf die Kamera zukommen (am Mac Teilchen in der Welt) */
+struct Staub: View {
+  let tempo: Double
+  private static let korn: [(x: Double, y: Double, r: Double, t: Double)] = (0..<46).map { i in
+    func z(_ k: Double) -> Double { let v = sin(Double(i) * 12.9898 + k * 78.233) * 43758.5453; return v - v.rounded(.down) }
+    return (z(1), z(2), 0.4 + z(3) * 1.6, z(4))
+  }
+  @State private var weg = 0.0
+  @State private var zuletzt = Date()
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 1 / 30)) { uhr in
+      Canvas { c, g in
+        let t = uhr.date.timeIntervalSinceReferenceDate, mitte = CGPoint(x: g.width / 2, y: g.height * 0.42)
+        for k in Staub.korn {
+          /* jedes Korn läuft von der Mitte nach außen und wird dabei größer, dann beginnt es neu */
+          let lauf = (k.t + weg * 0.012 * (0.5 + k.r * 0.4) + t * 0.006).truncatingRemainder(dividingBy: 1), f = 0.08 + lauf * lauf * 1.1
+          let x = mitte.x + (k.x - 0.5) * g.width * 2.2 * f, y = mitte.y + (k.y - 0.5) * g.height * 2.2 * f + sin(t * 0.7 + k.t * 20) * 6
+          let r = (1.5 + k.r * 5 * lauf) * g.height / 1080, a = sin(lauf * .pi) * 0.5
+          c.fill(Path(ellipseIn: CGRect(x: x - r * 3, y: y - r * 3, width: r * 6, height: r * 6)), with: .radialGradient(Gradient(colors: [Color(red: 1, green: 0.85, blue: 0.66).opacity(a), .clear]), center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r * 3))
+        }
+      }
+      .onChange(of: uhr.date) { _, jetzt in weg += tempo * min(0.1, jetzt.timeIntervalSince(zuletzt)); zuletzt = jetzt }
     }
   }
 }

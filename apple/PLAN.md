@@ -47,6 +47,16 @@ Lukas hat Rolle und Pulsgurt am Apple TV gekoppelt. Daraus:
 - **Ecke:** fünf Bilder pro Sekunde, Stücke des Videostroms eine halbe Sekunde (weniger Verzug). Hintergrundmodus `bluetooth-central` in der Info.plist: Geprüft am Gerät, dass eine laufende Fahrt im Hintergrund weiter Werte bekommt und die Ecke weiterläuft.
 - **Offen:** Lukas trat los, während eine andere App vorn war, und die Ecke tat nichts. Ob die Ecke aus dem Hintergrund heraus **starten** kann (Rolle verbindet sich erst, wenn schon etwas anderes läuft), ist nicht geprüft: Das Apple TV schlief bei der Probe. Startargument `-eckespaet` fordert die Ecke erst nach 20 s an, damit lässt es sich nachstellen. Geht es nicht, muss die Ecke starten, solange die App vorn ist.
 
+## Zweite Rückmeldung vom Apple TV (09.12.2026, nachts)
+Lukas: In der App läuft die Fahrt, aber die Anzeige war zu groß und lag über dem Fahrer, Flair und Teilchen fehlten, die Farben wichen ab, der Coach ließ sich nicht verstellen, und die Ecke war schon da, solange Wattbuch selbst vorn war (die Home-Taste fragte dann erst „Close, Fullscreen, Move“). Daraus:
+- **Farben wie am Mac:** Der Mac rechnet das Licht mit Tonabbildung (ACES, Belichtung 1,15), der Himmel dort kommt ohne Rückwandlung auf den Schirm und ist deshalb dunkler und satter. Beides nachgebaut (`film`, Himmel aus linearen Werten). Sterne im Himmelsbild, 150 Bäume je Feld wie am Mac.
+- **Staub:** helle Punkte, die mit dem Tempo auf die Kamera zukommen, als SwiftUI-Zeichnung über der Welt (`Staub`), nicht als Teilchen in der Welt.
+- **Fahrt-Anzeige** kleiner und am unteren Rand, die Kamera schaut etwas tiefer, der Fahrer steht darüber.
+- **Coach verstellen:** rechts/hoch = mehr, links/runter = weniger, am Ziel oben rechts stehen − und +. Mit Coach verschiebt das sein Niveau um 5 W (Regel wie am Mac), er rechnet damit weiter. Während des Einrollens wirkt das kaum, weil das Ziel dort erst zum Niveau hinläuft: Wenn Lukas das stört, Regel in beiden Fassungen ändern. Coach aus und „Watt halten“ haben am Apple TV gerade keine Taste.
+- **Ecke am Apple TV** nur noch, wenn Wattbuch nicht vorn ist: Sie startet beim Verlassen der App (`willResignActive`) und endet beim Zurückkommen. **Am Gerät nicht geprüft** (Apple TV war aus), ebenso wenig der Start aus dem Hintergrund.
+- **Seen** versucht und wieder herausgenommen: In der überhöhten Lobby wurden daraus blaue Zacken. Braucht eine eigene Wasserfläche statt gefärbtem Gelände.
+- **Fehlt weiter:** eigene Runden und Strava-Fahrten am Apple TV (Abgleich), Rivale als Geist, Tore, Fahrtwind, Tretbewegung.
+
 ## Entscheidungen
 1. **Eine App, ein Projekt, zwei Geräte.** `apple/Wattbuch.xcodeproj` hat ein Ziel für iPhone, iPad und Apple TV. Eine Kennung (`de.rueckborn.wattbuch`), ein Eintrag in App Store Connect, ein TestFlight.
 2. **Die Logik wird übertragen, nicht neu erfunden.** `src/kern/` und der Takt aus `src/maschine/` sind Zeile für Zeile nach Swift gebracht (`apple/WattbuchKern`). `npm run vorgaben` lässt die TypeScript-Fassung rechnen, die Swift-Tests müssen auf dieselben Zahlen kommen. Solange es beide Apps gibt, gilt: Rechenregel ändern heißt beide ändern und die Vorgaben neu erzeugen.
