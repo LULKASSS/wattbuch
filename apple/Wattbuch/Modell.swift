@@ -74,7 +74,7 @@ import WattbuchFunk
     zeige(aus.ereignisse, jetzt)
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
-    if ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: runden.indices.contains(wahl) ? runden[wahl].name : "", bahn: bahn); ecke.setze(z.geraete[.rolle] == .an) }
+    if ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: runden.indices.contains(wahl) ? runden[wahl].name : "", bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
     #if canImport(UIKit)
     let wach = z.phase == .ride || z.phase == .count
     if UIApplication.shared.isIdleTimerDisabled != wach { UIApplication.shared.isIdleTimerDisabled = wach }   // kein Bildschirmschoner in der Fahrt

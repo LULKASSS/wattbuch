@@ -57,6 +57,13 @@ Lukas: In der App läuft die Fahrt, aber die Anzeige war zu groß und lag über 
 - **Seen** versucht und wieder herausgenommen: In der überhöhten Lobby wurden daraus blaue Zacken. Braucht eine eigene Wasserfläche statt gefärbtem Gelände.
 - **Fehlt weiter:** eigene Runden und Strava-Fahrten am Apple TV (Abgleich), Rivale als Geist, Tore, Fahrtwind, Tretbewegung.
 
+## Die Ecke zeigt Bilder (10.12.2026, nachts, am echten Apple TV geprüft)
+Lukas: Beim Verlassen der App kam die Ecke, aber es lief nichts durch. Ursachen und Lösung:
+- **Das Video stand still.** Der Spieler hält bei jedem Aussetzer an (ohne „automatisch warten“ setzt er die Rate auf 0) und läuft nie von selbst weiter. Dazu war die Playlist zu kurz: Er bleibt drei Zieldauern hinter dem Live-Ende, bei sechs halben Sekunden blieb ihm kein Fenster. Jetzt 20 Stücke in der Liste und ein Wachhund: Steht der Spieler, springt er ans Live-Ende und spielt weiter. Am Gerät läuft die Zeit mit, Verzug etwa 4,5 s (näher als 3 s lässt der Spieler nicht zu).
+- **Nachstellen ohne Apple TV:** `-sendung` startet den Videostrom auch im Simulator, `-eckeoben` legt die Videoschicht sichtbar oben rechts hin (beides nur Debug). Ein Kommandozeilen-Spieler am Mac taugt nicht als Probe: Er spielt gar kein HLS ab, auch kein sauberes.
+- **Wann die Ecke kommt:** nur außerhalb der App. Im Hintergrund schläft die App ein, solange keine Ecke läuft, und merkt dann auch die Rolle nicht. Deshalb kommt die Ecke beim Verlassen schon, wenn eine Rolle gemerkt ist, und wartet dort („Tritt los“); Lostreten startet die Fahrt. Sie geht, wenn die Rolle nach dem Fahren ausgeht, wenn sich zehn Minuten lang keine gemeldet hat, oder beim Zurückkommen in die App. Am Gerät geprüft: verlassen → Ecke an mit laufendem Bild, zurück → Ecke aus.
+- **Offen:** Ob Lukas die wartende Ecke stört, wenn er nur fernsehen will (dann Wattbuch vorher ganz schließen). Mit echter Rolle, die sich erst im Hintergrund verbindet, nicht geprüft (nur mit simulierter).
+
 ## Entscheidungen
 1. **Eine App, ein Projekt, zwei Geräte.** `apple/Wattbuch.xcodeproj` hat ein Ziel für iPhone, iPad und Apple TV. Eine Kennung (`de.rueckborn.wattbuch`), ein Eintrag in App Store Connect, ein TestFlight.
 2. **Die Logik wird übertragen, nicht neu erfunden.** `src/kern/` und der Takt aus `src/maschine/` sind Zeile für Zeile nach Swift gebracht (`apple/WattbuchKern`). `npm run vorgaben` lässt die TypeScript-Fassung rechnen, die Swift-Tests müssen auf dieselben Zahlen kommen. Solange es beide Apps gibt, gilt: Rechenregel ändern heißt beide ändern und die Vorgaben neu erzeugen.

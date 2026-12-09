@@ -29,11 +29,12 @@ import MediaPlayer
   private(set) var an = false
   private(set) var moeglich = false
   private var will = false
-  private var nr = 0, leer = 0
+  private var nr = 0, leer = 0, anstoss = 0
   private var vorn = true, soll = false   // vorn = Wattbuch selbst ist zu sehen
+  private var warAn = false, verlassen = 0.0
   private let geburt = CACurrentMediaTime()
   private var zwang = ProcessInfo.processInfo.arguments.contains("-ecke")   // Probe: auch ohne Rolle
-  private let spaet = ProcessInfo.processInfo.arguments.contains("-eckespaet") // Probe: Ecke erst nach 20 s, etwa im Hintergrund
+  private let spaet = ProcessInfo.processInfo.arguments.contains("-eckespaet") // Probe: die Rolle gilt erst nach 20 s als da, etwa wenn schon eine andere App vorn ist
 
   override init() {
     #if os(tvOS)
@@ -41,7 +42,7 @@ import MediaPlayer
     #endif
     super.init()
     schicht.videoGravity = .resizeAspect
-    moeglich = AVPictureInPictureController.isPictureInPictureSupported()
+    moeglich = AVPictureInPictureController.isPictureInPictureSupported() || ProcessInfo.processInfo.arguments.contains("-sendung")   // -sendung: Videostrom auch im Simulator, zum Prüfen
     guard moeglich else { return }
     do {
       try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: .mixWithOthers)   // der Ton der anderen App läuft weiter
@@ -66,7 +67,8 @@ import MediaPlayer
     if !laeuft {
       laeuft = true
       let stueck = AVPlayerItem(url: URL(string: "http://127.0.0.1:\(Sendung.port)/live.m3u8")!)
-      stueck.preferredForwardBufferDuration = 1
+      stueck.automaticallyPreservesTimeOffsetFromLive = true
+      stueck.configuredTimeOffsetFromLive = CMTime(value: 3, timescale: 1)   // näher lässt der Spieler nicht zu
       spieler.replaceCurrentItem(with: stueck)
       spieler.automaticallyWaitsToMinimizeStalling = false
       spieler.isMuted = true
@@ -85,9 +87,17 @@ import MediaPlayer
     pip = p
   }
   /* an = die Ecke soll zu sehen sein (Rolle verbunden) */
-  func setze(_ soll: Bool) {
+  /* an = Rolle verbunden, gemerkt = es gibt eine Rolle, die sich verbinden wird.
+     Im Hintergrund schläft die App ein, solange keine Ecke läuft, und merkt die Rolle dann nicht mehr. Deshalb kommt die
+     Ecke beim Verlassen schon, wenn eine Rolle gemerkt ist, und wartet dort („Tritt los“). Sie geht, wenn die Rolle nach
+     der Fahrt ausgeht oder sich zehn Minuten lang keine gemeldet hat. */
+  func setze(_ an: Bool, gemerkt: Bool) {
+    let an = an && !(spaet && CACurrentMediaTime() - geburt < 20)   // Probe: Rolle „kommt“ erst nach 20 s
+    if vorn { warAn = false; verlassen = CACurrentMediaTime() } else if an { warAn = true }
+    setze(an || (gemerkt && !warAn && CACurrentMediaTime() - verlassen < 600))
+  }
+  private func setze(_ soll: Bool) {
     self.soll = soll
-    if spaet && CACurrentMediaTime() - geburt > 20 { zwang = true }
     will = soll || zwang
     guard let pip else { return }
     #if os(tvOS)
@@ -113,12 +123,22 @@ import MediaPlayer
     schicht.sampleBufferRenderer.enqueue(puffer)
     #endif
     lege()
+    #if os(tvOS)
+    /* Wachhund: Bleibt der Spieler stehen (er hält bei jedem Aussetzer an und läuft nicht von selbst weiter),
+       springt er ans Live-Ende und spielt weiter. Sonst friert die Ecke ein. */
+    if laeuft, spieler.rate == 0, let ende = spieler.currentItem?.seekableTimeRanges.last?.timeRangeValue.end, ende.isNumeric {
+      spieler.seek(to: CMTimeSubtract(ende, CMTime(value: 1, timescale: 2)), toleranceBefore: .zero, toleranceAfter: .positiveInfinity) { [weak self] _ in Task { @MainActor in self?.spieler.play() } }
+      anstoss += 1
+    }
+    #endif
     if will { setze(true) }
     #if DEBUG
     nr += 1
     if nr % 20 == 1 {
       var mehr = ""
       #if os(tvOS)
+      let it = spieler.currentItem
+      print("Ecke-Spieler: anstöße", anstoss, "stücke", sendung.dauern, "zeit", it?.currentTime().seconds ?? -1, "rate", spieler.rate, "geladen", it?.loadedTimeRanges.last.map { $0.timeRangeValue.end.seconds } ?? -1, "suchbar", it?.seekableTimeRanges.last.map { $0.timeRangeValue.end.seconds } ?? -1, "haelt", it?.isPlaybackLikelyToKeepUp ?? false, "fehler", it?.error?.localizedDescription ?? "-", it?.errorLog()?.events.last?.errorComment ?? "")
       mehr = "verzug \(String(format: "%.1f", sendung.laeuftSeit - (spieler.currentItem?.currentTime().seconds ?? 0))) s sendung \(sendung.stand) spieler \(spieler.status.rawValue) \(spieler.timeControlStatus.rawValue) \(spieler.currentItem?.status.rawValue ?? -1) \(spieler.currentItem?.error?.localizedDescription ?? "") \(spieler.error?.localizedDescription ?? "")"
       #endif
       print("Ecke: leer", leer, "vorn", UIApplication.shared.applicationState == .active, "w", z.w ?? -1, "rolle", z.geraete[.rolle] == .an, "puls", z.hr ?? -1, "phase", z.phase, "geht", moeglich, "bereit", pip?.isPictureInPicturePossible ?? false, "an", pip?.isPictureInPictureActive ?? false, mehr)
@@ -164,7 +184,7 @@ import MediaPlayer
 }
 
 #if os(tvOS)
-/* Die Sendung: aus den Bildern der Anzeige wird ein Live-Videostrom (HLS, Stücke von einer Sekunde), den die App
+/* Die Sendung: aus den Bildern der Anzeige wird ein Live-Videostrom (HLS, Stücke von einer halben Sekunde), den die App
    nur auf diesem Gerät an sich selbst ausliefert. Alles bleibt im Speicher, nichts verlässt das Apple TV. */
 final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   static let port: UInt16 = 48211
@@ -179,7 +199,8 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   private var letzte = -1.0
   private var lauscher: NWListener?
 
-  var bereit: Bool { schloss.withLock { stuecke.count >= 4 } }
+  var dauern: String { schloss.withLock { stuecke.suffix(4).map { String(format: "%.2f", $0.dauer) }.joined(separator: " ") } }
+  var bereit: Bool { schloss.withLock { stuecke.count >= 10 } }
   var laeuftSeit: Double { CACurrentMediaTime() - start }
   var stand: String { schloss.withLock { "\(naechste) Stücke, Schreiber \(schreiber?.status.rawValue ?? -1) \(schreiber?.error?.localizedDescription ?? "")" } }
 
@@ -211,13 +232,16 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
       if segmentType == .initialization { kopf = daten; return }
       let d = segmentReport?.trackReports.first?.duration.seconds ?? 0.5
       stuecke.append((naechste, d.isFinite && d > 0 ? d : 0.5, daten)); naechste += 1
-      if stuecke.count > 12 { stuecke.removeFirst(stuecke.count - 12) }
+      if stuecke.count > 30 { stuecke.removeFirst(stuecke.count - 30) }
     }
   }
   private func liste() -> Data {
     schloss.withLock {
-      let zeigt = stuecke.suffix(6)
-      var t = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:\(zeigt.first?.nr ?? 0)\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"kopf.mp4\"\n"
+      /* genug Stücke für das Fenster des Spielers: Er bleibt drei Zieldauern hinter dem Ende, darunter spielt er nicht */
+      let zeigt = stuecke.suffix(20)
+      /* Die Zieldauer muss jedes Stück abdecken, sonst bleibt der Spieler stehen */
+      let ziel = max(1, Int(ceil(zeigt.map(\.dauer).max() ?? 1)))
+      var t = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(ziel)\n#EXT-X-MEDIA-SEQUENCE:\(zeigt.first?.nr ?? 0)\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"kopf.mp4\"\n"
       for s in zeigt { t += "#EXTINF:\(String(format: "%.3f", s.dauer)),\nstueck\(s.nr).m4s\n" }
       return Data(t.utf8)
     }

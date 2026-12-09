@@ -27,6 +27,9 @@ struct Wurzel: View {
       if m.z.phase == .lobby { Lobby().transition(.opacity) } else { FahrtAnsicht().transition(.opacity) }
       Einblendungen()
       #if DEBUG
+      if ProcessInfo.processInfo.arguments.contains("-eckeoben") { EckeAnker(ecke: m.ecke).frame(width: 720, height: 288).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).allowsHitTesting(false) }   // Videoschicht sichtbar, zum Prüfen
+      #endif
+      #if DEBUG
       if ProcessInfo.processInfo.arguments.contains("-eckebild") {   // die Ecke zum Ansehen, wo es kein Bild-in-Bild gibt
         EckeBild(z: m.z, name: m.runden.indices.contains(m.wahl) ? m.runden[m.wahl].name : "", bahn: m.bahn).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
       }
