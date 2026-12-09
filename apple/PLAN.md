@@ -8,6 +8,18 @@ Stand 09.12.2026. Auftrag von Lukas: die App in SwiftUI neu bauen, über TestFli
 - **Gelungen, wenn:** Lukas den Fernseher einschaltet, lostritt und die Runde startet, ohne die Fernbedienung anzufassen; ein Sensor, der einschläft, ohne Zutun wiederkommt; die Fahrt danach am iPhone und am Mac steht.
 - **Nicht gewollt:** dieselbe Liste wie in der CLAUDE.md. Dazu: keine Eingaben mit der Fernbedienung, die sich vermeiden lassen (kein Passwort am Fernseher tippen).
 
+## Nachtrag vom 09.12.2026, abends: so will Lukas es am Fernseher
+- **Die Ecke.** Am Apple TV soll Wattbuch nicht das ganze Bild füllen, sondern oben rechts über dem liegen, was Lukas gerade schaut. Rolle an: Ecke erscheint. Rolle aus: Ecke verschwindet.
+- **Auch am Mac** als SwiftUI-App, alle drei Geräte arbeiten zusammen, Abgleich über iCloud.
+- **Aussehen:** Die ersten Bilder sehen noch nicht aus wie die App, weil der ganze Hintergrund fehlt (die 3D-Welt). Die kommt für iPhone und Mac als eigener Schritt; am Fernseher ist die Ecke wichtiger als die Welt.
+
+Was das technisch heißt:
+- Fremde Apps überdecken darf am Apple TV niemand. Der einzige Weg ist **Bild-in-Bild**: Die Anzeige wird ein paarmal pro Sekunde als Bild gezeichnet und wie ein Video in die Bild-in-Bild-Ecke des Systems gegeben (`apple/Wattbuch/Ecke.swift`, als Probe gebaut). Solange die Ecke läuft, läuft die App weiter (Bluetooth, Aufnahme, Journal).
+- **Ob das am echten Apple TV trägt, ist offen.** Beide Simulatoren melden, dass sie Bild-in-Bild nicht können; die Probe ließ sich deshalb nur bauen, nicht ansehen. Zu klären am Gerät: Startet die Ecke von selbst? Bleibt sie stehen, wenn eine andere App ein Video spielt? Lässt sich ihre Position wählen (oben rechts)? Hält Bluetooth dabei?
+- **Von selbst angehen, wenn die Rolle angeht, kann eine App am Apple TV nicht,** solange sie nicht geöffnet ist: Das System weckt dort keine Apps wegen Bluetooth. Erreichbar ist: Wattbuch einmal öffnen (es darf dann im Hintergrund bleiben), ab da erscheint und verschwindet die Ecke mit der Rolle. Ob das System die App im Hintergrund lange genug leben lässt, wenn gerade keine Ecke zu sehen ist, zeigt ebenfalls erst das Gerät.
+- **Abgleich über iCloud (CloudKit)** statt Supabase für die Apple-Geräte: keine Anmeldung, und der Fernseher hat damit einen dauerhaften Speicher (löst Risiko 2). Supabase bleibt für die Windows-App; Lukas' bisherige Fahrten und Strecken werden einmal übernommen. Das ersetzt Entscheidung 6 und Schritt 2 unten.
+- **Mac:** drittes Gerät im selben Ziel, rückt von Schritt 7 nach vorn, sobald die Welt steht.
+
 ## Entscheidungen
 1. **Eine App, ein Projekt, zwei Geräte.** `apple/Wattbuch.xcodeproj` hat ein Ziel für iPhone, iPad und Apple TV. Eine Kennung (`de.rueckborn.wattbuch`), ein Eintrag in App Store Connect, ein TestFlight.
 2. **Die Logik wird übertragen, nicht neu erfunden.** `src/kern/` und der Takt aus `src/maschine/` sind Zeile für Zeile nach Swift gebracht (`apple/WattbuchKern`). `npm run vorgaben` lässt die TypeScript-Fassung rechnen, die Swift-Tests müssen auf dieselben Zahlen kommen. Solange es beide Apps gibt, gilt: Rechenregel ändern heißt beide ändern und die Vorgaben neu erzeugen.
@@ -32,7 +44,7 @@ Saison und Form (`saison.ts`, `form.ts`), Kennzahlen (`kennzahl.cjs`), Konto (`k
 ## Schritte
 Jeder Schritt endet mit etwas, das Lukas am Gerät anfassen kann.
 
-1. **Erste Fahrt am Apple TV.** Lukas: Mac und Apple TV koppeln (unten). Dann die App direkt aus Xcode aufs Apple TV, Geräte wählen, eine Runde fahren. Dabei klären sich Risiko 1 (drei Geräte gleichzeitig) und ob das Wiederverbinden hält (Sensor in der Pause einschlafen lassen).
+1. **Erste Fahrt am Apple TV, mit Ecke.** Lukas: Mac und Apple TV koppeln (unten). Dann die App direkt aus Xcode aufs Apple TV, Geräte wählen, eine Runde fahren, dabei in eine andere App wechseln. Dabei klären sich die Fragen zur Ecke (Nachtrag oben), Risiko 1 (drei Geräte gleichzeitig) und ob das Wiederverbinden hält (Sensor in der Pause einschlafen lassen).
 2. **Konto und Dauerhaftes.** `konto.cjs` nach Swift (Abgleich wie am Mac: erst holen, dann schicken, nie löschen). Anmelden am iPhone, Sitzung im iCloud-Schlüsselbund. Fahrt nach dem Speichern sofort ins Konto. Tests gegen nachgebautes Konto, nie gegen das echte.
 3. **TestFlight.** App-Symbol (am Fernseher in Ebenen), Eintrag in App Store Connect, hochladen, intern testen. Interne Tester brauchen keine Prüfung durch Apple.
 4. **Welt.** Erst eine Probe: Gelände-Kacheln, Straße und Himmel in RealityKit am echten Apple TV, Bildzeit messen. Dann `kurve.ts`, Gelände, Straße, Bäume, Fahrer, Geist, Kamera (Lobby-Kreis, Sturzflug, Verfolger). Detailstufen wie in `guete.ts`.

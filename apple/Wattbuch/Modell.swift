@@ -17,6 +17,8 @@ import WattbuchFunk
   private(set) var bahn: Bahn?
   let sim: Bool
   let geraete: Geraete?
+  let ecke = Ecke()
+  @ObservationIgnored private var bildNr = 0
 
   @ObservationIgnored private var werk: Fahrwerk
   @ObservationIgnored private let speicher: Speicher
@@ -65,6 +67,9 @@ import WattbuchFunk
     if namen != quelle.namen { namen = quelle.namen }
     if let g = geraete, funde != g.funde { funde = g.funde }
     zeige(aus.ereignisse, jetzt)
+    /* Die Ecke: viermal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
+    bildNr += 1
+    if ecke.moeglich && bildNr % 3 == 0 { ecke.zeige(z, strecke: runden.indices.contains(wahl) ? runden[wahl].name : ""); ecke.setze(z.geraete[.rolle] == .an) }
     #if canImport(UIKit)
     let wach = z.phase == .ride || z.phase == .count
     if UIApplication.shared.isIdleTimerDisabled != wach { UIApplication.shared.isIdleTimerDisabled = wach }   // kein Bildschirmschoner in der Fahrt
