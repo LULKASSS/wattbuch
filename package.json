@@ -17,7 +17,9 @@
     "app:install": "node scripts/install-app.mjs",
     "entwurf": "node scripts/serve.mjs",
     "postinstall": "node node_modules/electron/install.js",
-    "app:windows": "node scripts/windows.mjs"
+    "app:windows": "node scripts/windows.mjs",
+    "vorgaben": "vite-node scripts/vorgaben.ts",
+    "apple:test": "cd apple/WattbuchKern && swift test"
   },
   "build": {
     "appId": "de.rueckborn.wattbuch.neu",

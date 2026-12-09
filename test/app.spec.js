@@ -396,6 +396,23 @@ test('Übernahme aus der alten App: Strecken und Werte einmalig lesen; leerer Da
   await app.close(); weg(dir);
 });
 
+test('Schlafender Sensor: die Suche bleibt nicht hängen, er kommt von selbst wieder, sobald er sendet', async () => {
+  test.setTimeout(120_000);
+  const dir = ordner(), { app, maschine, probleme } = await starte(dir);
+  const kadenz = () => stand(maschine).then(z => z.geraete.kadenz);
+  await maschine.evaluate(() => { window.__fakeBle.asleep = 'cd'; window.__fakeBle.drop('cd'); });
+  await expect.poll(kadenz).not.toBe('an');
+  await warte(14_000);   // der direkte Versuch hängt; nach 10 s gibt die App ihn auf und sucht neu
+  expect(await kadenz()).toBe('aus');
+  await maschine.evaluate(() => { window.__fakeBle.asleep = null; });
+  await expect.poll(kadenz, { timeout: 40_000 }).toBe('an');
+  /* die Rolle hing derweil nicht mit: ein Abriss dort verbindet sich wie gewohnt neu */
+  await maschine.evaluate(() => window.__fakeBle.drop('trainer'));
+  await expect.poll(() => stand(maschine).then(z => z.geraete.rolle), { timeout: 20_000 }).toBe('an');
+  expect(probleme).toEqual([]);
+  await app.close(); weg(dir);
+});
+
 test('Geräte: ohne gemerktes Gerät sucht nichts von selbst; Erstwahl im Blatt, gemerkt, vergessen', async () => {
   const dir = ordner(), { app, buehne, maschine, probleme } = await starte(dir, 1, { WATTBUCH_SIM: 'wahl' });
   await expect(buehne.locator('#devT')).toHaveText('Rolle verbinden');

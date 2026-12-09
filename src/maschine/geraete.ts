@@ -117,8 +117,19 @@ export class Geraete {
     if (art === 'rolle') { this.ctrl = false; this.cp = null; this.raw = []; }
     try { if (dev && dev.gatt.connected) dev.gatt.disconnect(); } catch { /* schon weg */ }
   }
+  /* Ein schlafender Sensor (Trittfrequenz nach einer Pause) lässt connect() ohne Ende hängen, und solange hängt
+     jede weitere Suche. Deshalb: höchstens 10 s, und nach einem Fehlschlag wird das Gerät nicht mehr direkt
+     angesprochen, sondern neu gesucht: Es wird genommen, sobald es wieder sendet. */
   private async aufbau(art: Art) {
     const dev = this.dev[art]; this.stand[art] = 'sucht';
+    let frist: ReturnType<typeof setTimeout> | undefined;
+    const ok = await Promise.race([this.aufbauen(art, dev), new Promise<boolean>(r => { frist = setTimeout(() => r(false), 10000); })]);
+    clearTimeout(frist);
+    if (ok || this.dev[art] !== dev) return;
+    delete this.dev[art]; this.stand[art] = 'aus';
+    try { dev.gatt.disconnect(); } catch { /* war nie verbunden */ }
+  }
+  private async aufbauen(art: Art, dev: any): Promise<boolean> {
     try {
       const srv = await dev.gatt.connect();
       const hoer = async (svc: number | string, chr: number | string, fn: (e: any) => void) => { const s = await srv.getPrimaryService(svc), c = await s.getCharacteristic(chr); c.addEventListener('characteristicvaluechanged', fn); await c.startNotifications(); return c; };
@@ -137,8 +148,10 @@ export class Geraete {
         }
       } else if (art === 'puls') await hoer('heart_rate', 'heart_rate_measurement', this.onHRM);
       else { try { await hoer(0x1816, 0x2a5b, this.onCSC('kadenz')); } catch { await hoer(0x1818, 0x2a63, this.onCPM('kadenz', false)); } }
+      if (this.dev[art] !== dev) return false;   // zu spät: inzwischen aufgegeben oder vergessen
       this.name[art] = dev.name || ''; this.stand[art] = 'an';
-    } catch { this.stand[art] = 'aus'; }
+      return true;
+    } catch { return false; }
   }
 
   /* ---------- Steuerung (FTMS Control Point) ---------- */

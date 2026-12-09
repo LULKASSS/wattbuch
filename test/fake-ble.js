@@ -16,6 +16,7 @@
  *   trainerCad = 'csc'|'none'     Rolle schickt Trittfrequenz über eigenen Kadenzdienst bzw. gar nicht
  *   cdHidden = true               Kadenzsensor taucht nur bei „Alle Geräte zeigen“ auf
  *   maxPower                      mehr schafft der Fahrer nicht (z. B. für den FTP-Test)
+ *   asleep = 'trainer'|'hr'|'cd'  Gerät schläft: wird nicht gefunden, und direktes Verbinden bleibt ohne Ende hängen
  */
 (() => {
   const SVC = { ftms: 0x1826, cps: 0x1818, hr: 0x180d, csc: 0x1816 };
@@ -70,6 +71,7 @@
       this.gatt = {
         connected: false, device: dev,
         async connect() {
+          if (F.asleep === dev.kind) return new Promise(() => {});
           await new Promise(r => setTimeout(r, 50));
           dev.services = dev._make(dev); this.connected = true; dev._start(); return this;
         },
@@ -145,6 +147,7 @@
       if (F.fail) throw new DOMException(F.fail.message, F.fail.name); /* z. B. Bluetooth aus oder keine Erlaubnis */
       if (opts.acceptAllDevices) return cd;
       const svcs = (opts.filters || []).flatMap(f => f.services || []).map(norm);
+      if (F.asleep && svcs.includes({ cd: SVC.csc, trainer: SVC.ftms, hr: SVC.hr }[F.asleep])) throw new DOMException('Kein Gerät gefunden', 'NotFoundError');
       if (svcs.includes(SVC.csc)) { if (F.cdHidden) throw new DOMException('User cancelled the requestDevice() chooser.', 'NotFoundError'); return cd; }
       if (svcs.includes(SVC.ftms) || svcs.includes(SVC.cps)) return trainer;
       if (svcs.includes(SVC.hr)) return hrm;

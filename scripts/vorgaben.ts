@@ -1,0 +1,113 @@
+/* Vorgaben für die Swift-Fassung: lässt die Logik aus src/kern/ rechnen und legt die Ergebnisse als JSON ab.
+   Die Swift-Tests (apple/WattbuchKern) rechnen dasselbe und müssen auf dieselben Zahlen kommen. So bleiben beide
+   Fassungen gleich, solange es beide gibt. Aufruf: npm run vorgaben. Alle Eingaben sind erfunden. */
+import fs from 'node:fs'; import path from 'node:path';
+import { schritt, tempoBei } from '../src/kern/physik';
+import { bahn, eleAt, gradeAt, anstiege, fahrzeit, ausPunkten } from '../src/kern/strecke';
+import { erzeuge, GEN_START, testbahn, ausFahrt } from '../src/kern/erzeugen';
+import { Coach, Rampe, grundFuer, grundleistung, zielEinfach, lage, zone, w5 } from '../src/kern/coach';
+import { Aufnahme } from '../src/kern/aufnahme';
+import { TrittStart, CountAbbruch } from '../src/kern/start';
+import { Rivale } from '../src/kern/rivale';
+import { segmente, versuche, wann, zeitAuf } from '../src/kern/segmente';
+import { zeit } from '../src/kern/format';
+import type { Strecke } from '../src/kern/typen';
+
+const M = 84, FTP = 250;
+
+/* ---------- Physik ---------- */
+const physik = { schritt: [] as number[], tempo: [] as number[] };
+{ let v = 0; for (let i = 0; i < 600; i++) { v = schritt(v, 150 + 100 * Math.sin(i / 30), 5 * Math.sin(i / 50), M, 0.25); if (i % 10 === 0) physik.schritt.push(v); } }
+for (let P = 50; P <= 400; P += 50) for (let g = -8; g <= 12; g += 2) physik.tempo.push(tempoBei(P, g, M));
+
+/* ---------- Strecken, Anstiege, Segmente, Coach ---------- */
+const hoehe: [number, number][] = []; for (let i = 0; i <= 200; i++) hoehe.push([i * 50, 100 + 30 * Math.sin(i / 9)]);
+const pts: number[][] = []; for (let i = 0; i <= 400; i++) pts.push([50 + i * 0.0002, 10 + Math.sin(i / 40) * 0.01, 200 + 40 * Math.sin(i / 25) + (i % 7) * 0.3]);
+const strecken: Strecke[] = [...GEN_START.map(([t, s]) => erzeuge(t, s)), erzeuge('huegel', 99, 12), ausFahrt('Aus Fahrt', hoehe, 5)!, ausPunkten('Aus Punkten', pts)];
+const tb = testbahn();
+
+function fahre(st: Strecke, rev: boolean) {
+  const rt = bahn(st, rev), proben: number[][] = [];
+  for (let d = 0; d <= rt.dist; d += 137) proben.push([eleAt(rt, d), gradeAt(rt, d)]);
+  const zeitRunde = fahrzeit(rt, 0, rt.dist, grundleistung(FTP), M), basis = grundFuer(FTP, zeitRunde / 60);
+  const co = new Coach(rt, FTP, M, basis, basis * 1.3);
+  const lauf: number[][] = [], ansagen: (number | string)[][] = [], dist: number[] = [];
+  let d = 0, el = 0;
+  while (d < rt.dist && el < 20000) {
+    const z = co.ziel(d, el), a = co.ansage(d, el);
+    if (a) ansagen.push([el, a.kopf, a.text]);
+    if (el % 20 === 0) lauf.push([d, z, co.reserve, co.rest(el)]);
+    co.sekunde(z); d = Math.min(rt.dist, d + tempoBei(z, gradeAt(rt, d), M)); el++; dist.push(Math.round(d * 10) / 10);
+  }
+  /* zweiter, langsamerer Lauf, der nicht ganz ankommt: für Versuche auf den Segmenten */
+  const kurz = dist.filter((_, i) => i % 2 === 0).map(x => Math.round(x * 0.93 * 10) / 10);
+  const segs = segmente(rt), laeufe = [{ id: 'a', start: '2026-01-05T17:00:00.000Z', dist }, { id: 'b', start: '2026-01-07T17:00:00.000Z', dist: kurz }];
+  return {
+    id: st.id, rev, dist: rt.dist, loop: rt.loop, proben, anstiege: anstiege(rt), segmente: segs, zeitRunde, basis,
+    warm: co.warm, climbs: co.climbs.map(c => [c.w, c.t]), lauf, ansagen, dauer: el,
+    versuche: segs.map(s => versuche(s, laeufe)), zeiten: segs.map(s => [zeitAuf(s, dist), zeitAuf(s, kurz)])
+  };
+}
+const fahrten = strecken.flatMap(st => [fahre(st, false), fahre(st, true)]);
+
+/* ---------- Kleine Rechnungen des Coachs ---------- */
+const coach = {
+  grundFuer: [10, 30, 45, 60, 75, 90, 150].map(m => grundFuer(237, m)),
+  zielEinfach: [-9, -3, -0.5, 0, 1, 2.4, 3, 8].map(g => zielEinfach(185, g)),
+  lage: [[180, 200], [190, 200], [200, 200], [210, 200], [211, 200], [0, 0]].map(([w, z]) => lage(w, z)),
+  zone: [100, 139, 140, 189, 190, 227, 228, 264, 265, 400].map(w => zone(w, 250)),
+  w5: [0, 2.4, 2.5, 7.5, 12.49, 187.5, 192.5].map(w5)
+};
+
+/* ---------- FTP-Test ---------- */
+const rampe = (() => {
+  const r = new Rampe(FTP), p: number[] = [], verlauf: (number | boolean)[][] = [];
+  for (let t = 0; t < 1500 && !r.fertig; t++) {
+    const z = r.ziel(t), watt = z <= 330 ? z + (t % 3) - 1 : 180, kad = z <= 330 ? 90 : 70;
+    p.push(watt); const f = r.sekunde(t, watt, kad);
+    if (t % 30 === 0 || f) verlauf.push([t, r.stufe(t), z, f]);
+  }
+  return { start: r.start, verlauf, n: p.length, ergebnis: Rampe.ergebnis(p), zuKurz: Rampe.ergebnis(p.slice(0, 100)) };
+})();
+
+/* ---------- Aufnahme mit Auto-Pause ---------- */
+const aufnahme = (() => {
+  const R = new Aufnahme(), folgen: (number | string)[][] = [];
+  const watt = (i: number) => i < 30 ? 150 : i < 40 ? 0 : i < 43 ? 20 : i < 60 ? 160 : i < 63 ? 2 : i < 90 ? 170 : 0;
+  for (let i = 0; i < 110; i++) {
+    const p = watt(i);
+    if (R.pause) { const f = R.warte(p); if (f) folgen.push([i, f.was, R.n]); continue; }
+    const f = R.sekunde({ p, hr: 130, cad: 85, spd: 30, dist: i * 8, alt: 100 });
+    if (f) folgen.push([i, f.was, f.was === 'pause' ? f.kuerze : R.n]);
+  }
+  R.vonHand(true); const hand = [R.pause, R.auto, R.warte(200) == null];
+  return { folgen, n: R.n, p: R.p, hand };
+})();
+
+/* ---------- Start beim Tritt ---------- */
+const start = (() => {
+  const t = new TrittStart(), ab = new CountAbbruch(), los: number[] = [], abbruch: number[] = [];
+  const watt = (i: number) => i < 20 ? 0 : i < 35 ? 60 : i < 45 ? 20 : i < 90 ? 120 : i < 200 ? 0 : 150;
+  for (let i = 0; i < 300; i++) {
+    const kad = i >= 45 && i < 60 ? 30 : 80;
+    if (t.tritt(watt(i), i % 2 ? kad : (i >= 45 && i < 60 ? kad : null), 0.1)) { los.push(i); if (los.length === 1) t.entschaerfen(); }
+    if (ab.pruefe(i % 40 < 12 ? 4 : 50, 0.1)) abbruch.push(i);
+  }
+  return { los, abbruch: abbruch.slice(0, 12) };
+})();
+
+/* ---------- Rivale ---------- */
+const rivale = (() => {
+  const dist: number[] = []; let s = 0;
+  for (let i = 0; i < 400; i++) { s += i > 100 && i < 130 ? 0 : 6 + 3 * Math.sin(i / 17); dist.push(Math.round(s * 10) / 10); }
+  const r = new Rivale('2026-01-05T17:00:00.000Z', dist);
+  return { dist, dauer: r.dauer, ort: [-1, 0, 0.5, 1, 99.25, 110, 250.75, 399.5, 400, 900].map(t => r.ort(t)), wann: [-5, 0, 3, 500, 700.5, 1500, s - 1, s, s + 50].map(x => r.wann(x)), wannSeg: [0, 3, 700.5, s - 2, s + 2, s + 50].map(x => wann(dist, x)) };
+})();
+
+const format = [0, 59, 60, 61.4, 599.5, 3599, 3600, 4280, 36000, -5].map(zeit);
+
+const out = { physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
+const ziel = path.join(process.argv[2] || 'apple/WattbuchKern/Tests/WattbuchKernTests/Vorgaben', 'kern.json');
+fs.mkdirSync(path.dirname(ziel), { recursive: true });
+fs.writeFileSync(ziel, JSON.stringify(out));
+console.log(ziel, Math.round(fs.statSync(ziel).size / 1024) + ' KB');

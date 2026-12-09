@@ -1,0 +1,60 @@
+# Wattbuch für Apple TV und iPhone
+
+Stand 09.12.2026. Auftrag von Lukas: die App in SwiftUI neu bauen, über TestFlight aufs eigene Apple TV bringen, daraus eine richtige iPhone-App machen.
+
+## Ziel
+- **Wofür:** dasselbe wie am Mac: aufsteigen, lostreten, die App macht den Rest. Am Fernseher passt das noch besser, weil es dort ohnehin keine Maus gibt.
+- **Wer, wann:** Lukas auf der Rolle vor dem Fernseher (Apple TV), Blick aus zwei bis drei Metern, Hände am Lenker, die Fernbedienung liegt daneben. Das iPhone ist für alles ohne Rolle: Stand ansehen, Fahrten, Ziel der Saison, Strava verbinden, anmelden. Fahren kann es auch.
+- **Gelungen, wenn:** Lukas den Fernseher einschaltet, lostritt und die Runde startet, ohne die Fernbedienung anzufassen; ein Sensor, der einschläft, ohne Zutun wiederkommt; die Fahrt danach am iPhone und am Mac steht.
+- **Nicht gewollt:** dieselbe Liste wie in der CLAUDE.md. Dazu: keine Eingaben mit der Fernbedienung, die sich vermeiden lassen (kein Passwort am Fernseher tippen).
+
+## Entscheidungen
+1. **Eine App, ein Projekt, zwei Geräte.** `apple/Wattbuch.xcodeproj` hat ein Ziel für iPhone, iPad und Apple TV. Eine Kennung (`de.rueckborn.wattbuch`), ein Eintrag in App Store Connect, ein TestFlight.
+2. **Die Logik wird übertragen, nicht neu erfunden.** `src/kern/` und der Takt aus `src/maschine/` sind Zeile für Zeile nach Swift gebracht (`apple/WattbuchKern`). `npm run vorgaben` lässt die TypeScript-Fassung rechnen, die Swift-Tests müssen auf dieselben Zahlen kommen. Solange es beide Apps gibt, gilt: Rechenregel ändern heißt beide ändern und die Vorgaben neu erzeugen.
+3. **Die App für Mac und Windows bleibt.** Der Vater des Kumpels fährt unter Windows, dafür gibt es kein SwiftUI. Der Mac kann später dazukommen (drittes Gerät im selben Ziel), dann fällt Electron am Mac weg.
+4. **Fahrwerk ohne Oberfläche.** Wie am Mac der Maschinenraum: `Fahrwerk` rechnet, die Oberfläche zeigt nur den `Zustand` und schickt `Befehl`e. Eine Fahrt hängt nie an einer Ansicht, jede Sekunde steht sofort im Journal.
+5. **Wiederverbinden macht das System.** Für jedes gemerkte Gerät steht dauerhaft ein Verbindungswunsch (CoreBluetooth kennt dafür keine Frist). Das behebt die Klasse von Fehler, die am 09.12. den Trittfrequenzsensor gekostet hat.
+6. **Konto bleibt Supabase**, mit denselben Tabellen wie am Mac. Am Apple TV ist es Pflicht statt freiwillig, siehe Risiko 2. Anmelden am iPhone; der Fernseher bekommt die Anmeldung über den iCloud-Schlüsselbund, getippt wird dort nichts.
+7. **3D-Welt mit RealityKit** (läuft seit tvOS 26 auch am Fernseher). Vor dem Bau eine Probe am echten Apple TV, siehe Schritt 4.
+8. **Mindestens iOS 26 und tvOS 26.** Es sind Lukas' eigene Geräte, ältere Systeme kosten nur Arbeit.
+
+## Was steht (09.12.2026)
+- `apple/WattbuchKern/` (Swift-Paket, `npm run apple:test`, 16 Tests, etwa eine Minute):
+  - `WattbuchKern`: Typen, Physik, Strecke, erzeugte Runden, Aufnahme mit Auto-Pause, Start beim Tritt, Rivale, Segmente, Coach, FTP-Test, Format; `Funk.swift` (Bluetooth-Pakete, Glättung, Steuerung der Rolle, alles ohne Bluetooth testbar); `Fahrwerk.swift` (der ganze Takt einer Fahrt); `Speicher.swift` (Dateien und Journal im Format der Mac-App).
+  - `WattbuchFunk`: `Geraete.swift` (CoreBluetooth: Rolle über FTMS oder Leistungsmesser, Puls, Trittfrequenz; Erstwahl, gemerkt, vergessen; Wachhund) und `Sim.swift` (simulierte Geräte, Startargument `-sim`).
+- `apple/Wattbuch/` (die App): Lobby mit Runde, Höhenprofil und Geräten; Fahrt-Anzeige mit Watt in Signalfarbe, Ziel, Schnitt-Werten, Uhr, Coach, Profil mit eigener Stelle; Meldungen; Ergebnis; Geräte-Blatt. Fernbedienung: Play/Pause = Pause, links/rechts = Ziel ±, hoch = Coach, runter = Watt halten, Zurück zweimal = beenden. Am iPhone dafür eine schmale Leiste.
+- Geprüft: baut für Apple TV und iPhone (Simulator und Gerät, ohne Signatur). Im iPhone-Simulator mit simulierter Rolle gefahren: Start beim Tritt, Countdown, Fahrt, hartes Beenden und Fortsetzen aus dem Journal, Ergebnis.
+- **Nicht geprüft:** nichts davon lief auf einem echten Apple TV oder iPhone, nichts mit echter Rolle. Die Bluetooth-Schicht ist gegen keine echten Geräte gelaufen. Am Apple TV wurde nur gebaut, nicht gestartet (auf dem Mac fehlt der Apple-TV-Simulator).
+
+## Noch nicht übertragen
+Saison und Form (`saison.ts`, `form.ts`), Kennzahlen (`kennzahl.cjs`), Konto (`konto.cjs`), Strava (`strava.cjs`, `stravalauf.cjs`), Straße der Welt (`kurve.ts`) und die Welt selbst, Startseite, Fahrten, Rivalen, Profil, FTP von selbst. Schriften Sora und Manrope (im Repo nur als woff2, die App braucht TTF). App-Symbol.
+
+## Schritte
+Jeder Schritt endet mit etwas, das Lukas am Gerät anfassen kann.
+
+1. **Erste Fahrt am Apple TV.** Lukas: Mac und Apple TV koppeln (unten). Dann die App direkt aus Xcode aufs Apple TV, Geräte wählen, eine Runde fahren. Dabei klären sich Risiko 1 (drei Geräte gleichzeitig) und ob das Wiederverbinden hält (Sensor in der Pause einschlafen lassen).
+2. **Konto und Dauerhaftes.** `konto.cjs` nach Swift (Abgleich wie am Mac: erst holen, dann schicken, nie löschen). Anmelden am iPhone, Sitzung im iCloud-Schlüsselbund. Fahrt nach dem Speichern sofort ins Konto. Tests gegen nachgebautes Konto, nie gegen das echte.
+3. **TestFlight.** App-Symbol (am Fernseher in Ebenen), Eintrag in App Store Connect, hochladen, intern testen. Interne Tester brauchen keine Prüfung durch Apple.
+4. **Welt.** Erst eine Probe: Gelände-Kacheln, Straße und Himmel in RealityKit am echten Apple TV, Bildzeit messen. Dann `kurve.ts`, Gelände, Straße, Bäume, Fahrer, Geist, Kamera (Lobby-Kreis, Sturzflug, Verfolger). Detailstufen wie in `guete.ts`.
+5. **Startseite, Fahrten, Rivalen.** `form.ts`, `saison.ts`, `kennzahl.cjs` nach Swift mit Vorgaben. Am iPhone als eigene, hochkant gedachte Oberfläche; am Fernseher die große Tafel.
+6. **Strava.** Verbinden am iPhone (Anmeldung im Browser, Tausch über die Supabase-Funktion `strava-token`), Zugang im iCloud-Schlüsselbund, hochladen nach der Fahrt von dem Gerät, das gefahren ist.
+7. **Mac dazu, Electron am Mac weg.** Erst wenn 1 bis 6 abgenommen sind.
+
+## Risiken
+1. **Apple TV und Zahl der Bluetooth-Geräte.** Bei anderen Rollen-Apps ist bekannt, dass ein Apple TV nur zwei Sensoren gleichzeitig hält. Ob das für Lukas' Gerät und tvOS 27 noch gilt, weiß ich nicht; Schritt 1 zeigt es. Fällt der dritte weg: Die D100 liefert die Trittfrequenz selbst mit (die App nimmt sie, solange kein eigener Sensor verbunden ist), dann reichen Rolle und Gurt.
+2. **Apple TV hat keinen dauerhaften Speicher für Apps.** Dateien liegen im Zwischenspeicher, den das System bei Platzmangel räumen darf (nicht während die App läuft). Journal und Fahrt liegen deshalb dort nur, bis sie im Konto sind. Bis Schritt 2 fertig ist, kann eine am Apple TV gefahrene Fahrt verloren gehen. Am iPhone gibt es das Problem nicht.
+3. **Welt am Fernseher.** RealityKit am Apple TV ist neu, und zu eigenen Shadern dort bin ich mir nicht sicher. Deshalb die Probe vor dem Bau; Ausweg wäre SceneKit (läuft sicher, wird von Apple aber nicht mehr weiterentwickelt).
+4. **Welches Apple TV?** Ein 4K ab 2021 reicht bequem. Ein Apple TV HD (2015) wäre für die Welt zu schwach.
+
+## Was nur Lukas tun kann
+- **Apple-TV-Simulator laden** (einige GB): Xcode → Settings → Components → tvOS. Erst damit kann ich die App für den Fernseher starten und Bilder machen.
+- **Apple TV koppeln:** am Apple TV Einstellungen → Fernbedienungen und Geräte → Fernbedienungs-App und Geräte; am Mac Xcode → Window → Devices and Simulators, Apple TV wählen, Code eingeben. Entwicklermodus am Apple TV einschalten, wenn Xcode danach fragt.
+- **iPhone:** per Kabel an den Mac, Entwicklermodus einschalten (Einstellungen → Datenschutz & Sicherheit).
+- **App Store Connect** (für Schritt 3): Kennung `de.rueckborn.wattbuch` und App „Wattbuch“ anlegen, mit iOS und tvOS. Ein API-Schlüssel (Benutzer und Zugriff → Integrationen), dann kann ich Hochladen als Befehl bauen. Der Schlüssel kommt nie ins Repo.
+
+## Befehle
+- `npm run apple:test` – Tests des Pakets auf dem Mac, ohne Simulator.
+- `npm run vorgaben` – Vergleichszahlen aus der TypeScript-Fassung neu erzeugen (nach jeder Änderung an `src/kern/`).
+- `xcodebuild -project apple/Wattbuch.xcodeproj -scheme Wattbuch -destination 'generic/platform=tvOS Simulator' build` – bauen (auch `iOS Simulator`, `tvOS`, `iOS`).
+- Im Simulator mit simulierter Rolle: App mit dem Argument `-sim` starten (`xcrun simctl launch <Gerät> de.rueckborn.wattbuch -sim`). Simulierte Fahrten liegen in einem eigenen Ordner.
+- Signatur: `apple/Lokal.xcconfig` mit `DEVELOPMENT_TEAM = …` (liegt nur auf dem Mac, nicht im Repo).

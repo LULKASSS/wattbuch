@@ -1,0 +1,103 @@
+/* Speicher: Dateien im Datenordner (eine je Fahrt und Strecke, werte.json) und das Journal der laufenden Fahrt.
+   Gleiche Formate wie die App für Mac und Windows (app/daten.cjs). Das Journal bekommt jede aufgenommene Sekunde
+   sofort angehängt; stürzt die App ab, wird daraus beim nächsten Start eine Fahrt oder sie läuft weiter. */
+import Foundation
+
+public final class Speicher {
+  public let ordner: URL
+  private let fm = FileManager.default
+  private var griff: FileHandle?
+  private var journal: URL { ordner.appendingPathComponent("laufend.jsonl") }
+  private func dir(_ n: String) -> URL { ordner.appendingPathComponent(n, isDirectory: true) }
+
+  public init(ordner: URL) {
+    self.ordner = ordner
+    for n in ["strecken", "fahrten"] { try? fm.createDirectory(at: ordner.appendingPathComponent(n), withIntermediateDirectories: true) }
+  }
+  private func sicher(_ id: String) -> String { String(id.map { $0.isASCII && ($0.isLetter || $0.isNumber || "._~-".contains($0)) ? $0 : "_" }) }
+  private func lies<T: Decodable>(_ url: URL, _ t: T.Type) -> T? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(t, from: $0) } }
+  /* erst daneben schreiben, dann tauschen: nie eine halbe Datei */
+  private func schreib<T: Encodable>(_ url: URL, _ x: T) { if let d = try? JSONEncoder().encode(x) { try? d.write(to: url, options: .atomic) } }
+  private func alle<T: Decodable>(_ n: String, _ t: T.Type) -> [T] {
+    ((try? fm.contentsOfDirectory(at: dir(n), includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { lies($0, t) }
+  }
+
+  public func strecken() -> [Strecke] { alle("strecken", Strecke.self) }
+  public func streckeSpeichern(_ s: Strecke) { schreib(dir("strecken").appendingPathComponent(sicher(s.id) + ".json"), s) }
+  public func werte() -> Werte { lies(ordner.appendingPathComponent("werte.json"), Werte.self) ?? Werte() }
+  public func werteSpeichern(_ w: Werte) { schreib(ordner.appendingPathComponent("werte.json"), w) }
+  public func fahrten() -> [Fahrt] { alle("fahrten", Fahrt.self).sorted { $0.start < $1.start } }
+  public func fahrt(_ id: String) -> Fahrt? { lies(dir("fahrten").appendingPathComponent(sicher(id) + ".json"), Fahrt.self) }
+  public func fahrtSpeichern(_ r: Fahrt) { schreib(dir("fahrten").appendingPathComponent(sicher(r.id) + ".json"), r) }
+
+  /* Zeit für eine ganze Runde: Sekunden, bis die Länge der Strecke erreicht ist (alte Fahrten fahren danach weiter) */
+  static func rundenzeit(_ dist: [Double]?, _ laenge: Double) -> Int {
+    guard let d = dist, let l = d.last else { return 0 }
+    let ziel = laenge - 5
+    if l < ziel { return 0 }
+    var lo = 0, hi = d.count - 1
+    while lo < hi { let m = (lo + hi) >> 1; if d[m] < ziel { lo = m + 1 } else { hi = m } }
+    return lo + 1
+  }
+  /* Frühere Rollenfahrten auf einer Strecke in einer Richtung (bis zum Ende der ersten Runde) und die schnellste
+     ganze als Rivale. Alte Fahrten kennen nur den Streckennamen, die Gegenrichtung als Zusatz „ (umgekehrt)“. */
+  public func vorwissen(_ st: Strecke, rev: Bool) -> Vorwissen {
+    let um = " (umgekehrt)", laenge = st.dist > 0 ? st.dist : Double(st.ele.count - 1) * (st.step ?? 25)
+    var laeufe: [Lauf] = [], beste: Lauf?
+    for r in fahrten() {
+      guard r.src != "strava", r.trainer, r.noW != true, let dist = r.dist, !dist.isEmpty else { continue }
+      let passt = r.routeId != nil ? r.routeId == st.id : r.route.map { $0.hasSuffix(um) ? String($0.dropLast(um.count)) : $0 } == st.name
+      guard passt, (r.rev ?? (r.route?.hasSuffix(um) ?? false)) == rev else { continue }
+      let rz = Speicher.rundenzeit(dist, laenge), lauf = Lauf(id: r.id, start: r.start, dist: Array(dist.prefix(rz > 0 ? rz : dist.count)))
+      laeufe.append(lauf)
+      if rz > 0, beste == nil || rz < beste!.dist.count { beste = lauf }
+    }
+    return Vorwissen(laeufe: laeufe, rivale: beste.map { Rivale(start: $0.start, dist: $0.dist) })
+  }
+
+  /* ---------- Journal der laufenden Fahrt ---------- */
+  private struct KopfZeile: Codable { var kopf: Fahrtkopf }
+  private func zu() { try? griff?.close(); griff = nil }
+  private func zeile(_ text: String) { guard let g = griff, let d = (text + "\n").data(using: .utf8) else { return }; try? g.write(contentsOf: d) }
+  /* Was das Fahrwerk meldet, der Reihe nach wegschreiben. Gibt die Fahrt zurück, wenn eine fertig wurde. */
+  @discardableResult public func verarbeite(_ schritte: [Journal]) -> Fahrt? {
+    var fertig: Fahrt?
+    for j in schritte {
+      switch j {
+      case let .start(kopf):
+        zu(); guard let d = try? JSONEncoder().encode(KopfZeile(kopf: kopf)) else { break }
+        try? (d + Data("\n".utf8)).write(to: journal); griff = try? FileHandle(forWritingTo: journal); _ = try? griff?.seekToEnd()
+      case let .sekunde(x): zeile("[\(zahlText(x.p)),\(zahlText(x.hr)),\(zahlText(x.cad)),\(zahlText(x.spd)),\(zahlText(x.dist)),\(x.alt.map(zahlText) ?? "null")]")
+      case let .kuerze(n): zeile("{\"kuerze\":\(n)}")
+      case let .fertig(r): fahrtSpeichern(r); journalEnde(); fertig = r
+      case .weg: journalEnde()
+      }
+    }
+    return fertig
+  }
+  public func journalEnde() { zu(); try? fm.removeItem(at: journal) }
+  /* Journal lesen: Kopf und alle Sekunden (Kürzungen der Auto-Pause eingerechnet) */
+  public func journalLesen() -> (kopf: Fahrtkopf, sek: [Sekunde])? {
+    guard let text = try? String(contentsOf: journal, encoding: .utf8) else { return nil }
+    var kopf: Fahrtkopf?, sek: [Sekunde] = []
+    for line in text.split(separator: "\n") {
+      let d = Data(line.utf8)   // die letzte Zeile kann beim Absturz halb sein: dann passt nichts, weiter
+      if let k = try? JSONDecoder().decode(KopfZeile.self, from: d) { kopf = k.kopf }
+      else if let k = try? JSONDecoder().decode([String: Int].self, from: d), let n = k["kuerze"] { sek = Array(sek.prefix(n)) }
+      else if let a = try? JSONDecoder().decode([Double?].self, from: d), a.count >= 6 { sek.append(Sekunde(p: a[0] ?? 0, hr: a[1] ?? 0, cad: a[2] ?? 0, spd: a[3] ?? 0, dist: a[4] ?? 0, alt: a[5])) }
+    }
+    return kopf.map { ($0, sek) }
+  }
+  /* Aus einem liegen gebliebenen Journal eine Fahrt machen (unter 10 s lohnt nicht) */
+  @discardableResult public func journalRetten() -> Fahrt? {
+    let j = journalLesen(); zu()
+    defer { try? fm.removeItem(at: journal) }
+    guard let j, j.sek.count >= 10 else { return nil }
+    func falls(_ a: [Double]) -> [Double]? { a.contains { $0 > 0 } ? a : nil }
+    let k = j.kopf, ms = Int(((datum(k.start) ?? Date()).timeIntervalSince1970 * 1000).rounded()), alt = j.sek.map(\.alt)
+    let r = Fahrt(id: "r\(ms)neu", start: k.start, name: k.route.isEmpty ? "Rollentraining" : k.route, p: j.sek.map(\.p), hr: falls(j.sek.map(\.hr)), cad: falls(j.sek.map(\.cad)), spd: falls(j.sek.map(\.spd)), dist: falls(j.sek.map(\.dist)),
+                  alt: alt.contains { $0 != nil } ? alt : nil, route: k.route.isEmpty ? nil : k.route, gain: 0, trainer: k.trainer, ftp: k.ftp, weight: k.weight, routeId: k.streckeId, rev: k.rev, ganz: false, app: "neu", gerettet: true)
+    fahrtSpeichern(r)
+    return r
+  }
+}

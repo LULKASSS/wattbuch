@@ -1,0 +1,6 @@
+// Einstellungen der App. Persönliches (Team für die Signatur) steht in Lokal.xcconfig und wird nicht eingecheckt:
+//   DEVELOPMENT_TEAM = <Team-ID aus dem Entwicklerkonto>
+PRODUCT_BUNDLE_IDENTIFIER = de.rueckborn.wattbuch
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+#include? "Lokal.xcconfig"

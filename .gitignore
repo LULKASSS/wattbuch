@@ -15,3 +15,11 @@ daten/
 bau/
 .sim/
 wattbuch-neubau/
+
+# Apple-Fassung: Build, persönliche Signatur, Bilder aus dem Simulator
+apple/Lokal.xcconfig
+apple/bilder/
+apple/**/.build/
+apple/**/xcuserdata/
+apple/**/*.xcuserstate
+DerivedData/

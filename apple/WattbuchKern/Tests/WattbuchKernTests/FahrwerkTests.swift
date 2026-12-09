@@ -1,0 +1,186 @@
+/* Eine ganze Fahrt ohne Geräte, ohne Uhr, ohne Oberfläche: Start beim Tritt, Countdown, Runde, Auto-Pause, Ergebnis.
+   Dazu die Bluetooth-Pakete und die Steuerung der Rolle. Alle Daten erfunden. */
+import Foundation
+import Testing
+@testable import WattbuchKern
+
+/* 3 km mit einem Hügel, damit eine ganze Runde schnell durch ist (wie in test/app.spec.js) */
+func kurzeStrecke() -> Strecke {
+  let ele = (0...120).map { i -> Double in let d = Double(i) * 25; return runde((150 + (d > 800 && d < 2200 ? 45 * sin((d - 800) / 1400 * .pi) : 0)) * 10) / 10 }
+  let line = (0...60).map { i -> [Double] in [50 + sin(Double(i) / 60 * 2) * 0.004, 10 + Double(i) * 50 / 71500] }
+  return Strecke(id: "test-kurz", name: "Testrunde", dist: 3000, step: 25, gain: 45, ele: ele, line: line)
+}
+func eingang(_ w: Double?, kadenz: Double? = 85, puls: Double? = 130) -> Eingang {
+  var e = Eingang(); e.watt = w; e.wattJetzt = w; e.wattSekunde = w ?? 0; e.kadenz = w == nil ? nil : kadenz; e.puls = puls
+  e.stand = [.rolle: w == nil ? .aus : .an, .puls: .an, .kadenz: .an]
+  return e
+}
+struct Lauf_ { var ereignisse: [Ereignis] = []; var journal: [Journal] = []; var erg: [Double] = []; var grade: [Double] = [] }
+/* sek Sekunden lang treten; watt bekommt den Zustand und sagt, was der Fahrer tritt */
+func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand) -> Double?) {
+  for _ in 0..<Int(sek * 10) {
+    let a = f.takt(dt: 0.1, eingang(watt(f.zustand)), jetzt: Date(timeIntervalSince1970: 1_800_000_000))
+    lauf.ereignisse += a.ereignisse; lauf.journal += a.journal
+    if let e = a.erg { lauf.erg.append(e) }; lauf.grade.append(a.grade)
+  }
+}
+
+@Test func ganzeRundeVomErstenTrittBisZumErgebnis() {
+  var f = Fahrwerk(strecken: [kurzeStrecke(), testbahn()]), lauf = Lauf_()
+  f.befehl(.wahl(streckeId: "test-kurz", rev: false))
+  fahre(&f, sek: 2, &lauf) { _ in 0 }
+  #expect(f.zustand.phase == .lobby)
+  fahre(&f, sek: 3.2, &lauf) { _ in 150 }                 // 3 s treten: Countdown
+  #expect(f.zustand.phase == .count)
+  fahre(&f, sek: 3.2, &lauf) { _ in 150 }
+  #expect(f.zustand.phase == .ride)
+  #expect(lauf.journal.first == .start(Fahrtkopf(start: "2027-01-15T08:00:00.000Z", streckeId: "test-kurz", rev: false, route: "Testrunde", ftp: 200, weight: 75, trainer: true)))
+  fahre(&f, sek: 900, &lauf) { z in z.phase == .ride ? z.ziel : 0 }   // tritt genau das Ziel, bis die Runde zu Ende ist
+  let z = f.zustand
+  #expect(z.phase == .done)
+  let e = try! #require(z.ergebnis)
+  #expect(e.ganz && abs(e.km - 3) < 0.001 && e.hm >= 44 && e.hm <= 46 && e.zeit > 200 && e.zeit < 600)
+  guard case let .fertig(fahrt) = lauf.journal.last else { Issue.record("keine Fahrt gespeichert"); return }
+  #expect(fahrt.p.count == e.zeit && fahrt.dist!.last! > 2980 && fahrt.routeId == "test-kurz" && fahrt.ganz == true && fahrt.app == "neu" && fahrt.trainer)
+  #expect(fahrt.id == e.id && fahrt.id.hasPrefix("r1800000000000"))
+  #expect(lauf.journal.filter { if case .sekunde = $0 { true } else { false } }.count == e.zeit)   // jede Sekunde stand sofort im Journal
+  /* Watt halten ist an, solange nicht abgeschaltet: die Rolle bekam die Zielleistung; am Hügel gab es Meldungen */
+  #expect(lauf.erg.count > 1000 && lauf.erg.allSatisfy { $0 >= 60 })
+  #expect(lauf.ereignisse.contains { $0.text == "Los" } && lauf.ereignisse.contains { $0.kopf == "Anstieg voraus" } && lauf.ereignisse.contains { $0.text.hasPrefix("Einrollen") })
+  /* nach der Runde startet Ausrollen keine neue: erst nach 10 s Ruhe wieder scharf */
+  f.befehl(.lobby); fahre(&f, sek: 5, &lauf) { _ in 120 }
+  #expect(f.zustand.phase == .lobby)
+  fahre(&f, sek: 11, &lauf) { _ in 0 }; fahre(&f, sek: 3.2, &lauf) { _ in 120 }
+  #expect(f.zustand.phase == .count)
+}
+
+@Test func autoPauseKuerztUndFaehrtWeiter_abbruchImCountdown_zuKurzWirdVerworfen() {
+  var f = Fahrwerk(strecken: [kurzeStrecke()]), lauf = Lauf_()
+  f.befehl(.wahl(streckeId: "test-kurz", rev: true))
+  fahre(&f, sek: 3.2, &lauf) { _ in 150 }; fahre(&f, sek: 1.2, &lauf) { _ in 0 }   // aufhören bricht den Countdown ab
+  #expect(f.zustand.phase == .lobby)
+  fahre(&f, sek: 6.5, &lauf) { _ in 150 }
+  #expect(f.zustand.phase == .ride && f.zustand.rev)
+  fahre(&f, sek: 5, &lauf) { _ in 150 }; f.befehl(.ende)   // unter 10 s: keine Fahrt
+  fahre(&f, sek: 0.1, &lauf) { _ in 0 }                    // was ein Befehl auslöst, kommt mit dem nächsten Takt heraus
+  #expect(f.zustand.phase == .lobby && lauf.journal.last == .weg)
+
+  f.befehl(.start(streckeId: "test-kurz", rev: false, basis: 180, oben: 240))
+  fahre(&f, sek: 3.1, &lauf) { _ in 0 }                    // von Hand gestartet: Stillstand bricht nicht ab
+  fahre(&f, sek: 30, &lauf) { _ in 180 }
+  #expect(f.zustand.phase == .ride && f.zustand.basis == 180)
+  fahre(&f, sek: 8, &lauf) { _ in 0 }
+  #expect(f.zustand.pause && f.zustand.auto && f.rec.n < 31 && lauf.journal.contains { if case .kuerze = $0 { true } else { false } })
+  let t = f.zustand.t
+  fahre(&f, sek: 5, &lauf) { _ in 0 }; #expect(f.zustand.t == t)   // die Uhr steht
+  fahre(&f, sek: 3, &lauf) { _ in 180 }; #expect(!f.zustand.pause)
+  f.befehl(.pause()); fahre(&f, sek: 4, &lauf) { _ in 180 }; #expect(f.zustand.pause && !f.zustand.auto)   // von Hand bleibt pausiert
+  f.befehl(.pause()); f.befehl(.coach); #expect(!f.zustand.coach)
+  let ziel = f.zustand.ziel; f.befehl(.stufe(10)); #expect(f.zustand.ziel == ziel + 10)
+  f.befehl(.halten); fahre(&f, sek: 1, &lauf) { _ in 180 }
+  #expect(!f.zustand.halten && lauf.grade.last! != 0 || f.zustand.grade == 0)
+  f.befehl(.ende)
+  #expect(f.zustand.phase == .done && f.zustand.ergebnis?.ganz == false)
+}
+
+@Test func rivaleSegmenteUndFortsetzenNachAbsturz() {
+  var f = Fahrwerk(strecken: [kurzeStrecke()]), lauf = Lauf_()
+  /* ein früherer, langsamer Versuch: 5 m/s */
+  let alt = (1...600).map { Double($0) * 5 }
+  f.vorwissen[Fahrwerk.schluessel("test-kurz", false)] = Vorwissen(laeufe: [Lauf(id: "x", start: "2026-11-01T17:00:00.000Z", dist: alt)], rivale: Rivale(start: "2026-11-01T17:00:00.000Z", dist: alt))
+  f.befehl(.start(streckeId: "test-kurz", rev: false)); fahre(&f, sek: 3.1, &lauf) { _ in 200 }
+  fahre(&f, sek: 100, &lauf) { _ in 230 }
+  #expect(f.zustand.gs != nil && f.zustand.gap != nil && f.zustand.gap! < 0)   // schneller als der Rivale
+  /* Absturz: ein neues Fahrwerk setzt aus dem Journal fort */
+  var kopf: Fahrtkopf?; var sek: [Sekunde] = []
+  for j in lauf.journal { switch j { case let .start(k): kopf = k; case let .sekunde(x): sek.append(x); case let .kuerze(n): sek = Array(sek.prefix(n)); default: break } }
+  var g = Fahrwerk(strecken: [kurzeStrecke()])
+  g.setzeFort(kopf!, sek)
+  var lauf2 = Lauf_(); fahre(&g, sek: 0.1, &lauf2) { _ in 230 }
+  #expect(g.zustand.phase == .ride && abs(g.zustand.s - f.zustand.s) < 12 && g.rec.n == f.rec.n)
+  fahre(&f, sek: 600, &lauf) { z in z.phase == .ride ? 230 : 0 }
+  let e = try! #require(f.zustand.ergebnis)
+  #expect(e.ganz && e.abstand! < 0 && e.rivaleDauer == 600 && e.bestzeiten == 0, "\(e)")   // am Hügel war der alte Versuch (5 m/s bergauf) schneller
+  #expect(lauf.ereignisse.contains { $0.text.hasSuffix("über deiner Bestzeit") })
+  #expect(lauf.ereignisse.contains { $0.text == "Vorbei" } && lauf.ereignisse.contains { $0.text == "Kuppe" } && lauf.ereignisse.contains { $0.kopf == "Segment geschafft" })
+}
+
+@Test func ftpTestHaeltDieStufeUndSetztDasErgebnis() {
+  var f = Fahrwerk(strecken: [kurzeStrecke(), testbahn()]), lauf = Lauf_()
+  f.befehl(.test); #expect(f.zustand.phase == .lobby)      // ohne Rolle kein Test
+  fahre(&f, sek: 0.1, &lauf) { _ in 0 }; #expect(lauf.ereignisse.last?.text == "Erst die Rolle wecken")
+  f.befehl(.test); fahre(&f, sek: 3.1, &lauf) { _ in 150 }
+  #expect(f.zustand.phase == .ride && f.zustand.testStufe == 1 && f.zustand.ziel == 100)
+  fahre(&f, sek: 1500, &lauf) { z in z.phase == .ride ? min(z.ziel, 310) : 0 }   // mehr als 310 W geht nicht
+  let e = try! #require(f.zustand.ergebnis)
+  #expect(e.testLief && e.ftpTest != nil && e.ftpTest!.best >= 300 && e.ftpTest!.best <= 310 && e.ftpTest!.ftp == runde(e.ftpTest!.best * 0.75))
+  guard case let .fertig(fahrt) = lauf.journal.last else { Issue.record("keine Fahrt"); return }
+  #expect(fahrt.name == "FTP-Test" && fahrt.routeId == nil && fahrt.ftpTest?.before == 200)
+}
+
+@Test func bluetoothPakete() {
+  /* Indoor Bike Data: Tempo, Trittfrequenz 88 (×2), Leistung 180, Puls 132 */
+  #expect(Paket.indoorBike([0x44, 0x02, 0x4e, 0x0c, 176, 0, 180, 0, 132]) == Messwert(pow: 180, cad: 88, hr: 132))
+  #expect(Paket.indoorBike([0x44, 0x02, 0x4e]) == nil)                    // abgeschnitten
+  #expect(Paket.indoorBike([0x40, 0x00, 0, 0, 0xfb, 0xff])?.pow == -5)    // negative Leistung kommt an, der Puffer macht 0 daraus
+  #expect(Paket.puls([0, 141]) == 141); #expect(Paket.puls([1, 0x2c, 0x01]) == 300); #expect(Paket.puls([]) == nil)
+  let l = Paket.leistung([0x20, 0, 250, 0, 10, 0, 0, 4])
+  #expect(l?.pow == 250 && l?.kurbel == Kurbelstand(rev: 10, t: 1024))
+  #expect(Paket.kurbel([2, 11, 0, 0x55, 0x06]) == Kurbelstand(rev: 11, t: 0x655))
+  #expect(Paket.kurbel([1, 0, 0, 0, 0, 0, 0]) == nil)
+  #expect(Paket.abgelehnt([0x80, 0x00, 0x05]) && !Paket.abgelehnt([0x80, 0x00, 0x01]) && !Paket.abgelehnt([0x80, 0x05, 0x02]))
+  /* Kurbel: eine Umdrehung in 2/3 s = 90 U/min, auch über den Überlauf; 2,5 s ohne neue Umdrehung = 0 */
+  var k = Kurbel()
+  #expect(k.aus(Kurbelstand(rev: 65535, t: 65000), jetzt: 0) == nil)
+  #expect(k.aus(Kurbelstand(rev: 0, t: (65000 + 683) % 65536), jetzt: 0.7) == 90)
+  #expect(k.aus(Kurbelstand(rev: 0, t: 147), jetzt: 1.5) == nil)
+  #expect(k.aus(Kurbelstand(rev: 0, t: 147), jetzt: 3.3) == 0)
+}
+
+@Test func messpufferUndSteuerung() {
+  var m = Messpuffer(); let an: [GeraetArt: GeraetStand] = [.rolle: .an, .puls: .an, .kadenz: .aus]
+  #expect(m.watt(rolleAn: false, 0) == nil && m.watt(rolleAn: true, 0) == 0)
+  for i in 0..<20 { m.feed(Messwert(pow: i < 10 ? 100 : 200, cad: 80, hr: 150), von: .rolle, stand: an, jetzt: Double(i) * 0.5) }
+  #expect(m.watt(rolleAn: true, 9.5) == 200 && m.wattSekunde(9.5) == 200 && m.wattJetzt(rolleAn: true, 9.5) == 200)
+  #expect(m.kadenz(9.5) == 80)       // Trittfrequenz der Rolle zählt, solange kein eigener Sensor verbunden ist
+  #expect(m.puls(9.5) == nil)        // Puls der Rolle zählt nicht, wenn ein Gurt verbunden ist
+  m.feed(Messwert(hr: 141), von: .puls, stand: an, jetzt: 9.6); #expect(m.puls(10) == 141 && m.puls(15) == nil)
+  #expect(m.wattJetzt(rolleAn: true, 12) == 0 && m.kadenz(13) == nil && m.stilleWatt(12) == 2.5)
+  /* Steuerung: erst anfordern und starten, dann Steigung nur bei Änderung ab 0,2 %, Zielleistung nur bei neuem Wert */
+  var s = Steuerung()
+  #expect(s.befehle(grade: 2.54, erg: nil, jetzt: 0) == [[0x00], [0x07], [0x11, 0, 0, 250, 0, 40, 51]])
+  #expect(s.befehle(grade: 2.6, erg: nil, jetzt: 1).isEmpty && s.befehle(grade: 2.6, erg: nil, jetzt: 9) == [[0x11, 0, 0, 4, 1, 40, 51]])
+  #expect(s.befehle(grade: -1, erg: nil, jetzt: 10) == [[0x11, 0, 0, 0x9c, 0xff, 40, 51]])
+  #expect(s.befehle(grade: 0, erg: 185, jetzt: 11) == [[0x05, 185, 0]] && s.befehle(grade: 3, erg: 185, jetzt: 12).isEmpty)
+  #expect(s.befehle(grade: 0, erg: 300, jetzt: 13) == [[0x05, 0x2c, 0x01]])
+  s.abgelehnt(); #expect(s.befehle(grade: 5, erg: nil, jetzt: 14).isEmpty && s.verweigert)
+  s.neu(); #expect(s.befehle(grade: 5, erg: nil, jetzt: 15).count == 3)
+}
+
+@Test func speicherJournalUndRivale() throws {
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wattbuch-swift-test-\(UUID().uuidString)")
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let sp = Speicher(ordner: dir), st = kurzeStrecke()
+  sp.streckeSpeichern(st); #expect(sp.strecken() == [st])
+  var w = sp.werte(); #expect(w.ftp == 200 && w.diff == 0.5); w.ftp = 240; sp.werteSpeichern(w); #expect(sp.werte().ftp == 240)
+  /* eine Fahrt fahren, das Journal läuft mit; mittendrin „stürzt die App ab“ */
+  var f = Fahrwerk(werte: w, strecken: [st]), lauf = Lauf_()
+  f.befehl(.start(streckeId: st.id, rev: false))
+  for _ in 0..<600 { sp.verarbeite(f.takt(dt: 0.1, eingang(200), jetzt: Date(timeIntervalSince1970: 1_800_000_000)).journal) }
+  let j = try #require(Speicher(ordner: dir).journalLesen())
+  #expect(j.kopf.streckeId == st.id && j.kopf.ftp == 240 && j.sek.count == f.rec.n && j.sek.last?.dist == f.rec.dist.last)
+  /* weiterfahren bis zum Ende: die Fahrt liegt als Datei da, das Journal ist weg */
+  var fertig: Fahrt?
+  for _ in 0..<9000 where fertig == nil { fertig = sp.verarbeite(f.takt(dt: 0.1, eingang(200)).journal) }
+  let r = try #require(fertig)
+  #expect(sp.fahrt(r.id) == r && sp.journalLesen() == nil && r.ganz == true)
+  /* nächste Runde: die gefahrene ist Rivale und Versuch; in der Gegenrichtung nicht */
+  let v = sp.vorwissen(st, rev: false)
+  #expect(v.laeufe.count == 1 && v.rivale?.dauer == r.p.count && sp.vorwissen(st, rev: true).rivale == nil)
+  /* Absturz ohne Fortsetzen: aus dem liegen gebliebenen Journal wird eine Fahrt */
+  var g = Fahrwerk(werte: w, strecken: [st]); g.befehl(.start(streckeId: st.id, rev: true))
+  for _ in 0..<300 { sp.verarbeite(g.takt(dt: 0.1, eingang(180)).journal) }
+  let rest = try #require(Speicher(ordner: dir).journalRetten())
+  #expect(rest.gerettet == true && rest.rev == true && rest.p.count == g.rec.n && sp.journalLesen() == nil && sp.fahrten().count == 2)
+  _ = lauf
+}
