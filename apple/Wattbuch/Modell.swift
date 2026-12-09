@@ -50,7 +50,9 @@ import WattbuchFunk
       let ende = (datum(j.kopf.start) ?? .distantPast).addingTimeInterval(Double(j.sek.count) + 900)
       if !j.sek.isEmpty && ende > Date() { werk.setzeFort(j.kopf, j.sek) } else { speicher.journalRetten() }
     }
-    waehle(0)
+    /* Vorn steht die Runde, die zuletzt gefahren wurde, in ihrer Richtung */
+    let letzte = speicher.fahrten().last { f in runden.contains { $0.id == f.routeId } }
+    waehle(runden.firstIndex { $0.id == letzte?.routeId } ?? 0, rev: letzte?.rev ?? false)
     geraete?.starte()
     Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takt() } }
   }
@@ -69,7 +71,7 @@ import WattbuchFunk
     zeige(aus.ereignisse, jetzt)
     /* Die Ecke: viermal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
-    if ecke.moeglich && bildNr % 3 == 0 { ecke.zeige(z, strecke: runden.indices.contains(wahl) ? runden[wahl].name : ""); ecke.setze(z.geraete[.rolle] == .an) }
+    if ecke.moeglich && bildNr % 3 == 0 { ecke.zeige(z, name: runden.indices.contains(wahl) ? runden[wahl].name : "", bahn: bahn); ecke.setze(z.geraete[.rolle] == .an) }
     #if canImport(UIKit)
     let wach = z.phase == .ride || z.phase == .count
     if UIApplication.shared.isIdleTimerDisabled != wach { UIApplication.shared.isIdleTimerDisabled = wach }   // kein Bildschirmschoner in der Fahrt

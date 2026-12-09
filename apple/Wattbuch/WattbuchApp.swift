@@ -1,6 +1,7 @@
 /* Wattbuch für Apple TV und iPhone. Die Oberfläche zeigt nur den Zustand und schickt Befehle; alles, was eine Fahrt
    ausmacht, rechnet das Fahrwerk im Paket WattbuchKern. */
 import SwiftUI
+import WattbuchKern
 
 @main struct WattbuchApp: App {
   @State private var modell = Modell()
@@ -15,10 +16,16 @@ struct Wurzel: View {
   @Environment(Modell.self) private var m
   var body: some View {
     ZStack {
+      EckeAnker(ecke: m.ecke).frame(width: 360, height: 144).allowsHitTesting(false)   // liegt unter allem, muss aber im Fenster sein
       Farbe.grund.ignoresSafeArea()
-      EckeAnker(ecke: m.ecke).frame(width: 320, height: 180).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).allowsHitTesting(false)
+      Kulisse(bahn: m.bahn).ignoresSafeArea()
       if m.z.phase == .lobby { Lobby().transition(.opacity) } else { FahrtAnsicht().transition(.opacity) }
       Einblendungen()
+      #if DEBUG
+      if ProcessInfo.processInfo.arguments.contains("-eckebild") {   // die Ecke zum Ansehen, wo es kein Bild-in-Bild gibt
+        EckeBild(z: m.z, name: m.runden.indices.contains(m.wahl) ? m.runden[m.wahl].name : "", bahn: m.bahn).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
+      }
+      #endif
     }
     .animation(.easeInOut(duration: 0.5), value: m.z.phase)
     .foregroundStyle(Farbe.fg)
@@ -49,3 +56,34 @@ extension View {
 /* Maß für alle Größen: die Höhe eines 16:9-Bilds, das in die Fläche passt. So stimmt das Bild am Fernseher, am
    iPhone quer und hochkant, ohne dass etwas umbricht. */
 func mass(_ s: CGSize) -> CGFloat { min(s.height, s.width * 0.5625) }
+
+/* Kulisse hinter Lobby und Fahrt, bis die 3D-Welt da ist: Abendhimmel und zwei Bergkämme aus dem Höhenprofil der
+   gewählten Runde. Dunkel gehalten, damit die Zahlen darüber lesbar bleiben. */
+struct Kulisse: View {
+  let bahn: Bahn?
+  var body: some View {
+    Canvas { ctx, size in
+      let w = size.width, h = size.height, hor = h * 0.66
+      let himmel = Gradient(stops: [.init(color: Farbe.grund, location: 0), .init(color: Color(red: 0.085, green: 0.07, blue: 0.17), location: 0.42),
+                                    .init(color: Color(red: 0.25, green: 0.16, blue: 0.25), location: 0.66), .init(color: Farbe.grund, location: 1)])
+      ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(himmel, startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
+      let mitte = CGPoint(x: w * 0.78, y: hor)
+      ctx.fill(Path(ellipseIn: CGRect(x: mitte.x - w * 0.3, y: mitte.y - w * 0.3, width: w * 0.6, height: w * 0.6)),
+               with: .radialGradient(Gradient(colors: [Farbe.bernstein.opacity(0.22), .clear]), center: mitte, startRadius: 0, endRadius: w * 0.3))
+      guard let e = bahn?.ele, e.count > 1, let lo = e.min(), let hi = e.max() else { return }
+      let spanne = max(hi - lo, 30), n = 240
+      func kamm(versatz: Double, dehnung: Double, fuss: CGFloat, hoehe: CGFloat) -> Path {
+        var p = Path(); p.move(to: CGPoint(x: 0, y: h))
+        for k in 0..<n {
+          let u = (Double(k) / Double(n - 1) * dehnung + versatz).truncatingRemainder(dividingBy: 1)
+          let y = fuss - hoehe * CGFloat((e[Int(u * Double(e.count - 1))] - lo) / spanne)
+          p.addLine(to: CGPoint(x: w * CGFloat(k) / CGFloat(n - 1), y: y))
+        }
+        p.addLine(to: CGPoint(x: w, y: h)); p.closeSubpath(); return p
+      }
+      ctx.fill(kamm(versatz: 0.37, dehnung: 0.6, fuss: hor + h * 0.02, hoehe: h * 0.2), with: .color(Color(red: 0.15, green: 0.11, blue: 0.22)))
+      ctx.fill(kamm(versatz: 0, dehnung: 1, fuss: hor + h * 0.16, hoehe: h * 0.17),
+               with: .linearGradient(Gradient(colors: [Color(red: 0.085, green: 0.065, blue: 0.14), Farbe.grund]), startPoint: CGPoint(x: 0, y: hor), endPoint: CGPoint(x: 0, y: h)))
+    }
+  }
+}

@@ -86,8 +86,8 @@ import MediaPlayer
     if !will && pip.isPictureInPictureActive { pip.stopPictureInPicture() }
   }
   /* Ein neues Bild der Anzeige */
-  func zeige(_ z: Zustand, strecke: String) {
-    let r = ImageRenderer(content: EckeBild(z: z, strecke: strecke).frame(width: 640, height: 360))
+  func zeige(_ z: Zustand, name: String, bahn: Bahn?) {
+    let r = ImageRenderer(content: EckeBild(z: z, name: name, bahn: bahn))
     r.scale = 1
     guard let bild = r.cgImage, let pb = Ecke.pixel(bild) else { return }
     #if os(tvOS)
@@ -174,7 +174,7 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
     w.initialSegmentStartTime = .zero
     w.delegate = self
     let druck: [String: Any] = [AVVideoAverageBitRateKey: 500_000, AVVideoMaxKeyFrameIntervalDurationKey: 1, AVVideoAllowFrameReorderingKey: false]
-    let e = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 360, AVVideoCompressionPropertiesKey: druck])
+    let e = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(EckeBild.groesse.width), AVVideoHeightKey: Int(EckeBild.groesse.height), AVVideoCompressionPropertiesKey: druck])
     e.expectsMediaDataInRealTime = true
     let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: e, sourcePixelBufferAttributes: nil)
     w.add(e)
@@ -244,30 +244,64 @@ struct EckeAnker: UIViewRepresentable {
   func updateUIView(_ v: Flaeche, context: Context) { v.setNeedsLayout() }
 }
 
-/* Was in der Ecke steht: Watt in Signalfarbe, Ziel, Uhr, Puls, Kadenz, Strecke */
+/* Was in der Ecke steht. Flach gehalten, damit sie wenig vom Programm verdeckt (die Breite gibt das System vor):
+   links die Watt in Signalfarbe mit dem Ziel des Coachs, rechts Uhr, Coach und die kleinen Werte, dahinter das
+   Höhenprofil mit der Stelle des Fahrers. Vor der Fahrt: die Runde und „Tritt los“. */
 struct EckeBild: View {
-  let z: Zustand, strecke: String
+  static let groesse = CGSize(width: 720, height: 288)
+  let z: Zustand, name: String, bahn: Bahn?
   var body: some View {
     let w = z.w ?? 0, lg = lage(w, z.ziel), faehrt = z.phase == .ride && !z.pause
     let farbe = !faehrt ? Farbe.fg : lg == .ok ? Farbe.gut : lg == .drunter ? Farbe.bernstein : Farbe.rot
-    VStack(spacing: 0) {
-      HStack(alignment: .firstTextBaseline) {
-        Text(z.phase == .lobby ? "Tritt los" : z.pause ? "Pause" : fmt(z.s / 1000, 1) + " km").font(.system(size: 30, weight: .semibold)).foregroundStyle(z.pause ? Farbe.bernstein : Farbe.fg2)
-        Spacer()
-        Text(zeit(z.t)).font(.system(size: 44, weight: .bold))
+    ZStack(alignment: .bottom) {
+      LinearGradient(colors: [Color(red: 0.09, green: 0.07, blue: 0.16), Farbe.grund], startPoint: .top, endPoint: .bottom)
+      if let bahn { Profil(bahn: bahn, ort: z.phase == .lobby ? nil : z.s).frame(height: 96).opacity(0.55) }
+      HStack(alignment: .top, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+          if z.phase == .lobby {
+            Text("Tritt los").schild(24)
+            Text(name).font(.system(size: 58, weight: .bold)).tracking(-2).lineLimit(1).minimumScaleFactor(0.5).padding(.top, 6)
+            if let bahn { Text(fmt(bahn.dist / 1000, 1) + " km · " + fmt(bahn.gain) + " Hm").font(.system(size: 32, weight: .semibold)).foregroundStyle(Farbe.fg2).padding(.top, 4) }
+          } else if z.phase == .count {
+            Text(String(Int(z.count.rounded(.up)))).font(.system(size: 170, weight: .bold)).padding(.top, -24)
+          } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+              Text(z.w.map { fmt($0) } ?? "–").font(.system(size: 168, weight: .bold)).tracking(-7).foregroundStyle(farbe)
+              Text("W").font(.system(size: 40, weight: .semibold)).foregroundStyle(Farbe.fg2)
+            }
+            .padding(.top, -30)
+            Text(z.phase == .done ? "Fertig" : "Ziel " + fmt(z.ziel) + " W").font(.system(size: 40, weight: .bold)).padding(.top, -22)
+          }
+        }
+        Spacer(minLength: 12)
+        VStack(alignment: .trailing, spacing: 5) {
+          if z.phase == .lobby {
+            HStack(spacing: 12) {
+              ForEach(GeraetArt.allCases, id: \.self) { a in
+                let st = z.geraete[a] ?? .aus
+                Circle().fill(st == .an ? Farbe.gut : st == .sucht ? Farbe.bernstein : Farbe.linie).frame(width: 18, height: 18)
+              }
+            }
+            .padding(.top, 8)
+            if let w = z.w { Text(fmt(w) + " W").font(.system(size: 44, weight: .bold)) }
+          } else {
+            Text(zeit(z.t)).font(.system(size: 62, weight: .bold)).tracking(-2)
+            if let st = z.testStufe { Text("Stufe \(st)").schild(24) }
+            else { Text(z.pause ? "Pause" : z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : z.halten ? "Coach hält" : "Coach") : "Eigenes Ziel").schild(24).foregroundStyle(z.pause || z.coach ? Farbe.bernstein : Farbe.fg2) }
+            if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap))).font(.system(size: 34, weight: .bold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2) }
+            HStack(spacing: 16) {
+              if let hr = z.hr { HStack(spacing: 5) { Image(systemName: "heart.fill").font(.system(size: 22)).foregroundStyle(Farbe.rot); Text(fmt(hr)) } }
+              if let c = z.cad { Text(fmt(c)) }
+              Text(fmt(z.grade, 1) + " %").foregroundStyle(z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade < -0.5 ? Farbe.kuehl : Farbe.fg)
+            }
+            .font(.system(size: 34, weight: .bold))
+            Text(fmt(z.s / 1000, 1) + " km").font(.system(size: 28, weight: .semibold)).foregroundStyle(Farbe.fg2)
+          }
+        }
       }
-      Spacer(minLength: 0)
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(z.w.map { fmt($0) } ?? "–").font(.system(size: 150, weight: .bold)).tracking(-5).foregroundStyle(farbe)
-        Text("W").font(.system(size: 40, weight: .semibold)).foregroundStyle(Farbe.fg2)
-      }
-      Text(z.phase == .lobby ? strecke : "Ziel " + fmt(z.ziel) + " W").font(.system(size: 34, weight: .semibold)).lineLimit(1)
-      Spacer(minLength: 0)
-      HStack {
-        Text((z.hr.map { fmt($0) } ?? "–") + " Puls"); Spacer(); Text((z.cad.map { fmt($0) } ?? "–") + " U/min"); Spacer(); Text(fmt(z.grade, 1) + " %")
-      }
-      .font(.system(size: 30, weight: .semibold)).foregroundStyle(Farbe.fg2)
+      .padding(.horizontal, 26).padding(.top, 18).frame(maxHeight: .infinity, alignment: .top)
     }
-    .padding(26).foregroundStyle(Farbe.fg).monospacedDigit().background(Farbe.grund)
+    .frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height)
+    .foregroundStyle(Farbe.fg).monospacedDigit()
   }
 }

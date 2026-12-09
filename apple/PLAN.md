@@ -22,6 +22,15 @@ Was das technisch heißt:
 - **Abgleich über iCloud (CloudKit)** statt Supabase für die Apple-Geräte: keine Anmeldung, und der Fernseher hat damit einen dauerhaften Speicher (löst Risiko 2). Supabase bleibt für die Windows-App; Lukas' bisherige Fahrten und Strecken werden einmal übernommen. Das ersetzt Entscheidung 6 und Schritt 2 unten.
 - **Mac:** drittes Gerät im selben Ziel, rückt von Schritt 7 nach vorn, sobald die Welt steht.
 
+## Rückmeldung von Lukas am Apple TV (09.12.2026, spät) und was daraus wurde
+- Die Ecke steht über anderen Apps („grundsätzlich steht das Ding“). Sie war zu groß, ohne Coach und nicht schön: jetzt flacher (720 × 288, die Breite gibt das System vor), Watt in Signalfarbe mit dem Ziel des Coachs, Uhr, Einrollen/Coach, Puls, Kadenz, Steigung, dahinter das Höhenprofil. Ob die Größe so passt, muss Lukas am Fernseher sagen.
+- Runden: links/rechts wählt direkt aus einer Reihe mit Vorschau, ein Klick fährt los. „Nächste Runde“ und „Richtung“ gibt es nicht mehr („Andersherum“). Vorn steht die zuletzt gefahrene Runde.
+- **In der Ecke selbst lässt sich nichts bedienen:** Bild-in-Bild nimmt am Apple TV keine Eingaben an. Runde wählen geht nur in der App (aus der Ecke per TV-Taste ins Vollbild).
+- Hintergrund: vorerst eine Kulisse aus dem Höhenprofil der Runde (`Kulisse`). Lukas will, dass es aussieht wie die Mac-App: Das ist die 3D-Welt (Schritt 4), sie rückt nach vorn.
+- Geräte: Beim ersten Start geht das Geräte-Blatt von selbst auf, dazu ein Knopf „Geräte“. Mit echter Rolle noch nicht geprüft.
+- **Seine eigenen Runden (Göttinger Hausrunde) fehlen am Apple TV,** dort liegen nur drei erzeugte. Sie kommen erst mit dem Abgleich (Schritt 2). Das ist der nächste Schritt nach der Welt oder davor, je nach Lukas.
+- Wunsch: aufsteigen, lostreten, Ecke und Aufnahme starten von selbst. Geht, sobald Wattbuch am Apple TV einmal geöffnet wurde (Start beim Tritt gibt es schon). Ohne geöffnete App kann tvOS sie nicht wecken.
+
 ## Entscheidungen
 1. **Eine App, ein Projekt, zwei Geräte.** `apple/Wattbuch.xcodeproj` hat ein Ziel für iPhone, iPad und Apple TV. Eine Kennung (`de.rueckborn.wattbuch`), ein Eintrag in App Store Connect, ein TestFlight.
 2. **Die Logik wird übertragen, nicht neu erfunden.** `src/kern/` und der Takt aus `src/maschine/` sind Zeile für Zeile nach Swift gebracht (`apple/WattbuchKern`). `npm run vorgaben` lässt die TypeScript-Fassung rechnen, die Swift-Tests müssen auf dieselben Zahlen kommen. Solange es beide Apps gibt, gilt: Rechenregel ändern heißt beide ändern und die Vorgaben neu erzeugen.
