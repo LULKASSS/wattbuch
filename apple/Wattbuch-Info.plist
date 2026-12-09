@@ -6,6 +6,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>bluetooth-central</string>
 	</array>
 	<!-- Die Ecke am Apple TV spielt ihren eigenen Videostrom von diesem Gerät ab -->
 	<key>NSAppTransportSecurity</key>

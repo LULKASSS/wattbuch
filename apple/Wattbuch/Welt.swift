@@ -274,14 +274,17 @@ func baueHimmel() -> Himmelsteile {
     wurzel.addChild(land); wurzel.addChild(himmel); wurzel.addChild(kamera); wurzel.addChild(fahrer)
     baueFahrer(); fahrer.isEnabled = false
   }
-  private static func koerper(_ n: Netz) async -> ModelEntity? {
+  private static func koerper(_ n: Netz, obenauf: Bool = false) async -> ModelEntity? {
     guard n.anzahl > 0, let bild = n.bild else { return nil }
     var d = MeshDescriptor(); d.positions = MeshBuffers.Positions(n.pos); d.textureCoordinates = MeshBuffers.TextureCoordinates(n.uv)
     d.primitives = .triangles((0..<UInt32(n.pos.count)).map { $0 })
     guard let netz = try? await MeshResource(from: [d]),
           let tex = try? await TextureResource(image: bild, options: .init(semantic: .color, mipmapsMode: .none)) else { return nil }
     var m = UnlitMaterial(); m.color = .init(tint: .white, texture: .init(tex))
-    return ModelEntity(mesh: netz, materials: [m])
+    if obenauf { m.readsDepth = false; m.writesDepth = false }
+    let e = ModelEntity(mesh: netz, materials: [m])
+    if obenauf { e.components.set(ModelSortGroupComponent(group: ModelSortGroup(depthPass: nil), order: 10)) }
+    return e
   }
   private static func kuppel() async -> ModelEntity? {
     let t = await Task.detached { baueHimmel() }.value
@@ -302,7 +305,7 @@ func baueHimmel() -> Himmelsteile {
     if Task.isCancelled { return }
     var neu: [Entity] = []
     for n in t.gelaende + [t.strasse, t.baeume] { if let e = await Weltszene.koerper(n) { neu.append(e) } }
-    let l = await Weltszene.koerper(t.leucht), h = himmel.children.isEmpty ? await Weltszene.kuppel() : nil
+    let l = await Weltszene.koerper(t.leucht, obenauf: true), h = himmel.children.isEmpty ? await Weltszene.kuppel() : nil
     if Task.isCancelled { return }
     land.children.forEach { $0.removeFromParent() }
     for e in neu { land.addChild(e) }; if let l { land.addChild(l) }; leucht = l

@@ -29,8 +29,10 @@ import MediaPlayer
   private(set) var an = false
   private(set) var moeglich = false
   private var will = false
-  private var nr = 0
-  private let zwang = ProcessInfo.processInfo.arguments.contains("-ecke")   // Probe: auch ohne Rolle
+  private var nr = 0, leer = 0
+  private let geburt = CACurrentMediaTime()
+  private var zwang = ProcessInfo.processInfo.arguments.contains("-ecke")   // Probe: auch ohne Rolle
+  private let spaet = ProcessInfo.processInfo.arguments.contains("-eckespaet") // Probe: Ecke erst nach 20 s, etwa im Hintergrund
 
   override init() {
     #if os(tvOS)
@@ -80,6 +82,7 @@ import MediaPlayer
   }
   /* an = die Ecke soll zu sehen sein (Rolle verbunden) */
   func setze(_ soll: Bool) {
+    if spaet && CACurrentMediaTime() - geburt > 20 { zwang = true }
     will = soll || zwang
     guard let pip else { return }
     if will && !pip.isPictureInPictureActive && pip.isPictureInPicturePossible { pip.startPictureInPicture() }
@@ -89,7 +92,7 @@ import MediaPlayer
   func zeige(_ z: Zustand, name: String, bahn: Bahn?) {
     let r = ImageRenderer(content: EckeBild(z: z, name: name, bahn: bahn))
     r.scale = 1
-    guard let bild = r.cgImage, let pb = Ecke.pixel(bild) else { return }
+    guard let bild = r.cgImage, let pb = Ecke.pixel(bild) else { leer += 1; return }
     #if os(tvOS)
     sendung.bild(pb)
     #else
@@ -104,9 +107,9 @@ import MediaPlayer
     if nr % 20 == 1 {
       var mehr = ""
       #if os(tvOS)
-      mehr = "sendung \(sendung.stand) spieler \(spieler.status.rawValue) \(spieler.timeControlStatus.rawValue) \(spieler.currentItem?.status.rawValue ?? -1) \(spieler.currentItem?.error?.localizedDescription ?? "") \(spieler.error?.localizedDescription ?? "")"
+      mehr = "verzug \(String(format: "%.1f", sendung.laeuftSeit - (spieler.currentItem?.currentTime().seconds ?? 0))) s sendung \(sendung.stand) spieler \(spieler.status.rawValue) \(spieler.timeControlStatus.rawValue) \(spieler.currentItem?.status.rawValue ?? -1) \(spieler.currentItem?.error?.localizedDescription ?? "") \(spieler.error?.localizedDescription ?? "")"
       #endif
-      print("Ecke: geht", moeglich, "bereit", pip?.isPictureInPicturePossible ?? false, "an", pip?.isPictureInPictureActive ?? false, mehr)
+      print("Ecke: leer", leer, "vorn", UIApplication.shared.applicationState == .active, "w", z.w ?? -1, "rolle", z.geraete[.rolle] == .an, "puls", z.hr ?? -1, "phase", z.phase, "geht", moeglich, "bereit", pip?.isPictureInPicturePossible ?? false, "an", pip?.isPictureInPictureActive ?? false, mehr)
     }
     #endif
   }
@@ -164,16 +167,17 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   private var letzte = -1.0
   private var lauscher: NWListener?
 
-  var bereit: Bool { schloss.withLock { stuecke.count >= 3 } }
+  var bereit: Bool { schloss.withLock { stuecke.count >= 4 } }
+  var laeuftSeit: Double { CACurrentMediaTime() - start }
   var stand: String { schloss.withLock { "\(naechste) Stücke, Schreiber \(schreiber?.status.rawValue ?? -1) \(schreiber?.error?.localizedDescription ?? "")" } }
 
   func starte() {
     let w = AVAssetWriter(contentType: .mpeg4Movie)
     w.outputFileTypeProfile = .mpeg4AppleHLS
-    w.preferredOutputSegmentInterval = CMTime(seconds: 1, preferredTimescale: 1)
+    w.preferredOutputSegmentInterval = CMTime(value: 1, timescale: 2)   // halbe Sekunden: weniger Verzug in der Ecke
     w.initialSegmentStartTime = .zero
     w.delegate = self
-    let druck: [String: Any] = [AVVideoAverageBitRateKey: 500_000, AVVideoMaxKeyFrameIntervalDurationKey: 1, AVVideoAllowFrameReorderingKey: false]
+    let druck: [String: Any] = [AVVideoAverageBitRateKey: 500_000, AVVideoMaxKeyFrameIntervalDurationKey: 0.5, AVVideoAllowFrameReorderingKey: false]
     let e = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(EckeBild.groesse.width), AVVideoHeightKey: Int(EckeBild.groesse.height), AVVideoCompressionPropertiesKey: druck])
     e.expectsMediaDataInRealTime = true
     let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: e, sourcePixelBufferAttributes: nil)
@@ -193,15 +197,15 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   func assetWriter(_ writer: AVAssetWriter, didOutputSegmentData daten: Data, segmentType: AVAssetSegmentType, segmentReport: AVAssetSegmentReport?) {
     schloss.withLock {
       if segmentType == .initialization { kopf = daten; return }
-      let d = segmentReport?.trackReports.first?.duration.seconds ?? 1
-      stuecke.append((naechste, d.isFinite && d > 0 ? d : 1, daten)); naechste += 1
+      let d = segmentReport?.trackReports.first?.duration.seconds ?? 0.5
+      stuecke.append((naechste, d.isFinite && d > 0 ? d : 0.5, daten)); naechste += 1
       if stuecke.count > 12 { stuecke.removeFirst(stuecke.count - 12) }
     }
   }
   private func liste() -> Data {
     schloss.withLock {
       let zeigt = stuecke.suffix(6)
-      var t = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:\(zeigt.first?.nr ?? 0)\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"kopf.mp4\"\n"
+      var t = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:\(zeigt.first?.nr ?? 0)\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"kopf.mp4\"\n"
       for s in zeigt { t += "#EXTINF:\(String(format: "%.3f", s.dauer)),\nstueck\(s.nr).m4s\n" }
       return Data(t.utf8)
     }

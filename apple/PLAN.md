@@ -39,6 +39,14 @@ Lukas: Die Apple-Fassung sah aus wie eine alte lila App, die echte ist rot mit 3
 - Lobby und Fahrt-Anzeige im Aufbau des Macs: Name groß, Zahlen mit Einheit darunter, helle Pille „Losfahren“, Karten mit kleinem Profil; in der Fahrt die Werte um den Tacho, oben rechts Uhr, Coach und sein Ziel.
 - **Fehlt gegenüber dem Mac:** Rivale als Geist, Tore, Sterne, Staub und Fahrtwind, Tretbewegung des Fahrers, Detailstufen, Schriften Sora und Manrope (liegen nur als woff2 vor), sehr lange Strecken sind ungeprüft (Bauzeit, Speicher). Die Höhe des Geländes ist nachgebaut, aber nicht gegen den Mac geprüft (keine Vorgaben).
 
+## Rückmeldung vom echten Apple TV (09.12.2026, spät)
+Lukas hat Rolle und Pulsgurt am Apple TV gekoppelt. Daraus:
+- **Kadenz kommt von der Rolle.** Ein dritter Sensor verband sich nicht. Die Oberfläche zeigt Kadenz als da, sobald die Rolle sie liefert (`Modell.zeigt`), im Geräte-Blatt steht dann „Kommt von der Rolle“. Die Rechnung nahm sie schon vorher von der Rolle, solange kein eigener Sensor verbunden ist.
+- **Geräte-Blatt** als eigenes Vollbild mit den Knöpfen der App: Im Blatt des Systems war der Knopf mit Fokus weiß auf weiß.
+- **Strecke in der Lobby:** Die Leuchtlinie liegt über allem, Berge verdecken sie nicht mehr.
+- **Ecke:** fünf Bilder pro Sekunde, Stücke des Videostroms eine halbe Sekunde (weniger Verzug). Hintergrundmodus `bluetooth-central` in der Info.plist: Geprüft am Gerät, dass eine laufende Fahrt im Hintergrund weiter Werte bekommt und die Ecke weiterläuft.
+- **Offen:** Lukas trat los, während eine andere App vorn war, und die Ecke tat nichts. Ob die Ecke aus dem Hintergrund heraus **starten** kann (Rolle verbindet sich erst, wenn schon etwas anderes läuft), ist nicht geprüft: Das Apple TV schlief bei der Probe. Startargument `-eckespaet` fordert die Ecke erst nach 20 s an, damit lässt es sich nachstellen. Geht es nicht, muss die Ecke starten, solange die App vorn ist.
+
 ## Entscheidungen
 1. **Eine App, ein Projekt, zwei Geräte.** `apple/Wattbuch.xcodeproj` hat ein Ziel für iPhone, iPad und Apple TV. Eine Kennung (`de.rueckborn.wattbuch`), ein Eintrag in App Store Connect, ein TestFlight.
 2. **Die Logik wird übertragen, nicht neu erfunden.** `src/kern/` und der Takt aus `src/maschine/` sind Zeile für Zeile nach Swift gebracht (`apple/WattbuchKern`). `npm run vorgaben` lässt die TypeScript-Fassung rechnen, die Swift-Tests müssen auf dieselben Zahlen kommen. Solange es beide Apps gibt, gilt: Rechenregel ändern heißt beide ändern und die Vorgaben neu erzeugen.

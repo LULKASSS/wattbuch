@@ -59,7 +59,7 @@ struct Lobby: View {
       .padding(.horizontal, g.size.width * 0.05).padding(.vertical, g.size.height * 0.05)
     }
     .defaultFocus($fokus, m.wahl)
-    .sheet(isPresented: $blatt) { GeraeteBlatt() }
+    .fullScreenCover(isPresented: $blatt) { GeraeteBlatt() }
     .onAppear { if let g = m.geraete, g.gemerkt[.rolle] == nil { blatt = true } }   // erster Start: gleich die Rolle wählen
   }
 }
