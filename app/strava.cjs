@@ -1,7 +1,7 @@
 /* Strava: Fahrten hochladen und die eigenen Fahrten lesen (aus der alten App übernommen, eigener Zugang des Neubaus).
  * Zwei Zugänge: Normalfall ist Wattbuchs gemeinsame Strava-App (CENTRAL). Deren Secret liegt nur in der Supabase-Funktion
  * strava-token, die Code bzw. Erneuerungs-Token gegen Zugangs-Token tauscht. Damit geht: hochladen, die Liste der
- * Aktivitäten und Linie mit Höhe einzelner Fahrten (für die meistgefahrenen Runden als Strecken).
+ * Aktivitäten, Linie mit Höhe einzelner Fahrten (für die meistgefahrenen Runden als Strecken) und die eigenen Routen.
  * Steht in strava.json ein eigenes clientId/clientSecret (Lukas' eigene Strava-App), läuft alles direkt damit, und
  * zusätzlich werden die eigenen Fahrten übernommen. Der Neubau führt eine eigene strava.json im eigenen Datenordner
  * (nur für den eigenen Benutzer lesbar) und meldet sich selbst an; die Datei der alten App wird nie angefasst.
@@ -72,7 +72,7 @@ function createStrava({ dataDir, baseUrl = 'https://www.strava.com', tokenUrl = 
         srv.listen(0, '127.0.0.1', () => {
           const port = srv.address().port;
           srv6 = http.createServer(handler);srv6.on('error', () => {});srv6.listen(port, '::1');
-          const url = `${baseUrl}/oauth/authorize?` + new URLSearchParams({ client_id: own(c) ? c.clientId : CENTRAL.clientId, response_type: 'code', redirect_uri: `http://localhost:${port}/strava`, approval_prompt: 'auto', scope: 'read,activity:write,activity:read_all', state });
+          const url = `${baseUrl}/oauth/authorize?` + new URLSearchParams({ client_id: own(c) ? c.clientId : CENTRAL.clientId, response_type: 'code', redirect_uri: `http://localhost:${port}/strava`, approval_prompt: 'auto', scope: 'read,read_all,activity:write,activity:read_all', state });
           Promise.resolve(openBrowser(url)).catch(reject);
         });
         setTimeout(() => reject(Object.assign(new Error('Keine Antwort von Strava (5 min)'), { server: both })), 5 * 60000);
@@ -149,7 +149,15 @@ function createStrava({ dataDir, baseUrl = 'https://www.strava.com', tokenUrl = 
     return { streams: await api('GET', `/api/v3/activities/${id}/streams?keys=${keys}&key_by_type=true`, { token: await token() }) };
   }
 
-  return { status, connect, disconnect, upload, activities, streams, sport };
+  /* Eigene Routen (in Strava geplant oder gespeichert). Routen-IDs sind zu groß für Zahlen: immer id_str nehmen */
+  async function routes(athleteId, page = 1) {
+    return { list: await api('GET', `/api/v3/athletes/${athleteId}/routes?page=${page}&per_page=100`, { token: await token() }) };
+  }
+  async function routeStreams(id) {
+    const d = await api('GET', `/api/v3/routes/${id}/streams`, { token: await token() });
+    return { streams: Array.isArray(d) ? Object.fromEntries(d.map(x => [x.type, x])) : d || {} };
+  }
+  return { status, connect, disconnect, upload, activities, streams, sport, routes, routeStreams };
 }
 
 module.exports = { createStrava };

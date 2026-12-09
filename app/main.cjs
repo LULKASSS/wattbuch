@@ -12,6 +12,7 @@ const { createKonto } = require('./konto.cjs');
 const { uebernehmeAlt, createSicherung } = require('./alt.cjs');
 const { createStrava } = require('./strava.cjs');
 const { createStravaLauf } = require('./stravalauf.cjs');
+const { createUpdate } = require('./update.cjs');
 const ICLOUD = path.join(os.homedir(), 'Library/Mobile Documents/com~apple~CloudDocs');
 
 const BAU = path.join(__dirname, '..', 'bau');
@@ -183,7 +184,7 @@ app.whenReady().then(() => {
   ipcMain.handle('strava:abbrechen', (_e, id) => sv.abbrechen(String(id)));
   ipcMain.handle('strava:alsStrecke', heil(async id => ({ strecke: await sv.alsStrecke(String(id)) })));
   /* Strecke entfernen: nur hier auf dem Gerät und in der eigenen Sicherung; eine Runde aus Strava kommt nicht wieder */
-  ipcMain.handle('daten:streckeWeg', (_e, id) => { id = String(id); const war = daten.strecke(id); daten.streckeLoeschen(id); if (konto.synct(war)) konto.merkeDok('strecken', id, true); if (id.startsWith('sf')) sv.rundeWeg(id); try { fs.rmSync(path.join(sicherung.dir, 'strecken', id.replace(/[^\w.~-]/g, '_') + '.json')); } catch {} return true; });
+  ipcMain.handle('daten:streckeWeg', (_e, id) => { id = String(id); const war = daten.strecke(id); daten.streckeLoeschen(id); if (konto.synct(war)) konto.merkeDok('strecken', id, true); if (/^s[fx]/.test(id)) sv.rundeWeg(id); try { fs.rmSync(path.join(sicherung.dir, 'strecken', id.replace(/[^\w.~-]/g, '_') + '.json')); } catch {} return true; });
   /* Fahrt löschen (jede, auch alte und aus Strava übernommene; Lukas am 27.11.2026). Die Datei hier und in der eigenen Sicherung verschwindet,
      im Konto wird die Zeile als gelöscht markiert. Ein Upload zu Strava, der noch wartet, fällt aus. */
   ipcMain.handle('daten:fahrtLoeschen', (_e, id) => {
@@ -231,6 +232,10 @@ app.whenReady().then(() => {
   baueBuehne();
   setInterval(() => verbinde(), 15000);
   /* App wird während einer Fahrt beendet: was im Journal steht, wird zur Fahrt */
-  app.on('will-quit', () => { if (faehrt) { const id = daten.journalRetten(); if (id) konto.merke(id); } sicherung.sichern(); });
+  /* Neue Version (nur Windows): laden, melden, beim Beenden einspielen */
+  const update = createUpdate({ dir: TEST_DATA ? path.join(TEST_DATA, 'neue-version') : path.join(app.getPath('userData'), 'neue-version'), melde: x => anBuehne('update', x), log: m => console.log(m) });
+  update.start();
+  ipcMain.handle('app:update', () => update.bereit ? { version: update.bereit.version } : null);
+  app.on('will-quit', () => { if (faehrt) { const id = daten.journalRetten(); if (id) konto.merke(id); } sicherung.sichern(); update.einspielen(); });
 });
 app.on('window-all-closed', () => app.quit());

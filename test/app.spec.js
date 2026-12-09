@@ -5,6 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 test.skip(!['darwin', 'win32'].includes(process.platform), 'nur auf Mac und Windows');
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -236,6 +237,34 @@ test('Windows-Fenster: kein Menü, die Fensterknöpfe rechts oben verdecken nich
   await app.close(); weg(dir);
 });
 
+test('Selbst-Update: nur neu-v-Releases, geprüft geladen, Meldung „Neue Version“', async () => {
+  const exe = Buffer.from('erfundener Installer ' + 'x'.repeat(5000)), sha = createHash('sha256').update(exe).digest('hex');
+  let digest = 'sha256:' + '0'.repeat(64);
+  const srv = http.createServer((req, res) => {
+    if (req.url.startsWith('/releases')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify([
+      { tag_name: 'app-2026-12-01-1200', assets: [{ name: 'Wattbuch-Setup-win-x64.exe', size: 9, browser_download_url: url + '/alt.exe' }] },
+      { tag_name: 'neu-v0.0.9', assets: [{ name: 'Wattbuch-Neu-Setup-win-x64.exe', size: exe.length, browser_download_url: url + '/alt.exe' }] },
+      { tag_name: 'neu-v9.1.0', draft: true, assets: [{ name: 'Wattbuch-Neu-Setup-win-x64.exe', size: exe.length, browser_download_url: url + '/alt.exe' }] },
+      { tag_name: 'neu-v9.0.0', assets: [{ name: 'Wattbuch-Neu-Setup-win-x64.exe', size: exe.length, digest, browser_download_url: url + '/neu.exe' }] }])); }
+    if (req.url === '/neu.exe') { res.writeHead(200); return res.end(exe); }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const url = 'http://127.0.0.1:' + srv.address().port;
+  const dir = ordner(), datei = path.join(dir, 'neue-version', 'Wattbuch-Neu-Setup-win-x64.exe');
+  /* falsche Prüfsumme: nichts bleibt liegen, keine Meldung */
+  let { app, buehne, probleme } = await starte(dir, 1, { WATTBUCH_UPDATE_URL: url + '/releases' });
+  await warte(3000);
+  expect(fs.existsSync(datei)).toBe(false); await expect(buehne.locator('.toast[data-art=update]')).toHaveCount(0);
+  expect(probleme).toEqual([]); await app.close();
+  /* richtige Prüfsumme: neueste neu-v-Version wird geladen und gemeldet */
+  digest = 'sha256:' + sha;
+  ({ app, buehne, probleme } = await starte(dir, 1, { WATTBUCH_UPDATE_URL: url + '/releases' }));
+  await expect(buehne.locator('.toast[data-art=update]')).toContainText('kommt beim Beenden', { timeout: 10_000 });
+  expect(fs.readFileSync(datei).equals(exe)).toBe(true);
+  expect(probleme).toEqual([]);
+  await app.close(); srv.close(); weg(dir);
+});
+
 /* ---------- Schritt 2: Konto, alte Daten, Sicherung, Geräte ---------- */
 /* Nachgebautes Supabase: Anmeldung und die beiden Tabellen der alten App. Tests laufen nie gegen das echte Konto. */
 /* dok: Zeilen der neuen Tabelle wattbuch_dokumente; ohne Angabe gibt es die Tabelle nicht (404), wie vor der Migration */
@@ -417,7 +446,7 @@ function polyline(pts) {
   for (const [la, lo] of pts) { const a = Math.round(la * 1e5), o = Math.round(lo * 1e5); out += enc(a - pa) + enc(o - po); pa = a; po = o; }
   return out;
 }
-async function strava(aktivitaeten = []) {
+async function strava(aktivitaeten = [], routen = []) {
   const seen = { central: [], tokens: [], uploads: [], sports: [], lists: 0, streams: [] };
   /* Runde: 12 km Ring bei erfundenen Koordinaten */
   const ring = Array.from({ length: 240 }, (_, i) => { const t = i / 239 * 2 * Math.PI; return [48.2 + Math.cos(t) * 0.0172, 11.3 + Math.sin(t) * 0.0258]; });
@@ -430,6 +459,9 @@ async function strava(aktivitaeten = []) {
       if (u.pathname === '/oauth/deauthorize') return send(200, {});
       if (req.headers.authorization !== 'Bearer testzugang') return send(401, { message: 'nicht angemeldet' });
       if (u.pathname === '/api/v3/athlete/activities') { seen.lists++; return send(200, u.searchParams.get('page') === '1' ? aktivitaeten : []); }
+      if (u.pathname === '/api/v3/athletes/7/routes') { seen.routen = (seen.routen || 0) + 1; return send(200, u.searchParams.get('page') === '1' ? routen : []); }
+      let r = /^\/api\/v3\/routes\/(\d+)\/streams$/.exec(u.pathname);
+      if (r) { seen.streams.push('route ' + r[1]); return send(200, [{ type: 'latlng', data: ring }, { type: 'distance', data: ring.map((_, i) => i * 50) }, { type: 'altitude', data: ring.map((_, i) => 300 + 80 * Math.sin(i / 239 * Math.PI)) }]); }
       let m = /^\/api\/v3\/activities\/(\d+)\/streams$/.exec(u.pathname);
       if (m) {
         seen.streams.push(m[1] + ':' + u.searchParams.get('keys'));
@@ -459,7 +491,9 @@ const draussen = (id, tag, name, poly, mehr = {}) => ({ id, name, sport_type: 'R
 test('Strava: verbinden, meistgefahrene Runde wird Strecke, Fahrt geht von selbst hoch', async () => {
   const dummy = await strava(), poly = polyline(dummy.ring); dummy.zu();
   /* dreimal dieselbe Runde draußen (zweimal gleich benannt), dazu eine einzelne andere Fahrt ohne Linie */
-  const sv = await strava([draussen(301, 6, 'Seerunde', poly), draussen(302, 7, 'Seerunde', poly), draussen(303, 8, 'Morning Ride', poly), draussen(304, 9, 'Irgendwo', '')]);
+  /* dazu eigene Routen: eine Rad-Route (Kennung größer als jede sichere Zahl), eine Lauf-Route */
+  const sv = await strava([draussen(301, 6, 'Seerunde', poly), draussen(302, 7, 'Seerunde', poly), draussen(303, 8, 'Morning Ride', poly), draussen(304, 9, 'Irgendwo', '')],
+    [{ id: 3344556677889900000, id_str: '3344556677889900112', name: 'Zum Bergsee', type: 1, distance: 12000, starred: true }, { id: 99, id_str: '99', name: 'Laufrunde', type: 2, distance: 8000 }]);
   const dir = ordner(), { app, buehne, maschine, probleme } = await starte(dir, 20, { WATTBUCH_STRAVA_URL: sv.url, WATTBUCH_STRAVA_WARTEN: '1500' });
   await expect(buehne.locator('#cards .card')).toHaveCount(1);
   await buehne.click('#lvlB');
@@ -476,12 +510,15 @@ test('Strava: verbinden, meistgefahrene Runde wird Strecke, Fahrt geht von selbs
   expect(fs.readFileSync(cf, 'utf8')).not.toContain('clientSecret'); expect(nurIch(cf)).toBe(true);
   /* die dreimal gefahrene Runde ist jetzt eine Strecke mit geglätteter Höhe; ganze Fahrten übernimmt die gemeinsame App nicht */
   await buehne.keyboard.press('Escape');
-  await expect(buehne.locator('#cards .card')).toHaveCount(2, { timeout: 15_000 });
+  await expect(buehne.locator('#cards .card')).toHaveCount(3, { timeout: 15_000 });
   await expect(buehne.locator('#cards .card', { hasText: 'Seerunde' })).toBeVisible();
+  await expect(buehne.locator('#cards .card', { hasText: 'Zum Bergsee' })).toBeVisible();
+  expect(fs.existsSync(path.join(dir, 'daten', 'strecken', 'sx3344556677889900112.json'))).toBe(true);
+  expect(q.get('scope').split(',')).toContain('read_all');
   const st = JSON.parse(fs.readFileSync(path.join(dir, 'daten', 'strecken', 'sf303.json'), 'utf8'));
   expect(st.fav).toEqual({ n: 3 }); expect(st.dist).toBeGreaterThan(11000); expect(st.dist).toBeLessThan(13000);
   let sprung = 0; for (let i = 1; i < st.ele.length; i++) sprung = Math.max(sprung, Math.abs(st.ele[i] - st.ele[i - 1])); expect(sprung).toBeLessThan(1.5);
-  expect(sv.seen.streams).toEqual(['303:latlng,altitude,distance']);
+  expect(sv.seen.streams).toEqual(['303:latlng,altitude,distance', 'route 3344556677889900112']);
   expect(fahrten(dir)).toHaveLength(0);
   /* Runde fahren: geht nach der Wartezeit von selbst hoch und wird zum Virtual Ride */
   await buehne.locator('#cards .card', { hasText: 'Testrunde' }).click(); await warte(600);

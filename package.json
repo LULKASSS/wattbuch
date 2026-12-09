@@ -1,7 +1,7 @@
 {
   "name": "wattbuch-neu",
   "productName": "Wattbuch Neu",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Rollentraining als Runde in einer 3D-Welt (Mac und Windows)",
   "main": "app/main.cjs",
   "private": true,

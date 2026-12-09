@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('wattbuch', {
   stravaTrennen: () => ipcRenderer.invoke('strava:trennen'),
   stravaAbbrechen: id => ipcRenderer.invoke('strava:abbrechen', id),
   aufStrava: auf('strava'),
+  update: () => ipcRenderer.invoke('app:update'),
+  aufUpdate: auf('update'),
   laeufe: (id, rev) => ipcRenderer.invoke('daten:laeufe', id, rev),
   alsStrecke: id => ipcRenderer.invoke('strava:alsStrecke', id),
   streckeWeg: id => ipcRenderer.invoke('daten:streckeWeg', id),

@@ -794,6 +794,10 @@ function groesse() { const pc = $<HTMLCanvasElement>('prof'), pr = Math.min(devi
 addEventListener('resize', groesse);
 W.aufVollbild(v => document.body.classList.toggle('voll', v));
 W.fenster().then(f => document.body.classList.toggle('win', f === 'win'));
+/* Neue Version geladen (Windows): kommt beim Beenden */
+let updateGesagt = '';
+const sageUpdate = (u: { version: string } | null) => { if (u && u.version !== updateGesagt) { updateGesagt = u.version; toast('Neue Version', 'kommt beim Beenden', 8000, 'update'); } };
+W.aufUpdate(sageUpdate); W.update().then(sageUpdate);
 W.geraete().then(g => { gemerkt = g; });
 
 /* ---------- Schleife ---------- */

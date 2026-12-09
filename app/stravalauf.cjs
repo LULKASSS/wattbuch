@@ -5,6 +5,8 @@
  * 2. Runden: Aus den Polylines der Draußen-Fahrten werden gleiche Runden erkannt (Start und Ziel höchstens 1 km
  *    auseinander, Länge ±8 %, Linien decken sich auf 300 m). Die drei meistgefahrenen (mind. 3-mal) kommen als Strecken
  *    sf<Strava-ID> dazu, Linie und Höhe aus der jüngsten Fahrt. Einmal am Tag. Gelöschte kommen nicht wieder.
+ * 2b. Routen: die eigenen Rad-Routen aus Strava (dort geplant oder gespeichert) kommen als Strecken sx<Routen-ID>
+ *    dazu, markierte zuerst, höchstens 20. Einmal am Tag mit den Runden. Gelöschte kommen nicht wieder.
  * 3. Fahrten übernehmen (nur mit eigener Strava-App): neue Radfahrten als Fahrt sv<Strava-ID>, draußen ohne Wattmesser
  *    als noW mit Dauer und Stravas Schätzung. Über das Konto sieht sie auch die alte App.
  * Höchstens 90 Abrufe pro 15 min (Strava erlaubt 100). */
@@ -159,6 +161,7 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
         if (!L || !A || L.length !== A.length) continue;
         strecke({ id: 'sf' + x.a.id, name: rundenName(c), fav: { n: c.length }, pts: L.map((p, i) => [p[0], p[1], A[i]]) });
       }
+      await routen(weg).catch(e => log('Strava-Routen: ' + e.message));
       /* 3. Fahrten übernehmen: nur mit eigener Strava-App */
       if (!S.st.central) {
         const ids = new Set(daten.fahrtIds().map(f => f.id)), alle = daten.fahrten(), wegF = new Set(konto.weg ? konto.weg() : []);
@@ -172,6 +175,21 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
       setze({ am: Date.now() });
     } catch (e) { log('Strava: ' + e.message); }
     finally { S.holt = false; }
+  }
+  /* 2b. Eigene Routen als Strecken. Eine Route ohne Linie oder ohne Zugriff (privat, alte Freigabe ohne read_all) wird übersprungen */
+  async function routen(weg) {
+    const ath = S.st.athlete && S.st.athlete.id; if (!ath) return;
+    const rl = []; for (let page = 1; page < 10; page++) { const r = (await ruf(() => strava.routes(ath, page))).list || []; rl.push(...r); if (r.length < 100) break; }
+    const key = r => 'sx' + (r.id_str || String(r.id)), da = new Set(daten.strecken().map(x => x.id));
+    const rad = rl.filter(r => (r.type === 1 || r.type === '1') && r.distance > 1000 && r.distance < 300000 && !weg.has(key(r)));
+    const frei = 20 - rad.filter(r => da.has(key(r))).length;
+    const neu = rad.filter(r => !da.has(key(r))).sort((a, b) => (b.starred ? 1 : 0) - (a.starred ? 1 : 0) || Date.parse(b.updated_at || b.created_at || 0) - Date.parse(a.updated_at || a.created_at || 0)).slice(0, Math.max(0, frei));
+    for (const r of neu) {
+      try {
+        const sm = (await ruf(() => strava.routeStreams(r.id_str || String(r.id)))).streams || {}, L = sm.latlng && sm.latlng.data, A = sm.altitude && sm.altitude.data;
+        if (L && A && L.length === A.length && L.length > 10) strecke({ id: key(r), name: String(r.name || 'Strava-Route').slice(0, 60), pts: L.map((p, i) => [p[0], p[1], A[i]]) });
+      } catch (e) { log('Strava-Route: ' + e.message); }
+    }
   }
   /* Eine draußen gefahrene Strava-Fahrt als Strecke sr<Strava-ID> anlegen */
   async function alsStrecke(fahrtId) {

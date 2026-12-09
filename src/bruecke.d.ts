@@ -8,7 +8,7 @@ declare global {
   interface Window {
     wattbuch: {
       strecken(): Promise<Strecke[]>; fahrten(): Promise<FahrtKurz[]>; werte(): Promise<Werte | null>; saison(): Promise<Saison | null>; saisonSetzen(s: Saison | null): Promise<Saison | null>;
-      fenster(): Promise<'win' | 'mac'>; konto(): Promise<KontoStand>; anmelden(email: string, pw: string): Promise<KontoStand & { ok: boolean; error?: string }>; anlegen(email: string, pw: string): Promise<KontoStand & { ok: boolean; error?: string; mail?: boolean }>; abmelden(): Promise<KontoStand>;
+      fenster(): Promise<'win' | 'mac'>; update(): Promise<{ version: string } | null>; aufUpdate(cb: (u: { version: string }) => void): Ab; konto(): Promise<KontoStand>; anmelden(email: string, pw: string): Promise<KontoStand & { ok: boolean; error?: string }>; anlegen(email: string, pw: string): Promise<KontoStand & { ok: boolean; error?: string; mail?: boolean }>; abmelden(): Promise<KontoStand>;
       aufKonto(cb: (k: KontoStand) => void): Ab; aufDaten(cb: () => void): Ab; werteSetzen(w: Partial<Werte>): Promise<Werte>;
       geraete(): Promise<Gemerkt>; geraetSuche(art: string): void; geraetWahl(id: string): void; geraetAbbruch(): void; geraetVergessen(art: string): Promise<Gemerkt>;
       aufGeraete(cb: (g: { art: string; liste: { id: string; name: string }[] | null }) => void): Ab;
