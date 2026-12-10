@@ -7,6 +7,9 @@ public final class Speicher {
   public let ordner: URL
   private let fm = FileManager.default
   private var griff: FileHandle?
+  private var fahrtenKopie: [Fahrt]?   // alle Fahrten einmal gelesen: Am Apple TV sind es schnell über 10 MB, das bremste jeden Rundenwechsel
+  private var werteKopie: Werte?
+  private var fahrtenZahl = -1
   private var journal: URL { ordner.appendingPathComponent("laufend.jsonl") }
   private func dir(_ n: String) -> URL { ordner.appendingPathComponent(n, isDirectory: true) }
 
@@ -24,11 +27,16 @@ public final class Speicher {
 
   public func strecken() -> [Strecke] { alle("strecken", Strecke.self) }
   public func streckeSpeichern(_ s: Strecke) { schreib(dir("strecken").appendingPathComponent(sicher(s.id) + ".json"), s) }
-  public func werte() -> Werte { lies(ordner.appendingPathComponent("werte.json"), Werte.self) ?? Werte() }
-  public func werteSpeichern(_ w: Werte) { schreib(ordner.appendingPathComponent("werte.json"), w) }
-  public func fahrten() -> [Fahrt] { alle("fahrten", Fahrt.self).sorted { $0.start < $1.start } }
+  public func werte() -> Werte { if let w = werteKopie { return w }; let w = lies(ordner.appendingPathComponent("werte.json"), Werte.self) ?? Werte(); werteKopie = w; return w }
+  public func werteSpeichern(_ w: Werte) { werteKopie = w; schreib(ordner.appendingPathComponent("werte.json"), w) }
+  /* neu gelesen wird nur, wenn sich die Zahl der Dateien geändert hat (das Verzeichnis zu zählen kostet fast nichts) */
+  public func fahrten() -> [Fahrt] {
+    let n = (try? fm.contentsOfDirectory(atPath: dir("fahrten").path))?.count ?? 0
+    if let f = fahrtenKopie, n == fahrtenZahl { return f }
+    let f = alle("fahrten", Fahrt.self).sorted { $0.start < $1.start }; fahrtenKopie = f; fahrtenZahl = n; return f
+  }
   public func fahrt(_ id: String) -> Fahrt? { lies(dir("fahrten").appendingPathComponent(sicher(id) + ".json"), Fahrt.self) }
-  public func fahrtSpeichern(_ r: Fahrt) { schreib(dir("fahrten").appendingPathComponent(sicher(r.id) + ".json"), r) }
+  public func fahrtSpeichern(_ r: Fahrt) { schreib(dir("fahrten").appendingPathComponent(sicher(r.id) + ".json"), r); fahrtenKopie = nil }
 
   /* Zeit für eine ganze Runde: Sekunden, bis die Länge der Strecke erreicht ist (alte Fahrten fahren danach weiter) */
   static func rundenzeit(_ dist: [Double]?, _ laenge: Double) -> Int {

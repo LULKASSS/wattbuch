@@ -432,7 +432,7 @@ struct Weltbild: View {
       inhalt.add(szene.wurzel)
       szene.abo = inhalt.subscribe(to: SceneEvents.Update.self) { e in szene.bild(dt: e.deltaTime, z: m.z) }
     }
-    .task(id: (m.bahn?.id ?? "") + (m.bahn?.rev == true ? "<" : ">")) { if let b = m.bahn { await szene.lade(b) } }
+    .task(id: (m.bahn?.id ?? "") + (m.bahn?.rev == true ? "<" : ">")) { if let b = m.bahn { if szene.bereit { try? await Task.sleep(for: .milliseconds(220)) }; if !Task.isCancelled { await szene.lade(b) } } }   // beim schnellen Durchschalten nur die Runde bauen, auf der man stehen bleibt
     .allowsHitTesting(false)
   }
 }

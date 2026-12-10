@@ -8,6 +8,7 @@
    Solange die Ecke läuft, läuft auch die App weiter (Bluetooth, Aufnahme, Journal). */
 import SwiftUI
 import AVKit
+import VideoToolbox
 import WattbuchKern
 #if os(tvOS)
 import Network
@@ -29,7 +30,7 @@ import MediaPlayer
   private(set) var an = false
   private(set) var moeglich = false
   private var will = false
-  private var nr = 0, leer = 0, anstoss = 0
+  private var nr = 0, leer = 0, anstoss = 0, gesprungen = 0.0
   private var vorn = true, soll = false   // vorn = Wattbuch selbst ist zu sehen
   private var warAn = false, verlassen = 0.0
   private let geburt = CACurrentMediaTime()
@@ -67,8 +68,8 @@ import MediaPlayer
     if !laeuft {
       laeuft = true
       let stueck = AVPlayerItem(url: URL(string: "http://127.0.0.1:\(Sendung.port)/live.m3u8")!)
-      stueck.automaticallyPreservesTimeOffsetFromLive = true
-      stueck.configuredTimeOffsetFromLive = CMTime(value: 3, timescale: 1)   // näher lässt der Spieler nicht zu
+      stueck.automaticallyPreservesTimeOffsetFromLive = false   // von selbst bleibt er drei Sekunden hinten; näher holt ihn der Wachhund
+      stueck.preferredForwardBufferDuration = 1
       spieler.replaceCurrentItem(with: stueck)
       spieler.automaticallyWaitsToMinimizeStalling = false
       spieler.isMuted = true
@@ -127,8 +128,13 @@ import MediaPlayer
     /* Wachhund: Bleibt der Spieler stehen (er hält bei jedem Aussetzer an und läuft nicht von selbst weiter),
        springt er ans Live-Ende und spielt weiter. Sonst friert die Ecke ein. */
     if laeuft, spieler.rate == 0, let ende = spieler.currentItem?.seekableTimeRanges.last?.timeRangeValue.end, ende.isNumeric {
-      spieler.seek(to: CMTimeSubtract(ende, CMTime(value: 1, timescale: 2)), toleranceBefore: .zero, toleranceAfter: .positiveInfinity) { [weak self] _ in Task { @MainActor in self?.spieler.play() } }
+      spieler.seek(to: CMTimeSubtract(ende, CMTime(value: 6, timescale: 10)), toleranceBefore: .zero, toleranceAfter: .positiveInfinity) { [weak self] _ in Task { @MainActor in self?.spieler.play() } }
       anstoss += 1
+    } else if laeuft, spieler.rate > 0, let it = spieler.currentItem, let geladen = it.loadedTimeRanges.last?.timeRangeValue.end.seconds,
+              geladen - it.currentTime().seconds > 1.0, CACurrentMediaTime() - gesprungen > 1.5 {
+      /* Der Spieler hält drei Sekunden Abstand zum Live-Ende, hat die Bilder aber längst: an das Ende des Geladenen springen */
+      gesprungen = CACurrentMediaTime()
+      spieler.seek(to: CMTime(seconds: geladen - 0.3, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
     #endif
     if will { setze(true) }
@@ -184,17 +190,22 @@ import MediaPlayer
 }
 
 #if os(tvOS)
-/* Die Sendung: aus den Bildern der Anzeige wird ein Live-Videostrom (HLS, Stücke von einer halben Sekunde), den die App
-   nur auf diesem Gerät an sich selbst ausliefert. Alles bleibt im Speicher, nichts verlässt das Apple TV. */
+/* Die Sendung: aus den Bildern der Anzeige wird ein Live-Videostrom, den die App nur auf diesem Gerät an sich selbst
+   ausliefert. Alles bleibt im Speicher, nichts verlässt das Apple TV.
+   Low-Latency-HLS: Jedes Stück ist eine Fünftelsekunde lang und zugleich sein eigenes Teilstück (EXT-X-PART). Der Spieler
+   fragt die Liste blockierend ab (_HLS_msn) und holt das nächste Stück vorab (PRELOAD-HINT); beides hält der Lauscher an,
+   bis es da ist. So bleibt der Spieler drei Teilstücke (0,6 s) hinter dem Ende statt drei ganze Stücke (3 s). */
 final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   static let port: UInt16 = 48211
   private let schloss = NSLock()
   private var kopf = Data()
-  private var stuecke: [(nr: Int, dauer: Double, daten: Data)] = []
+  private var stuecke: [(nr: Int, dauer: Double, ab: Double, daten: Data)] = []
+  private var zuletzt: CVPixelBuffer?
+  private var takt: DispatchSourceTimer?
+  private let beginn = Date()
   private var naechste = 0
   private var schreiber: AVAssetWriter?
   private var eingang: AVAssetWriterInput?
-  private var adapter: AVAssetWriterInputPixelBufferAdaptor?
   private var start = 0.0
   private var letzte = -1.0
   private var lauscher: NWListener?
@@ -202,49 +213,96 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   var dauern: String { schloss.withLock { stuecke.suffix(4).map { String(format: "%.2f", $0.dauer) }.joined(separator: " ") } }
   var bereit: Bool { schloss.withLock { stuecke.count >= 10 } }
   var laeuftSeit: Double { CACurrentMediaTime() - start }
-  var stand: String { schloss.withLock { "\(naechste) Stücke, Schreiber \(schreiber?.status.rawValue ?? -1) \(schreiber?.error?.localizedDescription ?? "")" } }
+  var stand: String { schloss.withLock { "schreiber hinkt \(String(format: "%.1f", CACurrentMediaTime() - start - (stuecke.last.map { $0.ab + $0.dauer } ?? 0))) s, \(naechste) Stücke, Schreiber \(schreiber?.status.rawValue ?? -1) \(schreiber?.error?.localizedDescription ?? "")" } }
 
+  /* Kodiert wird von Hand im Echtzeitmodus (jedes Bild ein Schlüsselbild, nichts zurückgehalten): Der Kodierer des
+     AVAssetWriter hielt rund drei Sekunden Bilder zurück. Der Schreiber packt nur noch in Stücke. */
+  private var kodierer: VTCompressionSession?
   func starte() {
-    let w = AVAssetWriter(contentType: .mpeg4Movie)
-    w.outputFileTypeProfile = .mpeg4AppleHLS
-    w.preferredOutputSegmentInterval = CMTime(value: 1, timescale: 2)   // halbe Sekunden: weniger Verzug in der Ecke
-    w.initialSegmentStartTime = .zero
-    w.delegate = self
-    let druck: [String: Any] = [AVVideoAverageBitRateKey: 500_000, AVVideoMaxKeyFrameIntervalDurationKey: 0.5, AVVideoAllowFrameReorderingKey: false]
-    let e = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(EckeBild.groesse.width), AVVideoHeightKey: Int(EckeBild.groesse.height), AVVideoCompressionPropertiesKey: druck])
-    e.expectsMediaDataInRealTime = true
-    let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: e, sourcePixelBufferAttributes: nil)
-    w.add(e)
-    guard w.startWriting() else { print("Ecke: Schreiber", w.error?.localizedDescription ?? ""); return }
-    w.startSession(atSourceTime: .zero)
-    schreiber = w; eingang = e; adapter = a; start = CACurrentMediaTime()
+    var vt: VTCompressionSession?
+    let spez = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
+    VTCompressionSessionCreate(allocator: nil, width: Int32(EckeBild.groesse.width), height: Int32(EckeBild.groesse.height), codecType: kCMVideoCodecType_H264,
+                               encoderSpecification: spez, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &vt)
+    if vt == nil {   // ohne Regelung für wenig Verzug (gibt es nicht überall, etwa im Simulator)
+      VTCompressionSessionCreate(allocator: nil, width: Int32(EckeBild.groesse.width), height: Int32(EckeBild.groesse.height), codecType: kCMVideoCodecType_H264,
+                                 encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &vt)
+    }
+    guard let vt else { print("Ecke: kein Kodierer"); return }
+    let props: [CFString: Any] = [kVTCompressionPropertyKey_RealTime: true, kVTCompressionPropertyKey_AllowFrameReordering: false, kVTCompressionPropertyKey_MaxKeyFrameInterval: 1,
+                                  kVTCompressionPropertyKey_ExpectedFrameRate: 5, kVTCompressionPropertyKey_AverageBitRate: 600_000, kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_Main_AutoLevel]
+    for (k, v) in props { VTSessionSetProperty(vt, key: k, value: v as CFTypeRef) }
+    VTCompressionSessionPrepareToEncodeFrames(vt)
+    kodierer = vt; start = CACurrentMediaTime()
+    let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "ecke.takt", qos: .userInteractive))
+    t.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(5))
+    t.setEventHandler { [weak self] in self?.schreibe() }
+    t.resume(); takt = t
     lausche()
   }
-  func bild(_ pb: CVPixelBuffer) {
-    guard let eingang, let adapter, eingang.isReadyForMoreMediaData else { return }
-    let t = CACurrentMediaTime() - start
-    guard t > letzte + 0.05 else { return }
-    letzte = t
-    adapter.append(pb, withPresentationTime: CMTime(seconds: t, preferredTimescale: 600))
+  /* Das neueste Bild der Anzeige; kodiert wird im festen Takt (alle 0,2 s, notfalls dasselbe Bild nochmal),
+     damit jedes Stück genau so lang ist wie angesagt, auch wenn das Zeichnen mal stockt */
+  func bild(_ pb: CVPixelBuffer) { schloss.withLock { zuletzt = pb } }
+  private func schreibe() {
+    guard let kodierer, let pb = schloss.withLock({ zuletzt }) else { return }
+    let n = ((CACurrentMediaTime() - start) / 0.2).rounded()
+    guard n > letzte else { return }
+    letzte = n
+    VTCompressionSessionEncodeFrame(kodierer, imageBuffer: pb, presentationTimeStamp: CMTime(value: CMTimeValue(n), timescale: 5), duration: CMTime(value: 1, timescale: 5),
+                                    frameProperties: [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary, infoFlagsOut: nil) { [weak self] status, _, sb in
+      guard status == noErr, let sb, let self else { return }
+      self.packe(sb)
+    }
+    VTCompressionSessionCompleteFrames(kodierer, untilPresentationTimeStamp: CMTime(value: CMTimeValue(n), timescale: 5))   // sofort herausgeben, nichts sammeln
   }
+  /* Den Schreiber erst mit dem ersten fertigen Bild anlegen: er braucht dessen Format */
+  private func packe(_ sb: CMSampleBuffer) {
+    #if DEBUG
+    if Int(sb.presentationTimeStamp.seconds * 5) % 25 == 0 { print("Ecke: kodierer hinkt", String(format: "%.2f", CACurrentMediaTime() - start - sb.presentationTimeStamp.seconds)) }
+    #endif
+    if schreiber == nil {
+      let w = AVAssetWriter(contentType: .mpeg4Movie)
+      w.outputFileTypeProfile = .mpeg4AppleHLS
+      w.preferredOutputSegmentInterval = CMTime(value: 1, timescale: 5)   // Fünftelsekunden: ein Bild je Stück
+      w.initialSegmentStartTime = sb.presentationTimeStamp
+      w.delegate = self
+      let e = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: sb.formatDescription)
+      e.expectsMediaDataInRealTime = true
+      w.add(e)
+      guard w.startWriting() else { print("Ecke: Schreiber", w.error?.localizedDescription ?? ""); return }
+      w.startSession(atSourceTime: sb.presentationTimeStamp)
+      schreiber = w; eingang = e
+    }
+    if let eingang, eingang.isReadyForMoreMediaData { eingang.append(sb) }
+  }
+
   func assetWriter(_ writer: AVAssetWriter, didOutputSegmentData daten: Data, segmentType: AVAssetSegmentType, segmentReport: AVAssetSegmentReport?) {
     schloss.withLock {
       if segmentType == .initialization { kopf = daten; return }
-      let d = segmentReport?.trackReports.first?.duration.seconds ?? 0.5
-      stuecke.append((naechste, d.isFinite && d > 0 ? d : 0.5, daten)); naechste += 1
-      if stuecke.count > 30 { stuecke.removeFirst(stuecke.count - 30) }
+      let r = segmentReport?.trackReports.first, d = r?.duration.seconds ?? 0.2, ab = r?.earliestPresentationTimeStamp.seconds ?? 0
+      stuecke.append((naechste, d.isFinite && d > 0 ? d : 0.2, ab.isFinite ? ab : 0, daten)); naechste += 1
+      if stuecke.count > 90 { stuecke.removeFirst(stuecke.count - 90) }
     }
   }
   private func liste() -> Data {
     schloss.withLock {
-      /* genug Stücke für das Fenster des Spielers: Er bleibt drei Zieldauern hinter dem Ende, darunter spielt er nicht */
-      let zeigt = stuecke.suffix(20)
-      /* Die Zieldauer muss jedes Stück abdecken, sonst bleibt der Spieler stehen */
-      let ziel = max(1, Int(ceil(zeigt.map(\.dauer).max() ?? 1)))
-      var t = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(ziel)\n#EXT-X-MEDIA-SEQUENCE:\(zeigt.first?.nr ?? 0)\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"kopf.mp4\"\n"
-      for s in zeigt { t += "#EXTINF:\(String(format: "%.3f", s.dauer)),\nstueck\(s.nr).m4s\n" }
+      let zeigt = stuecke.suffix(60)   // zwölf Sekunden
+      let teil = max(0.2, zeigt.map(\.dauer).max() ?? 0.2)
+      var t = "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-TARGETDURATION:1\n#EXT-X-PART-INF:PART-TARGET=\(String(format: "%.3f", teil))\n"
+      t += "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=\(String(format: "%.3f", teil * 3))\n"
+      t += "#EXT-X-MEDIA-SEQUENCE:\(zeigt.first?.nr ?? 0)\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"kopf.mp4\"\n"
+      for s in zeigt {
+        let d = String(format: "%.3f", s.dauer)
+        t += "#EXT-X-PROGRAM-DATE-TIME:\(uhr.string(from: beginn.addingTimeInterval(s.ab)))\n"   // bei Low-Latency Pflicht
+        t += "#EXT-X-PART:DURATION=\(d),URI=\"stueck\(s.nr).m4s\",INDEPENDENT=YES\n#EXTINF:\(d),\nstueck\(s.nr).m4s\n"
+      }
+      t += "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"stueck\(naechste).m4s\"\n"
       return Data(t.utf8)
     }
+  }
+  private let uhr: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
+  /* höchstens drei Sekunden warten, bis es so weit ist */
+  private func warte(_ bis: () -> Bool) {
+    for _ in 0..<300 { if schloss.withLock(bis) { return }; usleep(10_000) }
   }
   private func lausche() {
     let p = NWParameters.tcp
@@ -256,11 +314,22 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
       v.receive(minimumIncompleteLength: 1, maximumLength: 8192) { daten, _, _, _ in
         guard let self, let daten, let zeile = String(data: daten, encoding: .utf8)?.split(separator: "\r\n").first else { v.cancel(); return }
         let teile = zeile.split(separator: " ")
-        let pfad = teile.count > 1 ? String(teile[1]) : ""
+        let voll = teile.count > 1 ? String(teile[1]) : ""
+        let pfad = String(voll.split(separator: "?").first ?? ""), frage = URLComponents(string: "http://x" + voll)?.queryItems ?? []
         var inhalt: Data?, art = "video/mp4"
-        if pfad.hasPrefix("/live.m3u8") { inhalt = self.liste(); art = "application/vnd.apple.mpegurl" }
+        if pfad == "/live.m3u8" {
+          /* blockierend: erst antworten, wenn das gewünschte Stück da ist (Teil 1 eines Stücks heißt: das nächste) */
+          if let msn = frage.first(where: { $0.name == "_HLS_msn" })?.value.flatMap(Int.init) {
+            let bis = msn + ((frage.first { $0.name == "_HLS_part" }?.value.flatMap(Int.init) ?? 0) > 0 ? 1 : 0)
+            self.warte { self.naechste > bis }
+          }
+          inhalt = self.liste(); art = "application/vnd.apple.mpegurl"
+        }
         else if pfad == "/kopf.mp4" { inhalt = self.schloss.withLock { self.kopf } }
-        else if pfad.hasPrefix("/stueck"), let n = Int(pfad.dropFirst(7).dropLast(4)) { inhalt = self.schloss.withLock { self.stuecke.first { $0.nr == n }?.daten } }
+        else if pfad.hasPrefix("/stueck"), let n = Int(pfad.dropFirst(7).dropLast(4)) {
+          self.warte { self.naechste > n }   // vorab angefragt: halten, bis es geschrieben ist
+          inhalt = self.schloss.withLock { self.stuecke.first { $0.nr == n }?.daten }
+        }
         var antwort: Data
         if let inhalt { antwort = Data("HTTP/1.1 200 OK\r\nContent-Type: \(art)\r\nContent-Length: \(inhalt.count)\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n".utf8); antwort.append(inhalt) }
         else { antwort = Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8) }
@@ -284,64 +353,48 @@ struct EckeAnker: UIViewRepresentable {
   func updateUIView(_ v: Flaeche, context: Context) { v.setNeedsLayout() }
 }
 
-/* Was in der Ecke steht. Flach gehalten, damit sie wenig vom Programm verdeckt (die Breite gibt das System vor):
-   links die Watt in Signalfarbe mit dem Ziel des Coachs, rechts Uhr, Coach und die kleinen Werte, dahinter das
-   Höhenprofil mit der Stelle des Fahrers. Vor der Fahrt: die Runde und „Tritt los“. */
+/* Was in der Ecke steht (Wunsch von Lukas, 10.12.2026): ein schmaler Streifen, nur Zahlen, nichts vom Spiel.
+   Durchsichtig geht nicht, Bild-in-Bild ist immer ein Videobild; dunkel und flach verdeckt es am wenigsten.
+   In der Fahrt: Watt in Signalfarbe, das Ziel (Coach), Kilometer, Schnitt km/h und Schnitt Watt. Davor: „Tritt los“. */
 struct EckeBild: View {
-  static let groesse = CGSize(width: 720, height: 288)
+  static let groesse = CGSize(width: 960, height: 200)
   let z: Zustand, name: String, bahn: Bahn?
   var body: some View {
     let w = z.w ?? 0, lg = lage(w, z.ziel), faehrt = z.phase == .ride && !z.pause
     let farbe = !faehrt ? Farbe.fg : lg == .ok ? Farbe.gut : lg == .drunter ? Farbe.bernstein : Farbe.rot
-    ZStack(alignment: .bottom) {
-      LinearGradient(colors: [Color(red: 0.09, green: 0.07, blue: 0.16), Farbe.grund], startPoint: .top, endPoint: .bottom)
-      if let bahn { Profil(bahn: bahn, ort: z.phase == .lobby ? nil : z.s).frame(height: 96).opacity(0.55) }
-      HStack(alignment: .top, spacing: 0) {
-        VStack(alignment: .leading, spacing: 0) {
-          if z.phase == .lobby {
-            Text("Tritt los").schild(24)
-            Text(name).font(.sora(58)).tracking(-2).lineLimit(1).minimumScaleFactor(0.5).padding(.top, 6)
-            if let bahn { Text(fmt(bahn.dist / 1000, 1) + " km · " + fmt(bahn.gain) + " Hm").font(.manrope(32, .semibold)).foregroundStyle(Farbe.fg2).padding(.top, 4) }
-          } else if z.phase == .count {
-            Text(String(Int(z.count.rounded(.up)))).font(.sora(170)).padding(.top, -24)
-          } else {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-              Text(z.w.map { fmt($0) } ?? "–").font(.sora(168)).tracking(-7).foregroundStyle(farbe)
-              Text("W").font(.manrope(40, .semibold)).foregroundStyle(Farbe.fg2)
-            }
-            .padding(.top, -30)
-            Text(z.phase == .done ? "Fertig" : "Ziel " + fmt(z.ziel) + " W").font(.manrope(40, .bold)).padding(.top, -22)
-          }
+    HStack(alignment: .lastTextBaseline, spacing: 0) {
+      if z.phase == .lobby {
+        Text("Tritt los").font(.sora(84)).tracking(-3)
+        Spacer(minLength: 24)
+        Text(name).font(.manrope(46, .semibold)).foregroundStyle(Farbe.fg2).lineLimit(1).minimumScaleFactor(0.5)
+      } else if z.phase == .count {
+        Text(String(Int(z.count.rounded(.up)))).font(.sora(130))
+        Spacer()
+      } else {
+        HStack(alignment: .lastTextBaseline, spacing: 6) {
+          Text(z.w.map { fmt($0) } ?? "–").font(.sora(124)).tracking(-5).foregroundStyle(farbe).fixedSize()
+          Text("W").font(.manrope(34, .bold)).foregroundStyle(Farbe.fg2)
         }
-        Spacer(minLength: 12)
-        VStack(alignment: .trailing, spacing: 5) {
-          if z.phase == .lobby {
-            HStack(spacing: 12) {
-              ForEach(GeraetArt.allCases, id: \.self) { a in
-                let st = z.geraete[a] ?? .aus
-                Circle().fill(st == .an ? Farbe.gut : st == .sucht ? Farbe.bernstein : Farbe.linie).frame(width: 18, height: 18)
-              }
-            }
-            .padding(.top, 8)
-            if let w = z.w { Text(fmt(w) + " W").font(.sora(44)) }
-          } else {
-            Text(zeit(z.t)).font(.sora(62)).tracking(-2)
-            if let st = z.testStufe { Text("Stufe \(st)").schild(24) }
-            else { Text(z.pause ? "Pause" : z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : z.halten ? "Coach hält" : "Coach") : "Eigenes Ziel").schild(24).foregroundStyle(z.pause || z.coach ? Farbe.bernstein : Farbe.fg2) }
-            if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap))).font(.manrope(34, .bold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2) }
-            HStack(spacing: 16) {
-              if let hr = z.hr { HStack(spacing: 5) { Image(systemName: "heart.fill").font(.system(size: 22)).foregroundStyle(Farbe.rot); Text(fmt(hr)) } }
-              if let c = z.cad { Text(fmt(c)) }
-              Text(fmt(z.grade, 1) + " %").foregroundStyle(z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade < -0.5 ? Farbe.kuehl : Farbe.fg)
-            }
-            .font(.manrope(34, .bold))
-            Text(fmt(z.s / 1000, 1) + " km").font(.manrope(28, .semibold)).foregroundStyle(Farbe.fg2)
-          }
-        }
+        .fixedSize()
+        Spacer(minLength: 20)
+        wert(z.pause ? "Pause" : z.phase == .done ? "Fertig" : z.coach ? "Coach" : "Ziel", fmt(z.ziel), betont: true)
+        Spacer(minLength: 20)
+        wert("km", fmt(z.s / 1000, 1))
+        Spacer(minLength: 20)
+        wert("Ø km/h", z.mittel.kmh.map { fmt($0, 1) } ?? "–")
+        Spacer(minLength: 20)
+        wert("Ø W", z.mittel.w.map { fmt($0) } ?? "–")
       }
-      .padding(.horizontal, 26).padding(.top, 18).frame(maxHeight: .infinity, alignment: .top)
     }
-    .frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height)
+    .padding(.horizontal, 30).padding(.bottom, 34)
+    .frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height, alignment: .bottom)
+    .background(Color(red: 0.05, green: 0.04, blue: 0.08))
     .foregroundStyle(Farbe.fg).monospacedDigit()
+  }
+  private func wert(_ was: String, _ zahl: String, betont: Bool = false) -> some View {
+    VStack(alignment: .leading, spacing: -4) {
+      Text(was).font(.manrope(24, .bold)).foregroundStyle(betont ? Farbe.bernstein : Farbe.fg2)
+      Text(zahl).font(.sora(58)).tracking(-2)
+    }
   }
 }
