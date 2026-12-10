@@ -146,3 +146,12 @@ Lukas: Die Ecke hing 5 bis 6 Sekunden hinterher, sie soll weniger Platz nehmen u
 - Stolperstein: Xcodes Signatur aus der Apple-Cloud schreibt das „ü“ im Namen des Zertifikats zerlegt (u + Pünktchen), das Zertifikat selbst nicht. Apple lehnt den Upload dann mit „Invalid Signature“ ab. Abhilfe: ein Zertifikat „Apple Distribution“ im Schlüsselbund dieses Macs (Xcode → Einstellungen → Accounts → Manage Certificates). Liegt es dort, nimmt der Export es von selbst. Auf einem neuen Mac muss es wieder angelegt werden.
 - „App Store Connect access is required“ beim Export heißt: in Xcode ab- und wieder anmelden.
 - Offen: ob die Builds in TestFlight verarbeitet sind und sich am Apple TV installieren lassen; Lukas als internen Tester eintragen kann nur er.
+
+## Die Fahrt lebt (10.12.2026)
+Rückmeldung von Lukas: Der Fahrer bewegt sich nicht, die Fahrt wirkt kleinlich. Daraus:
+- `Wattbuch/Fahrer.swift`: die Figur vom Mac übertragen (`src/buehne/welt/fahrer.ts`). Beine treten mit der Trittfrequenz, Räder drehen mit dem Tempo, der Oberkörper wiegt, ab 7 % aus dem Sattel. Die Figur ist als einziges beleuchtet (zwei Lichter nur für sie), alles andere trägt weiter fertige Farben.
+- Rivale als Geist (durchscheinend, links daneben), sobald es einen gibt (`z.gs`); sein Tempo kommt aus seinem Weg je Takt.
+- Lichtfleck auf der Straße um den Fahrer, weicher Schatten, Fahrtwind-Striche ab etwa 22 km/h, Tore am Ziel und am größten Anstieg (Fuß und Kuppe).
+- Boden und Bäume am Straßenrand sind heller und wärmer eingefärbt (bis 70 m), vorher fuhr man durch Schwarz. Kamera etwas näher und tiefer (6,1 m dahinter, 2,7 m hoch).
+- Die Schräglage in der Kurve war verkehrt herum (nach außen), jetzt nach innen.
+- Geprüft: Apple-TV-Simulator mit simulierter Rolle, 60 Bilder/s; auf dem echten Apple TV installiert, dort noch nicht angesehen.

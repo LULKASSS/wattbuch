@@ -176,7 +176,8 @@ func baueWelt(_ bahn: Bahn) -> Bauteile {
     }
     if !vor.isEmpty {
       for j in 0..<(quer.count - 1) {
-        let A = vor[j], B = vor[j + 1], C = reihe[j + 1], D = reihe[j], m = (A.0 + B.0 + C.0 + D.0) / 4, g = form.boden(m.x, m.y, m.z), du = dunst((A.1 + C.1) / 2)
+        let A = vor[j], B = vor[j + 1], C = reihe[j + 1], D = reihe[j], m = (A.0 + B.0 + C.0 + D.0) / 4, nahe = 1 - weich(5, 70, (A.1 + B.1 + C.1 + D.1) / 4)
+        let g = form.boden(m.x, m.y, m.z) * (1 + 0.75 * nahe) + V3(0.15, 0.03, 0.06) * nahe, du = dunst((A.1 + C.1) / 2)   // am Straßenrand heller, sonst fährt man durch Schwarz
         /* In engen Kehren klappt das Band innen über sich selbst und steht dann als Wand da: solche Stücke weglassen, darunter liegt das mittlere Gitter */
         let vorwaerts = { (u: V3, w: V3) in (w.x - u.x) * k.tx[i] + (w.z - u.z) * k.tz[i] }
         if vorwaerts(A.0, D.0) < k.ds * 0.5 || vorwaerts(B.0, C.0) < k.ds * 0.5 { continue }
@@ -212,6 +213,21 @@ func baueWelt(_ bahn: Bahn) -> Bauteile {
     }
   } }
 
+  /* Tore: am Ziel, am Fuß und auf der Kuppe des größten Anstiegs (halber Ring über der Straße) */
+  var tore: [(Double, UInt32)] = [(bahn.dist - 10, 0xf6f0e6)]
+  if let haupt = anstiege(bahn).max(by: { $0.gain < $1.gain }) { tore += [(haupt.s, 0xffb347), (haupt.top, 0xff5c8a)] }
+  for (s, hex) in tore where s > 0 && s < k.len {
+    let (i, _) = stelle(k, s), m = V3(k.x[i], k.y[i], k.z[i]), t = V3(k.tx[i], 0, k.tz[i]), quer = V3(-k.tz[i], 0, k.tx[i]), f = farbe(hex), R = 7.0, d = 0.4, teile = 28
+    func rand(_ a: Double, _ r: Double, _ v: Double) -> V3 { m + quer * (cos(a) * r) + auf * (sin(a) * r) + t * v }
+    for j in 0..<teile {
+      let a = Double(j) / Double(teile) * .pi, b = Double(j + 1) / Double(teile) * .pi, mitte = (a + b) / 2, aus = quer * cos(mitte) + auf * sin(mitte)
+      str.viereck(rand(a, R + d, -d), rand(a, R + d, d), rand(b, R + d, d), rand(b, R + d, -d), nach: aus, grund: f, roh: true)
+      str.viereck(rand(a, R - d, -d), rand(a, R - d, d), rand(b, R - d, d), rand(b, R - d, -d), nach: -aus, grund: f * 0.55, roh: true)
+      str.viereck(rand(a, R - d, -d), rand(a, R + d, -d), rand(b, R + d, -d), rand(b, R - d, -d), nach: -t, grund: f * 0.8, roh: true)
+      str.viereck(rand(a, R - d, d), rand(a, R + d, d), rand(b, R + d, d), rand(b, R - d, d), nach: t, grund: f * 0.8, roh: true)
+    }
+  }
+
   /* Leuchtlinie der Runde für die Lobby: so breit, dass sie von weit oben sichtbar bleibt */
   var leucht = Netz(); let lb = 0.0026 * weite
   for i in stride(from: 0, to: k.n - 2, by: 2) {
@@ -229,7 +245,7 @@ func baueWelt(_ bahn: Bahn) -> Bauteile {
       let x = (Double(f.x) + r()) * 256, z = (Double(f.y) + r()) * 256, gr = 0.6 + r() * 1.1, dreh = r() * 6, hell = 0.07 + r() * 0.06, wahl = r()
       if form.wald(x, z) < 0.5 && wahl > 0.1 { continue }
       guard let nd = form.nah(x, z), nd.0 >= 15, nd.0 < 330 else { continue }
-      let y = form.hoehe(x, z).y - 0.3, spitze = V3(x, y + 9 * gr, z), g = V3(hell * 1.45, hell * 0.62, hell * 1.3) * 1.15
+      let y = form.hoehe(x, z).y - 0.3, spitze = V3(x, y + 9 * gr, z), g = V3(hell * 1.45, hell * 0.62, hell * 1.3) * (1.15 + 1.5 * (1 - weich(15, 90, nd.0)))
       var ecken: [V3] = []
       for e in 0..<4 { let w = dreh + Double(e) * .pi / 2; ecken.append(V3(x + cos(w) * 2.4 * gr, y, z + sin(w) * 2.4 * gr)) }
       for e in 0..<4 { let a = ecken[e], b = ecken[(e + 1) % 4]; baum.dreieck(a, b, spitze, nach: (a + b) / 2 - V3(x, y, z) + V3(0, 0.6, 0), grund: g, dunst: 0) }
@@ -280,7 +296,9 @@ func baueHimmel() -> Himmelsteile {
   private let land = Entity()             // wird in der Lobby überhöht
   private let himmel = Entity()
   private let kamera = PerspectiveCamera()
-  private let fahrer = Entity()
+  private let ich = Figur.ich(), rivale = Figur.geist()
+  private let wind = Entity()
+  private var striche: [(ModelEntity, V3)] = [], windKraft = 0.0, gsVor: Double?, gv = 0.0
   private var leucht: Entity?
   private var k: Kurve?
   var abo: EventSubscription?
@@ -291,8 +309,8 @@ func baueHimmel() -> Himmelsteile {
   private var bilder = 0, zeit = 0.0
 
   init() {
-    wurzel.addChild(land); wurzel.addChild(himmel); wurzel.addChild(kamera); wurzel.addChild(fahrer)
-    baueFahrer(); fahrer.isEnabled = false
+    wurzel.addChild(land); wurzel.addChild(himmel); wurzel.addChild(kamera); wurzel.addChild(ich.wurzel); wurzel.addChild(rivale.wurzel); wurzel.addChild(wind)
+    ich.wurzel.isEnabled = false; rivale.wurzel.isEnabled = false; baueBeiwerk()
   }
   private static func koerper(_ n: Netz, obenauf: Bool = false) async -> ModelEntity? {
     guard n.anzahl > 0, let bild = n.bild else { return nil }
@@ -343,8 +361,8 @@ func baueHimmel() -> Himmelsteile {
     return (V3(k.mitte[0] + cos(orbit) * D, yM + hoch, k.mitte[1] + sin(orbit) * D), V3(k.mitte[0], yM, k.mitte[1]))
   }
   private func verfolger(_ s: Double) -> (V3, V3) {
-    let k = k!, t = tangente(s); var p = an(s) - t * 7.1; p.x += -t.z * 0.63; p.z += t.x * 0.63; p.y += 3
-    let y0 = p.y - 3 + t.y * 7.1, s2 = min(s + 22, k.len), t2 = tangente(s2); var l = an(s2); l.x += -t2.z * 0.95; l.z += t2.x * 0.95; l.y -= 2.6 + (l.y - y0) * 0.55
+    let k = k!, t = tangente(s); var p = an(s) - t * 6.1; p.x += -t.z * 0.63; p.z += t.x * 0.63; p.y += 2.7
+    let y0 = p.y - 2.7 + t.y * 6.1, s2 = min(s + 22, k.len), t2 = tangente(s2); var l = an(s2); l.x += -t2.z * 0.95; l.z += t2.x * 0.95; l.y -= 2.6 + (l.y - y0) * 0.55
     if s2 - s < 22 { l += t2 * (22 - (s2 - s)) }
     return (p, l)
   }
@@ -389,36 +407,62 @@ func baueHimmel() -> Himmelsteile {
     kamera.camera.fieldOfViewInDegrees = Float(fov); kamera.camera.near = Float(nahZ); kamera.camera.far = Float(fernZ)
     himmel.position = SIMD3<Float>(camP); himmel.scale = SIMD3<Float>(repeating: Float(fernZ * 0.9))
 
-    fahrer.isEnabled = z.phase != .lobby
-    if z.phase != .lobby {
-      let s = z.phase == .count ? 0 : min(max(sAnz, 0), k.len), t = tangente(s); var p = an(s); p.x += -t.z * 2.1; p.z += t.x * 2.1; p.y += 0.12
-      fahrer.look(at: SIMD3<Float>(p + t), from: SIMD3<Float>(p), relativeTo: nil)
-      fahrer.orientation *= simd_quatf(angle: Float(min(0.45, max(-0.45, kruemmung(s) * z.v * 1.6))), axis: [0, 0, 1])
+    let draussen = z.phase != .lobby
+    ich.wurzel.isEnabled = draussen
+    let geistDa = draussen && z.phase != .count && z.gs != nil
+    rivale.wurzel.isEnabled = geistDa
+    if draussen {
+      let lauf = z.phase == .ride && !z.pause ? dt : 0, s = z.phase == .count ? 0 : min(max(sAnz, 0), k.len)
+      setze(ich, s, 2.1, lauf, z.phase == .done ? 0 : z.v, z.cad, z.grade)
+      if let gs = z.gs, geistDa {
+        if let a = gsVor, lauf > 0, gs != a { gv = mische(gv, max(0, min(25, (gs - a) / 0.1)), 0.2) }   // Tempo des Rivalen aus seinem Weg je Takt
+        gsVor = gs; setze(rivale, min(max(gs, 0), k.len), 0.85, lauf, gv, nil, 0)
+      } else { gsVor = nil }
+    }
+    /* Fahrtwind: helle Striche, die ab etwa 22 km/h an der Kamera vorbeiziehen */
+    windKraft = mische(windKraft, z.phase == .ride && !z.pause ? min(0.3, max(0, (z.v - 6) / 12)) : 0, nach(3))
+    wind.isEnabled = windKraft > 0.01
+    if wind.isEnabled {
+      wind.transform = kamera.transform; wind.components.set(OpacityComponent(opacity: Float(windKraft)))
+      let L = 0.3 + z.v * 0.13, weg = (z.pause ? 0 : z.v) * dt * 2.6
+      for i in striche.indices { striche[i].1.z += weg; if striche[i].1.z > 2 { striche[i].1.z -= 70 }; let q = striche[i].1; striche[i].0.position = SIMD3<Float>(Float(q.x), Float(q.y), Float(q.z - L / 2)); striche[i].0.scale = [1, 1, Float(L)] }
     }
   }
+  /* Figur auf die Straße stellen: s = Stelle, seite = Meter rechts der Mitte */
+  private func setze(_ f: Figur, _ s: Double, _ seite: Double, _ dt: Double, _ v: Double, _ cad: Double?, _ grade: Double) {
+    let t = tangente(s); var p = an(s); p.x += -t.z * seite; p.z += t.x * seite; p.y += 0.12
+    f.wurzel.look(at: SIMD3<Float>(p + t), from: SIMD3<Float>(p), relativeTo: nil)
+    f.lege(schraeg: Float(min(0.45, max(-0.45, kruemmung(s) * v * 1.6))))
+    f.stelle(dt: Float(dt), v: Float(v), cad: cad.map { Float($0) }, grade: Float(grade))
+  }
 
-  /* Fahrer aus einfachen Körpern, Blick nach −z */
-  private func baueFahrer() {
-    func teil(_ netz: MeshResource, _ f: UInt32, _ p: SIMD3<Float>, kipp: Float = 0, achse: SIMD3<Float> = [1, 0, 0]) {
-      let c = farbe(f), e = ModelEntity(mesh: netz, materials: [UnlitMaterial(color: .init(red: c.x, green: c.y, blue: c.z, alpha: 1))])
-      e.position = p; if kipp != 0 { e.orientation = simd_quatf(angle: kipp, axis: achse) }
-      fahrer.addChild(e)
+  /* Was zum Fahrer gehört: zwei Lichter nur für die Figuren (alles andere trägt fertige Farben), Schatten, Lichtfleck auf der Straße, Fahrtwind */
+  private func baueBeiwerk() {
+    let sonne = DirectionalLight(); sonne.light.color = UIColor(red: 1, green: 0.72, blue: 0.5, alpha: 1); sonne.light.intensity = 5200
+    sonne.look(at: SIMD3<Float>(-Landform.sonne) + [0, -0.45, 0], from: .zero, relativeTo: nil); wurzel.addChild(sonne)
+    let blau = DirectionalLight(); blau.light.color = UIColor(red: 0.7, green: 0.55, blue: 0.95, alpha: 1); blau.light.intensity = 1800
+    blau.look(at: [0.5, -1, 0.6], from: .zero, relativeTo: nil); wurzel.addChild(blau)
+    /* weiches Oval als Bild: Farbe mal Deckkraft, zum Rand hin aus */
+    func oval(_ f: V3, _ kraft: Double, _ hoch: Double) -> UnlitMaterial? {
+      let b = 64, h = 128; var px = [UInt8](repeating: 0, count: b * h * 4)
+      for y in 0..<h { for x in 0..<b {
+        let u = (Double(x) + 0.5) / Double(b) * 2 - 1, v = (Double(y) + 0.5) / Double(h) * 2 - 1, a = pow(max(0, 1 - (u * u + v * v).squareRoot()), hoch) * kraft, i = (y * b + x) * 4
+        px[i] = UInt8(255 * f.x * a); px[i + 1] = UInt8(255 * f.y * a); px[i + 2] = UInt8(255 * f.z * a); px[i + 3] = UInt8(255 * a)
+      } }
+      guard let q = CGDataProvider(data: Data(px) as CFData),
+            let bild = CGImage(width: b, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: b * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: q, decode: nil, shouldInterpolate: true, intent: .defaultIntent),
+            let tex = try? TextureResource(image: bild, options: .init(semantic: .color)) else { return nil }
+      var m = UnlitMaterial(); m.color = .init(tint: .white, texture: .init(tex)); m.blending = .transparent(opacity: .init(floatLiteral: 1)); m.writesDepth = false
+      return m
     }
-    let rad = MeshResource.generateCylinder(height: 0.035, radius: 0.34), felge = MeshResource.generateCylinder(height: 0.04, radius: 0.27)
-    for zz in [Float(-0.5), 0.5] { teil(rad, 0x0c0a10, [0, 0.34, zz], kipp: .pi / 2, achse: [0, 0, 1]); teil(felge, 0x9a8f9c, [0, 0.34, zz], kipp: .pi / 2, achse: [0, 0, 1]) }
-    teil(.generateBox(size: [0.045, 0.045, 0.62]), 0x3a2f45, [0, 0.82, -0.05])                       // Oberrohr
-    teil(.generateBox(size: [0.045, 0.045, 0.66]), 0x3a2f45, [0, 0.58, -0.22], kipp: -0.85)          // Unterrohr
-    teil(.generateBox(size: [0.045, 0.6, 0.045]), 0x3a2f45, [0, 0.62, 0.2], kipp: 0.28)              // Sitzrohr
-    teil(.generateBox(size: [0.4, 0.035, 0.035]), 0x1a161d, [0, 0.98, -0.42])                        // Lenker
-    teil(.generateBox(size: [0.34, 0.62, 0.22], cornerRadius: 0.09), 0xf0e6dc, [0, 1.27, -0.06], kipp: -0.75)   // Rumpf
-    teil(.generateBox(size: [0.3, 0.2, 0.24], cornerRadius: 0.07), 0x17101c, [0, 1.02, 0.2])        // Hose
-    teil(.generateSphere(radius: 0.115), 0xe0a98a, [0, 1.56, -0.36])                                 // Kopf
-    teil(.generateSphere(radius: 0.135), 0xf3b56b, [0, 1.61, -0.35])                                 // Helm
-    for xx in [Float(-0.11), 0.11] {
-      teil(.generateBox(size: [0.11, 0.52, 0.12], cornerRadius: 0.05), 0x17101c, [xx, 0.82, 0.08], kipp: 0.5)   // Oberschenkel
-      teil(.generateBox(size: [0.085, 0.46, 0.09], cornerRadius: 0.04), 0xe0a98a, [xx, 0.47, -0.02], kipp: -0.15) // Unterschenkel
-      teil(.generateBox(size: [0.075, 0.5, 0.075], cornerRadius: 0.035), 0xe0a98a, [xx * 1.5, 1.2, -0.33], kipp: 0.55)   // Arm
-    }
+    /* Lichtfleck: warm, liegt um den Fahrer auf der Straße und reicht nach vorn. Schatten: weich, direkt unter dem Rad. */
+    if let m = oval(V3(1, 0.81, 0.59), 0.34, 1.6) { let fleck = ModelEntity(mesh: .generatePlane(width: 8.2, depth: 34), materials: [m]); fleck.position = [-2.1, 0.035, -9]; ich.wurzel.addChild(fleck) }
+    if let m = oval(.zero, 0.75, 1.1) { let schatten = ModelEntity(mesh: .generatePlane(width: 1.5, depth: 3.1), materials: [m]); schatten.position = [0.1, 0.05, 0.05]; ich.wurzel.addChild(schatten) }
+    var hell = UnlitMaterial(color: UIColor(red: 1, green: 0.9, blue: 0.78, alpha: 1)); hell.blending = .transparent(opacity: .init(floatLiteral: 1))
+    let strich = MeshResource.generateBox(size: [0.025, 0.025, 1]); var sd: UInt32 = 4
+    func r() -> Double { sd = sd &* 1664525 &+ 1013904223; return Double(sd) / 4294967296 }
+    for _ in 0..<56 { var x = (r() - 0.5) * 34; x += x < 0 ? -6 : 6; let e = ModelEntity(mesh: strich, materials: [hell]); wind.addChild(e); striche.append((e, V3(x, (r() - 0.25) * 14, -r() * 70))) }
+    wind.isEnabled = false
   }
 }
 
