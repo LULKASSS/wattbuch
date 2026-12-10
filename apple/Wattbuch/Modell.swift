@@ -214,7 +214,11 @@ import WattbuchFunk
     get { (try? JSONDecoder().decode(RoutenStand.self, from: Data(contentsOf: speicher.ordner.appendingPathComponent("strava-routen.json")))) ?? RoutenStand() }
     set { if let d = try? JSONEncoder().encode(newValue) { try? d.write(to: speicher.ordner.appendingPathComponent("strava-routen.json"), options: .atomic) } }
   }
-  func holeRouten(sofort: Bool = false) {
+  func holeRouten(sofort s: Bool = false) {
+    var sofort = s
+    #if DEBUG
+    if ProcessInfo.processInfo.arguments.contains("-routen") { sofort = true }   // zum Prüfen: nicht auf den nächsten Tag warten
+    #endif
     let st = routenStand, jetzt = Date().timeIntervalSince1970
     guard !Modell.faehrt, !sim, strava.verbunden, !holtRouten, jetzt - st.am > (sofort ? 60 : 86400) else { return }
     holtRouten = true

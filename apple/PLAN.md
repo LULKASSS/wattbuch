@@ -189,6 +189,12 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 ## Strava-Routen am iPhone (10.12.2026)
 - `WattbuchKern/StravaRouten.swift` (mit Test, erfundene Antworten): welche eigenen Rad-Routen geholt werden (markierte zuerst, dann die jüngsten, zusammen höchstens 20, 1 bis 300 km, gelöschte nicht wieder) und wie aus Stravas Punkten eine Strecke `sx<Routen-ID>` wird (`ausPunkten`). Regeln wie `app/stravalauf.cjs`.
 - `Strava.routen` holt Liste und Punkte, `Modell.holeRouten`: nur am iPhone, höchstens einmal am Tag, beim Ziehen frühestens nach einer Minute, nach einem Fehlschlag in einer Stunde wieder; nie mit simulierter Rolle. Neue Strecken gehen über iCloud zum Apple TV. Am iPhone entfernte `sx`-Strecken stehen in `strava-routen.json` und kommen nicht wieder.
-- **Am echten iPhone geprüft, Strava lehnt ab:** Jeder Abruf mit der gemeinsamen Strava-App (auch `/athlete` und `/athlete/activities`) kommt mit 403 zurück, „Application Status Inactive“. Damit geht von den Apple-Geräten derzeit auch kein Hochladen. Nur Lukas kann das klären (strava.com/settings/api: Zustand der App, deren Client-ID der Neubau nutzt). Bis dahin ist nur die Rechnung getestet, kein echter Abruf.
+- Am echten iPhone geprüft (10.12.2026): Erst lehnte Strava jeden Abruf ab (403 „Application Status Inactive“, das Abo der Strava-App war abgelaufen; Lukas hat es erneuert), danach kamen 5 Routen an und gingen über iCloud weiter. Startargument `-routen` holt sofort statt einmal am Tag.
 - Die Freigabe am iPhone lautet `read,activity:write,activity:read_all`, ohne `read_all`: Private Routen blieben auch bei laufender App außen vor, bis neu verbunden und der Haken gesetzt ist. Trennen gibt es in der Apple-App noch nicht.
 - Offen: die meistgefahrenen Draußen-Runden (`sf…`) wie am Mac.
+
+## Ecke blieb schwarz (10.12.2026)
+- Lukas: Am Apple TV wurde aufgezeichnet, die Ecke war aber schwarz. Die App lief dort seit Stunden. Im Simulator ließ es sich nicht nachstellen (normal und optimiert gebaut läuft der Strom).
+- Vermutung, nicht belegt: Nach langem Schlaf im Hintergrund reißt der Strom ab (Kodierer weg, Lauscher weg oder der Spieler gibt auf), und nichts setzte ihn neu auf.
+- Neu in `Ecke.swift`: `wache()` (drei Sekunden kein neues Stück → Sendung von vorn mit neuem Kodierer und Schreiber; Spieler gescheitert oder vier Sekunden ohne Fortschritt → Strom frisch abspielen; höchstens alle fünf Sekunden), der Lauscher kommt nach einem Ausfall wieder. Probe im Simulator: `-sendung -eckeoben -eckestoer` (von Sekunde 15 bis 40 kommt kein Bild; danach läuft die Ecke wieder).
+- Offen: am echten Apple TV bestätigen, dass das Schwarzbild damit weg ist.

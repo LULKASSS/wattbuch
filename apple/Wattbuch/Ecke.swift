@@ -21,6 +21,7 @@ import MediaPlayer
   private let schicht: AVPlayerLayer
   private let sendung = Sendung()
   private var laeuft = false
+  private var stelle = -1.0, stelleSeit = 0.0, gespielt = 0.0, neustarts = 0, wartetAufStrom = false
   private var sitzung: MPNowPlayingSession?
   #else
   private let schicht = AVSampleBufferDisplayLayer()
@@ -67,13 +68,7 @@ import MediaPlayer
     guard sendung.bereit else { return }
     if !laeuft {
       laeuft = true
-      let stueck = AVPlayerItem(url: URL(string: "http://127.0.0.1:\(Sendung.port)/live.m3u8")!)
-      stueck.automaticallyPreservesTimeOffsetFromLive = false   // von selbst bleibt er drei Sekunden hinten; näher holt ihn der Wachhund
-      stueck.preferredForwardBufferDuration = 1
-      spieler.replaceCurrentItem(with: stueck)
-      spieler.automaticallyWaitsToMinimizeStalling = false
-      spieler.isMuted = true
-      spieler.play()
+      spiele()
       let s = MPNowPlayingSession(players: [spieler])   // ohne das gibt tvOS keine Ecke her
       s.nowPlayingInfoCenter.nowPlayingInfo = [MPMediaItemPropertyTitle: "Wattbuch", MPNowPlayingInfoPropertyIsLiveStream: true]
       s.becomeActiveIfPossible { _ in }
@@ -87,6 +82,32 @@ import MediaPlayer
     p.delegate = self
     pip = p
   }
+  #if os(tvOS)
+  /* Den Strom frisch abspielen: beim ersten Mal und immer, wenn er abgerissen ist */
+  private func spiele() {
+    let stueck = AVPlayerItem(url: URL(string: "http://127.0.0.1:\(Sendung.port)/live.m3u8?\(neustarts)")!)
+    stueck.automaticallyPreservesTimeOffsetFromLive = false   // von selbst bleibt er drei Sekunden hinten; näher holt ihn der Wachhund
+    stueck.preferredForwardBufferDuration = 1
+    spieler.replaceCurrentItem(with: stueck)
+    spieler.automaticallyWaitsToMinimizeStalling = false
+    spieler.isMuted = true
+    spieler.play()
+    stelle = -1; stelleSeit = CACurrentMediaTime(); gespielt = CACurrentMediaTime()
+  }
+  /* Der Strom kann abreißen: Die App hat im Hintergrund geschlafen, der Kodierer wurde ihr genommen, der Spieler hat
+     aufgegeben. Dann blieb die Ecke schwarz, bis man die App neu startete (10.12.2026). Jetzt: Kommen drei Sekunden
+     lang keine neuen Stücke, setzt die Sendung neu auf; ist der Spieler gescheitert oder kommt er vier Sekunden nicht
+     voran, bekommt er den Strom frisch. Höchstens alle fünf Sekunden. */
+  private func wache() {
+    guard laeuft else { return }
+    let jetzt = CACurrentMediaTime()
+    if sendung.stockt { if jetzt - gespielt > 5 { gespielt = jetzt; sendung.neu(); wartetAufStrom = true; neustarts += 1; print("Ecke: Sendung neu") }; return }
+    if wartetAufStrom { if sendung.bereit { wartetAufStrom = false; spiele(); print("Ecke: Spieler neu (Sendung)") }; return }
+    let it = spieler.currentItem, t = it?.currentTime().seconds ?? -1
+    if t != stelle { stelle = t; stelleSeit = jetzt }
+    if (it == nil || it?.status == .failed || jetzt - stelleSeit > 4) && jetzt - gespielt > 5 { neustarts += 1; spiele(); print("Ecke: Spieler neu") }
+  }
+  #endif
   /* an = die Ecke soll zu sehen sein (Rolle verbunden) */
   /* an = Rolle verbunden, gemerkt = es gibt eine Rolle, die sich verbinden wird.
      Im Hintergrund schläft die App ein, solange keine Ecke läuft, und merkt die Rolle dann nicht mehr. Deshalb kommt die
@@ -125,6 +146,7 @@ import MediaPlayer
     #endif
     lege()
     #if os(tvOS)
+    wache()
     /* Wachhund: Bleibt der Spieler stehen (er hält bei jedem Aussetzer an und läuft nicht von selbst weiter),
        springt er ans Live-Ende und spielt weiter. Sonst friert die Ecke ein. */
     if laeuft, spieler.rate == 0, let ende = spieler.currentItem?.seekableTimeRanges.last?.timeRangeValue.end, ende.isNumeric {
@@ -209,9 +231,17 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   private var start = 0.0
   private var letzte = -1.0
   private var lauscher: NWListener?
+  private var folge = 0            // zählt die Neuanfänge: Bilder eines alten Kodierers werden verworfen
+  private var neuNoetig = false
+  private var stueckUm = CACurrentMediaTime()
+  private let stoer = ProcessInfo.processInfo.arguments.contains("-eckestoer")   // Probe: von Sekunde 15 bis 40 kommt kein Bild
 
   var dauern: String { schloss.withLock { stuecke.suffix(4).map { String(format: "%.2f", $0.dauer) }.joined(separator: " ") } }
   var bereit: Bool { schloss.withLock { stuecke.count >= 10 } }
+  /* seit drei Sekunden kein neues Stück */
+  var stockt: Bool { schloss.withLock { CACurrentMediaTime() - stueckUm > 3 } }
+  /* von vorn: neuer Kodierer, neuer Schreiber, leere Liste (geschieht im Takt der Sendung) */
+  func neu() { schloss.withLock { neuNoetig = true } }
   var laeuftSeit: Double { CACurrentMediaTime() - start }
   var stand: String { schloss.withLock { "schreiber hinkt \(String(format: "%.1f", CACurrentMediaTime() - start - (stuecke.last.map { $0.ab + $0.dauer } ?? 0))) s, \(naechste) Stücke, Schreiber \(schreiber?.status.rawValue ?? -1) \(schreiber?.error?.localizedDescription ?? "")" } }
 
@@ -219,6 +249,14 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
      AVAssetWriter hielt rund drei Sekunden Bilder zurück. Der Schreiber packt nur noch in Stücke. */
   private var kodierer: VTCompressionSession?
   func starte() {
+    baueKodierer()
+    let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "ecke.takt", qos: .userInteractive))
+    t.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(5))
+    t.setEventHandler { [weak self] in self?.schreibe() }
+    t.resume(); takt = t
+    lausche()
+  }
+  private func baueKodierer() {
     var vt: VTCompressionSession?
     let spez = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
     VTCompressionSessionCreate(allocator: nil, width: Int32(EckeBild.groesse.width), height: Int32(EckeBild.groesse.height), codecType: kCMVideoCodecType_H264,
@@ -232,24 +270,29 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
                                   kVTCompressionPropertyKey_ExpectedFrameRate: 5, kVTCompressionPropertyKey_AverageBitRate: 600_000, kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_Main_AutoLevel]
     for (k, v) in props { VTSessionSetProperty(vt, key: k, value: v as CFTypeRef) }
     VTCompressionSessionPrepareToEncodeFrames(vt)
-    kodierer = vt; start = CACurrentMediaTime()
-    let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "ecke.takt", qos: .userInteractive))
-    t.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(5))
-    t.setEventHandler { [weak self] in self?.schreibe() }
-    t.resume(); takt = t
-    lausche()
+    kodierer = vt; start = CACurrentMediaTime(); letzte = -1
   }
   /* Das neueste Bild der Anzeige; kodiert wird im festen Takt (alle 0,2 s, notfalls dasselbe Bild nochmal),
      damit jedes Stück genau so lang ist wie angesagt, auch wenn das Zeichnen mal stockt */
   func bild(_ pb: CVPixelBuffer) { schloss.withLock { zuletzt = pb } }
   private func schreibe() {
+    if schloss.withLock({ let n = neuNoetig; neuNoetig = false; return n }) {
+      if let k = kodierer { VTCompressionSessionInvalidate(k) }
+      kodierer = nil; schreiber?.cancelWriting(); schreiber = nil; eingang = nil
+      schloss.withLock { folge += 1; stuecke = []; kopf = Data(); naechste = 0; stueckUm = CACurrentMediaTime() }
+      baueKodierer()
+    }
+    #if DEBUG
+    if stoer, (15...40).contains(Date().timeIntervalSince(beginn)) { return }
+    #endif
+    let f = schloss.withLock { folge }
     guard let kodierer, let pb = schloss.withLock({ zuletzt }) else { return }
     let n = ((CACurrentMediaTime() - start) / 0.2).rounded()
     guard n > letzte else { return }
     letzte = n
     VTCompressionSessionEncodeFrame(kodierer, imageBuffer: pb, presentationTimeStamp: CMTime(value: CMTimeValue(n), timescale: 5), duration: CMTime(value: 1, timescale: 5),
                                     frameProperties: [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary, infoFlagsOut: nil) { [weak self] status, _, sb in
-      guard status == noErr, let sb, let self else { return }
+      guard status == noErr, let sb, let self, self.schloss.withLock({ self.folge }) == f else { return }
       self.packe(sb)
     }
     VTCompressionSessionCompleteFrames(kodierer, untilPresentationTimeStamp: CMTime(value: CMTimeValue(n), timescale: 5))   // sofort herausgeben, nichts sammeln
@@ -276,10 +319,11 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   }
 
   func assetWriter(_ writer: AVAssetWriter, didOutputSegmentData daten: Data, segmentType: AVAssetSegmentType, segmentReport: AVAssetSegmentReport?) {
+    guard writer === schreiber else { return }   // Nachzügler eines abgelösten Schreibers
     schloss.withLock {
       if segmentType == .initialization { kopf = daten; return }
       let r = segmentReport?.trackReports.first, d = r?.duration.seconds ?? 0.2, ab = r?.earliestPresentationTimeStamp.seconds ?? 0
-      stuecke.append((naechste, d.isFinite && d > 0 ? d : 0.2, ab.isFinite ? ab : 0, daten)); naechste += 1
+      stuecke.append((naechste, d.isFinite && d > 0 ? d : 0.2, ab.isFinite ? ab : 0, daten)); naechste += 1; stueckUm = CACurrentMediaTime()
       if stuecke.count > 90 { stuecke.removeFirst(stuecke.count - 90) }
     }
   }
@@ -308,7 +352,11 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
     let p = NWParameters.tcp
     p.allowLocalEndpointReuse = true
     p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: Sendung.port)!)
-    guard let l = try? NWListener(using: p) else { print("Ecke: kein Lauscher"); return }
+    guard let l = try? NWListener(using: p) else { print("Ecke: kein Lauscher"); DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [weak self] in self?.lausche() }; return }
+    /* fällt der Lauscher aus (etwa nach langem Schlaf der App), kommt er wieder */
+    l.stateUpdateHandler = { [weak self] z in
+      switch z { case .failed: print("Ecke: Lauscher neu"); l.cancel(); DispatchQueue.global().asyncAfter(deadline: .now() + 1) { self?.lausche() }; default: break }
+    }
     l.newConnectionHandler = { [weak self] v in
       v.start(queue: .global())
       v.receive(minimumIncompleteLength: 1, maximumLength: 8192) { daten, _, _, _ in
