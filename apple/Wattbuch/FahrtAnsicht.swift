@@ -62,7 +62,7 @@ struct FahrtAnsicht: View {
       HStack(alignment: .top) {
         VStack(alignment: .leading, spacing: h * 0.006) {
           Text(m.bahn?.name ?? "").gross(h * 0.05).lineLimit(1)
-          if let b = m.bahn { Text(fmt(z.s / 1000, 1) + " von " + fmt(b.dist / 1000, 1) + " km").font(.manrope(h * 0.032, .medium)).foregroundStyle(Farbe.fg2) }
+          if let b = m.bahn { Text(z.frei || z.testStufe != nil ? fmt(z.s / 1000, 1) + " km" : fmt(z.s / 1000, 1) + " von " + fmt(b.dist / 1000, 1) + " km").font(.manrope(h * 0.032, .medium)).foregroundStyle(Farbe.fg2) }
           if let gap = z.gap { Text((gap <= 0 ? "−" : "+") + zeit(abs(gap)) + " zur Bestzeit").font(.manrope(h * 0.032, .semibold)).foregroundStyle(gap <= 0 ? Farbe.gut : Farbe.fg2).padding(.top, h * 0.008) }
         }
         Spacer()
@@ -116,14 +116,14 @@ struct FahrtAnsicht: View {
           Wert(wert: fmt(z.grade, 1) + " %", einheit: z.grade >= 2.5 ? "bergauf" : z.grade <= -1 ? "bergab" : "flach", schnitt: nil,
                farbe: z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade <= -1 ? Farbe.kuehl : Farbe.fg, h: h)
           Strich(h: h)
-          Wert(wert: fmt(max(0, ((m.bahn?.dist ?? 0) - z.s) / 1000), 1), einheit: "km übrig", schnitt: nil, farbe: Farbe.fg, h: h)
+          if z.frei { Wert(wert: fmt(z.s / 1000, 1), einheit: "km", schnitt: nil, farbe: Farbe.fg, h: h) } else { Wert(wert: fmt(max(0, ((m.bahn?.dist ?? 0) - z.s) / 1000), 1), einheit: "km übrig", schnitt: nil, farbe: Farbe.fg, h: h) }
           Strich(h: h)
           Wert(wert: fmt(z.up), einheit: "Höhenmeter", schnitt: nil, farbe: Farbe.fg, h: h)
         }
         .frame(maxWidth: .infinity)
       }
       .padding(.bottom, -h * 0.02)
-      if let b = m.bahn { Profil(bahn: b, ort: z.s).frame(height: h * 0.05) }
+      if let b = m.bahn, !z.frei { Profil(bahn: b, ort: z.s).frame(height: h * 0.05) } else { Color.clear.frame(height: h * 0.05) }
     }
     .compositingGroup().shadow(color: .black.opacity(0.55), radius: h * 0.016, y: h * 0.004)
   }

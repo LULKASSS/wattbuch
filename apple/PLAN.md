@@ -155,3 +155,16 @@ Rückmeldung von Lukas: Der Fahrer bewegt sich nicht, die Fahrt wirkt kleinlich.
 - Boden und Bäume am Straßenrand sind heller und wärmer eingefärbt (bis 70 m), vorher fuhr man durch Schwarz. Kamera etwas näher und tiefer (6,1 m dahinter, 2,7 m hoch).
 - Die Schräglage in der Kurve war verkehrt herum (nach außen), jetzt nach innen.
 - Geprüft: Apple-TV-Simulator mit simulierter Rolle, 60 Bilder/s; auf dem echten Apple TV installiert, dort noch nicht angesehen.
+
+## Neuer Zuschnitt: wer was kann (Wunsch von Lukas, 10.12.2026)
+- **Apple TV = fahren.** Umziehen, aufsteigen, lostreten: Es startet eine freie Fahrt, der Coach führt, am Ende läuft ohnehin nur die Ecke. Wer eine Strecke wählt, fährt sie ohne Coach (in der Fahrt jederzeit zuschaltbar: Klick). Der FTP-Test steht in derselben Reihe.
+- **iPhone = kein Fahren.** Nur Werte, Fahrten ansehen und auswerten, Strecken, Verbindungen (Strava). Noch nicht gebaut: Die Fahr-Ansicht ist am iPhone noch da.
+- **Mac = beides.** Wie das iPhone, dazu fahren.
+- Dafür müssen die Fahrten vom Apple TV aufs iPhone kommen: ohne Abgleich (Konto oder iCloud) sieht das iPhone nichts. Das ist der nächste große Schritt.
+
+Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
+- Freie Fahrt: Strecke `frei` (`freibahn()`, flach, Weg einer erzeugten Runde, `frei: true`). Das Fahrwerk lässt sie nie enden, die Stelle auf der Bahn wiederholt sich (`ort`), die Fahrt heißt „Freie Fahrt“ und gehört zu keiner Strecke. Niveau des Coachs wie für eine Stunde.
+- `Befehl.wahl` und `.start` tragen `coach` (Vorgabe an); die Lobby schickt bei einer Runde `coach: false`.
+- Lobby: Reihe aus „Freie Fahrt“ (vorn, im Fokus), den Runden, „FTP-Test“. Lostreten startet, was gewählt ist.
+- Ende ohne Knopf (`Modell.takt`): nach 10 min Auto-Pause endet die Fahrt, 5 min danach steht wieder die Lobby.
+- Geprüft: Swift-Tests (18), Apple-TV-Simulator mit simulierter Rolle. Nicht geprüft: FTP-Test am Gerät, das Ende nach 10 min, alles mit echter Rolle.

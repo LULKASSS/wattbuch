@@ -177,7 +177,8 @@ func baueWelt(_ bahn: Bahn) -> Bauteile {
     if !vor.isEmpty {
       for j in 0..<(quer.count - 1) {
         let A = vor[j], B = vor[j + 1], C = reihe[j + 1], D = reihe[j], m = (A.0 + B.0 + C.0 + D.0) / 4, nahe = 1 - weich(5, 70, (A.1 + B.1 + C.1 + D.1) / 4)
-        let g = form.boden(m.x, m.y, m.z) * (1 + 0.75 * nahe) + V3(0.15, 0.03, 0.06) * nahe, du = dunst((A.1 + C.1) / 2)   // am Straßenrand heller, sonst fährt man durch Schwarz
+        let roh = form.boden(m.x, m.y, m.z), auf_ = nahe * (1 - weich(0.2, 0.42, (roh.x + roh.y + roh.z) / 3))   // nur dunklen Boden aufhellen, heller würde grell
+        let g = roh * (1 + 0.75 * auf_) + V3(0.15, 0.03, 0.06) * auf_, du = dunst((A.1 + C.1) / 2)   // am Straßenrand heller, sonst fährt man durch Schwarz
         /* In engen Kehren klappt das Band innen über sich selbst und steht dann als Wand da: solche Stücke weglassen, darunter liegt das mittlere Gitter */
         let vorwaerts = { (u: V3, w: V3) in (w.x - u.x) * k.tx[i] + (w.z - u.z) * k.tz[i] }
         if vorwaerts(A.0, D.0) < k.ds * 0.5 || vorwaerts(B.0, C.0) < k.ds * 0.5 { continue }
@@ -214,7 +215,7 @@ func baueWelt(_ bahn: Bahn) -> Bauteile {
   } }
 
   /* Tore: am Ziel, am Fuß und auf der Kuppe des größten Anstiegs (halber Ring über der Straße) */
-  var tore: [(Double, UInt32)] = [(bahn.dist - 10, 0xf6f0e6)]
+  var tore: [(Double, UInt32)] = []; if bahn.id != "frei" { tore.append((bahn.dist - 10, 0xf6f0e6)) }   // die freie Fahrt hat kein Ziel
   if let haupt = anstiege(bahn).max(by: { $0.gain < $1.gain }) { tore += [(haupt.s, 0xffb347), (haupt.top, 0xff5c8a)] }
   for (s, hex) in tore where s > 0 && s < k.len {
     let (i, _) = stelle(k, s), m = V3(k.x[i], k.y[i], k.z[i]), t = V3(k.tx[i], 0, k.tz[i]), quer = V3(-k.tz[i], 0, k.tx[i]), f = farbe(hex), R = 7.0, d = 0.4, teile = 28
@@ -352,9 +353,11 @@ func baueHimmel() -> Himmelsteile {
   }
 
   private func weite() -> Double { max(1500, (k?.radius ?? 1000) * 2.1) }
-  private func an(_ s: Double) -> V3 { let k = k!, (i, f) = stelle(k, s); return V3(mische(k.x[i], k.x[i + 1], f), mische(k.y[i], k.y[i + 1], f) * sy, mische(k.z[i], k.z[i + 1], f)) }
-  private func tangente(_ s: Double) -> V3 { let k = k!, (i, f) = stelle(k, s); return simd_normalize(V3(mische(k.tx[i], k.tx[i + 1], f), (k.y[i + 1] - k.y[i]) / k.ds * sy, mische(k.tz[i], k.tz[i + 1], f))) }
-  private func kruemmung(_ s: Double) -> Double { let k = k!, (i, f) = stelle(k, min(s, k.len)); return mische(k.c[i], k.c[i + 1], f) }
+  private var rund = false   // freie Fahrt: die Schleife wiederholt sich
+  private func wo(_ s: Double) -> Double { let k = k!; return rund && k.len > 0 ? s.truncatingRemainder(dividingBy: k.len) : min(max(s, 0), k.len) }
+  private func an(_ s0: Double) -> V3 { let s = wo(s0); let k = k!, (i, f) = stelle(k, s); return V3(mische(k.x[i], k.x[i + 1], f), mische(k.y[i], k.y[i + 1], f) * sy, mische(k.z[i], k.z[i + 1], f)) }
+  private func tangente(_ s0: Double) -> V3 { let s = wo(s0); let k = k!, (i, f) = stelle(k, s); return simd_normalize(V3(mische(k.tx[i], k.tx[i + 1], f), (k.y[i + 1] - k.y[i]) / k.ds * sy, mische(k.tz[i], k.tz[i + 1], f))) }
+  private func kruemmung(_ s0: Double) -> Double { let s = wo(s0); let k = k!, (i, f) = stelle(k, min(s, k.len)); return mische(k.c[i], k.c[i + 1], f) }
   private func kreis() -> (V3, V3) {
     let k = k!, D = weite(), yM = (k.min[1] + k.max[1]) / 2 * sy
     let hoch = D * 0.27 + (k.max[1] - k.min[1]) * sy * 0.55   // bei viel Relief höher, sonst verdecken Berge die Runde
@@ -362,7 +365,7 @@ func baueHimmel() -> Himmelsteile {
   }
   private func verfolger(_ s: Double) -> (V3, V3) {
     let k = k!, t = tangente(s); var p = an(s) - t * 6.1; p.x += -t.z * 0.63; p.z += t.x * 0.63; p.y += 2.7
-    let y0 = p.y - 2.7 + t.y * 6.1, s2 = min(s + 22, k.len), t2 = tangente(s2); var l = an(s2); l.x += -t2.z * 0.95; l.z += t2.x * 0.95; l.y -= 2.6 + (l.y - y0) * 0.55
+    let y0 = p.y - 2.7 + t.y * 6.1, s2 = rund ? s + 22 : min(s + 22, k.len), t2 = tangente(s2); var l = an(s2); l.x += -t2.z * 0.95; l.z += t2.x * 0.95; l.y -= 2.6 + (l.y - y0) * 0.55
     if s2 - s < 22 { l += t2 * (22 - (s2 - s)) }
     return (p, l)
   }
@@ -370,7 +373,7 @@ func baueHimmel() -> Himmelsteile {
   /* Ein Bild: dt in Sekunden, z = Zustand der Fahrt */
   func bild(dt: Double, z: Zustand) {
     guard let k, bereit else { return }
-    orbit += dt * 0.06
+    orbit += dt * 0.06; rund = z.frei
     #if DEBUG
     bilder += 1; zeit += dt
     if zeit >= 5 { print("Welt:", Int((Double(bilder) / zeit).rounded()), "Bilder/s"); bilder = 0; zeit = 0 }
@@ -392,7 +395,7 @@ func baueHimmel() -> Himmelsteile {
       sy = 1
       /* zwischen den Takten (zehn pro Sekunde) weiterrollen, damit die Fahrt nicht ruckelt */
       if z.phase == .ride && !z.pause { sAnz += z.v * dt; sAnz += (z.s - sAnz) * nach(4) } else { sAnz = z.s }
-      let ss = min(max(sAnz, 0), k.len), (p, l) = verfolger(ss); camP += (p - camP) * nach(7); camL += (l - camL) * nach(9)
+      let ss = rund ? max(sAnz, 0) : min(max(sAnz, 0), k.len), (p, l) = verfolger(ss); camP += (p - camP) * nach(7); camL += (l - camL) * nach(9)
       zielSchub = 0; zielFov = 60 + min(12, max(0, z.v - 6)) * 1.5; zielRoll = min(0.22, max(-0.22, -kruemmung(ss + 6) * 22)); nahZ = 0.5; fernZ = 12000
     }
     land.scale = SIMD3<Float>(1, Float(sy), 1)
@@ -412,7 +415,7 @@ func baueHimmel() -> Himmelsteile {
     let geistDa = draussen && z.phase != .count && z.gs != nil
     rivale.wurzel.isEnabled = geistDa
     if draussen {
-      let lauf = z.phase == .ride && !z.pause ? dt : 0, s = z.phase == .count ? 0 : min(max(sAnz, 0), k.len)
+      let lauf = z.phase == .ride && !z.pause ? dt : 0, s = z.phase == .count ? 0 : rund ? max(sAnz, 0) : min(max(sAnz, 0), k.len)
       setze(ich, s, 2.1, lauf, z.phase == .done ? 0 : z.v, z.cad, z.grade)
       if let gs = z.gs, geistDa {
         if let a = gsVor, lauf > 0, gs != a { gv = mische(gv, max(0, min(25, (gs - a) / 0.1)), 0.2) }   // Tempo des Rivalen aus seinem Weg je Takt

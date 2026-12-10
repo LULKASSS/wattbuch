@@ -38,7 +38,7 @@ struct Wurzel: View {
       #endif
       #if DEBUG
       if ProcessInfo.processInfo.arguments.contains("-eckebild") {   // die Ecke zum Ansehen, wo es kein Bild-in-Bild gibt
-        EckeBild(z: m.z, name: m.runden.indices.contains(m.wahl) ? m.runden[m.wahl].name : "", bahn: m.bahn).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
+        EckeBild(z: m.z, name: m.titel, bahn: m.bahn).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
       }
       #endif
     }

@@ -194,3 +194,23 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   let (i, f) = stelle(k, rt.dist / 2)
   #expect(i == (k.n - 1) / 2 || i == (k.n - 1) / 2 - 1); #expect(f >= 0 && f < 1)
 }
+
+@Test func freieFahrtHatKeinEndeUndGehoertZuKeinerRunde_streckeStartetOhneCoach() {
+  var f = Fahrwerk(strecken: [kurzeStrecke(), freibahn()]), lauf = Lauf_()
+  let lang = bahn(freibahn()).dist
+  f.befehl(.wahl(streckeId: "frei", rev: false))
+  fahre(&f, sek: 6.5, &lauf) { _ in 150 }                  // lostreten startet, der Coach führt
+  #expect(f.zustand.phase == .ride && f.zustand.frei && f.zustand.coach && f.zustand.gs == nil)
+  fahre(&f, sek: lang / 8, &lauf) { _ in 330 }             // weiter als die Schleife lang ist
+  #expect(f.zustand.phase == .ride && f.zustand.s > lang && f.zustand.grade == 0)
+  f.befehl(.ende); fahre(&f, sek: 0.1, &lauf) { _ in 0 }
+  guard case let .fertig(r)? = lauf.journal.last else { Issue.record("keine Fahrt"); return }
+  #expect(r.name == "Freie Fahrt" && r.routeId == nil && r.route == nil && r.ganz == false && (r.dist?.last ?? 0) > lang)
+
+  f.befehl(.lobby)
+  f.befehl(.wahl(streckeId: "test-kurz", rev: false, coach: false))   // eine gewählte Strecke startet ohne Coach, er bleibt schaltbar
+  fahre(&f, sek: 12, &lauf) { _ in 0 }; fahre(&f, sek: 6.5, &lauf) { _ in 150 }
+  #expect(f.zustand.phase == .ride && !f.zustand.coach && !f.zustand.frei)
+  f.befehl(.coach); fahre(&f, sek: 0.1, &lauf) { _ in 150 }
+  #expect(f.zustand.coach)
+}

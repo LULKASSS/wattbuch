@@ -7,6 +7,8 @@ import WattbuchFunk
 @MainActor @Observable final class Modell {
   private(set) var z = Zustand()
   private(set) var runden: [Strecke] = []
+  enum Art { case frei, runde, test }
+  private(set) var art = Art.frei          // was beim Lostreten startet: freie Fahrt, die gewählte Runde oder der FTP-Test
   private(set) var wahl = 0
   private(set) var rev = false
   private(set) var rivaleDauer: Int?
@@ -31,6 +33,12 @@ import WattbuchFunk
   @ObservationIgnored private var warteschlange: [Ereignis] = []
   @ObservationIgnored private var hinweisBis = 0.0
   @ObservationIgnored private var grossBis = 0.0
+  @ObservationIgnored private var stehtSeit: Double?
+  @ObservationIgnored private var fertigSeit: Double?
+  @ObservationIgnored private let frei: Strecke
+  @ObservationIgnored private let test: Strecke
+  /* Name dessen, was gewählt ist oder gerade gefahren wird */
+  var titel: String { art == .frei ? frei.name : art == .test ? test.name : runden.indices.contains(wahl) ? runden[wahl].name : "" }
 
   init() {
     sim = ProcessInfo.processInfo.arguments.contains("-sim")
@@ -48,17 +56,22 @@ import WattbuchFunk
     var strecken = speicher.strecken()
     if strecken.isEmpty { strecken = GEN_START.map { erzeuge($0.0, seed: $0.1) }; strecken.forEach(speicher.streckeSpeichern) }   // erster Start: drei erzeugte Runden
     if !strecken.contains(where: { $0.test == true }) { let t = testbahn(); strecken.append(t); speicher.streckeSpeichern(t) }
+    if !strecken.contains(where: { $0.frei == true }) { let f = freibahn(); strecken.append(f); speicher.streckeSpeichern(f) }
+    frei = strecken.first { $0.frei == true }!; test = strecken.first { $0.test == true }!
     werk = Fahrwerk(werte: speicher.werte(), strecken: strecken)
     if sim { quelle = SimGeraete(); geraete = nil } else { let g = Geraete(); quelle = g; geraete = g }
-    runden = strecken.filter { $0.test != true }.sorted { $0.dist < $1.dist }
+    runden = strecken.filter { $0.test != true && $0.frei != true }.sorted { $0.dist < $1.dist }
     /* Lag ein Journal herum: war es eben erst (Absturz mitten in der Fahrt), läuft die Fahrt weiter, sonst wird sie gerettet */
     if let j = speicher.journalLesen() {
       let ende = (datum(j.kopf.start) ?? .distantPast).addingTimeInterval(Double(j.sek.count) + 900)
       if !j.sek.isEmpty && ende > Date() { werk.setzeFort(j.kopf, j.sek) } else { speicher.journalRetten() }
     }
-    /* Vorn steht die Runde, die zuletzt gefahren wurde, in ihrer Richtung */
+    /* Unter den Runden steht die vorn, die zuletzt gefahren wurde, in ihrer Richtung. Gewählt ist aber die freie Fahrt:
+       aufsteigen, lostreten, der Coach führt (Wunsch von Lukas, 10.12.2026). */
     let letzte = speicher.fahrten().last { f in runden.contains { $0.id == f.routeId } }
-    waehle(runden.firstIndex { $0.id == letzte?.routeId } ?? 0, rev: letzte?.rev ?? false)
+    wahl = runden.firstIndex { $0.id == letzte?.routeId } ?? 0; rev = letzte?.rev ?? false
+    profile = runden.map { WattbuchKern.bahn($0, rev: false) }
+    waehleFrei()
     geraete?.starte()
     Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takt() } }
   }
@@ -71,14 +84,18 @@ import WattbuchFunk
     if let e = strava.meldet { warteschlange.append(e); strava.gezeigt() }
     quelle.steuere(grade: aus.grade, erg: aus.erg)
     let neu = werk.zustand
-    if neu.streckeId != z.streckeId || neu.rev != z.rev || bahn == nil { bahn = werk.rt ?? runden.indices.contains(wahl).then { WattbuchKern.bahn(runden[wahl], rev: rev) } }
+    if neu.streckeId != z.streckeId || neu.rev != z.rev || bahn == nil { bahn = werk.rt ?? bahn }
+    /* Niemand drückt am Ende einen Knopf, wenn nur die Ecke läuft: Nach zehn Minuten Stillstand endet die Fahrt von selbst
+       (die stehende Zeit zählt ohnehin nicht), fünf Minuten später steht wieder die Lobby da und der nächste Tritt startet neu. */
+    if neu.phase == .ride && neu.pause && neu.auto { if let s = stehtSeit { if jetzt - s > 600 { stehtSeit = nil; werk.befehl(.ende) } } else { stehtSeit = jetzt } } else { stehtSeit = nil }
+    if neu.phase == .done { if let s = fertigSeit { if jetzt - s > 300 { fertigSeit = nil; werk.befehl(.lobby) } } else { fertigSeit = jetzt } } else { fertigSeit = nil }
     if neu != z { z = neu }
     if namen != quelle.namen { namen = quelle.namen }
     if let g = geraete, funde != g.funde { funde = g.funde }
     zeige(aus.ereignisse, jetzt)
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
-    if ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: runden.indices.contains(wahl) ? runden[wahl].name : "", bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
+    if ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
     #if canImport(UIKit)
     let wach = z.phase == .ride || z.phase == .count
     if UIApplication.shared.isIdleTimerDisabled != wach { UIApplication.shared.isIdleTimerDisabled = wach }   // kein Bildschirmschoner in der Fahrt
@@ -96,7 +113,7 @@ import WattbuchFunk
   func befehl(_ b: Befehl) { werk.befehl(b); z = werk.zustand }
   func waehle(_ i: Int, rev r: Bool? = nil) {
     guard !runden.isEmpty, z.phase == .lobby else { return }
-    wahl = (i % runden.count + runden.count) % runden.count; rev = r ?? rev
+    art = .runde; wahl = (i % runden.count + runden.count) % runden.count; rev = r ?? rev
     bahn = WattbuchKern.bahn(runden[wahl], rev: rev)
     if profile.count != runden.count { profile = runden.map { WattbuchKern.bahn($0, rev: false) } }
     if let b = bahn {
@@ -105,13 +122,28 @@ import WattbuchFunk
       minuten = Int(runde(min / 5) * 5)
     }
     merkeVorwissen()
-    werk.befehl(.wahl(streckeId: runden[wahl].id, rev: rev))
+    werk.befehl(.wahl(streckeId: runden[wahl].id, rev: rev, coach: false))   // eine gewählte Strecke fährt man ohne Coach, er lässt sich in der Fahrt zuschalten
   }
-  func losfahren() { guard runden.indices.contains(wahl) else { return }; befehl(.start(streckeId: runden[wahl].id, rev: rev)) }
+  func waehleFrei() {
+    guard z.phase == .lobby else { return }
+    art = .frei; bahn = WattbuchKern.bahn(frei); minuten = nil; rivaleDauer = nil
+    werk.befehl(.wahl(streckeId: frei.id, rev: false))
+  }
+  func waehleTest() {
+    guard z.phase == .lobby else { return }
+    art = .test; bahn = WattbuchKern.bahn(test); minuten = nil; rivaleDauer = nil
+    werk.befehl(.wahl(streckeId: test.id, rev: false))
+  }
+  func losfahren() {
+    switch art {
+    case .frei: befehl(.start(streckeId: frei.id, rev: false))
+    case .test: befehl(.test)
+    case .runde: if runden.indices.contains(wahl) { befehl(.start(streckeId: runden[wahl].id, rev: rev, coach: false)) }
+    }
+  }
   private func merkeVorwissen() {
-    guard runden.indices.contains(wahl) else { return }
+    guard art == .runde, runden.indices.contains(wahl) else { return }
     let v = speicher.vorwissen(runden[wahl], rev: rev)
     werk.vorwissen[Fahrwerk.schluessel(runden[wahl].id, rev)] = v; rivaleDauer = v.rivale?.dauer
   }
 }
-private extension Bool { func then<T>(_ f: () -> T) -> T? { self ? f() : nil } }

@@ -35,7 +35,7 @@ public struct Fahrwerk: Sendable {
     public var grade = 0.0              // an die Rolle, schon mit Steigungsstärke
     public var erg: Double?             // Watt halten: Zielleistung statt Steigung
   }
-  public struct Wahl: Sendable { public var id: String; public var rev: Bool; public var basis: Double?; public var oben: Double? }
+  public struct Wahl: Sendable { public var id: String; public var rev: Bool; public var basis: Double?; public var oben: Double?; public var coach = true }
 
   public var werte: Werte { didSet { if phase == .lobby || phase == .done { basis = grundleistung(werte.ftp); hand = basis } } }
   public var strecken: [Strecke]
@@ -49,7 +49,7 @@ public struct Fahrwerk: Sendable {
   private var climbs: [Anstieg] = []
   private var startISO = "", t = 0.0, s = 0.0, v = 0.0, up = 0.0, lastAlt: Double?
   private var coach = true, basis = 140.0, hand = 140.0, obenMal = 1.3, co: Coach?
-  private var halten = false, test: Rampe?, stufe = 0
+  private var halten = false, test: Rampe?, stufe = 0, frei = false
   private var rivale: Rivale?, vorn = false
   private var segs: [(seg: Segment, best: Double?, n: Int)] = [], bestzeiten = 0
   private var gesagt = Set<String>(), ergebnis: Ergebnis?
@@ -72,22 +72,25 @@ public struct Fahrwerk: Sendable {
     if !coach { return hand }
     guard co != nil, phase != .lobby else { return basis }
     co!.basis = basis; co!.oben = basis * obenMal
-    return co!.ziel(s, t)
+    return co!.ziel(ort, t)
   }
 
+  /* Stelle auf der Bahn: in der freien Fahrt wiederholt sich die Schleife */
+  private var ort: Double { frei && rt != nil && rt!.dist > 0 ? s.truncatingRemainder(dividingBy: rt!.dist) : s }
+
   /* ---------- Start, Ende ---------- */
-  private mutating func start(_ id: String, _ rev: Bool, durchTritt: Bool, basis b: Double? = nil, oben: Double? = nil, alsTest: Bool = false) {
+  private mutating func start(_ id: String, _ rev: Bool, durchTritt: Bool, basis b: Double? = nil, oben: Double? = nil, alsTest: Bool = false, mitCoach: Bool = true) {
     guard let st = strecken.first(where: { $0.id == id }), phase == .lobby else { return }
     if st.test == true && !alsTest { starteTest(durchTritt: durchTritt); return }
     let bahn = bahn(st, rev: rev)
-    rt = bahn; climbs = anstiege(bahn)
-    phase = .count; count = 3; self.durchTritt = durchTritt; rec = Aufnahme(); t = 0; s = 0; up = 0; lastAlt = eleAt(bahn, 0); coach = true
-    basis = (b ?? 0) >= 60 ? b! : grundFuer(werte.ftp, minuten: fahrzeit(bahn, 0, bahn.dist, grundleistung(werte.ftp), masse) / 60)
+    rt = bahn; climbs = anstiege(bahn); frei = st.frei == true
+    phase = .count; count = 3; self.durchTritt = durchTritt; rec = Aufnahme(); t = 0; s = 0; up = 0; lastAlt = eleAt(bahn, 0); coach = mitCoach
+    basis = (b ?? 0) >= 60 ? b! : grundFuer(werte.ftp, minuten: frei ? 60 : fahrzeit(bahn, 0, bahn.dist, grundleistung(werte.ftp), masse) / 60)   // freie Fahrt: Niveau wie für eine Stunde
     halten = werte.erg != false; test = nil; stufe = 0; vorn = false; gesagt = []; ergebnis = nil; bestzeiten = 0; mitN = -1
     /* Segmente der Runde mit der bisherigen Bestzeit aus allen früheren Versuchen */
     let w = vorwissen[Fahrwerk.schluessel(id, rev)]
     segs = segmente(bahn).filter { $0.art == .anstieg }.map { seg in let v = versuche(seg, w?.laeufe ?? []); return (seg, v.first?.zeit, v.count) }
-    rivale = w?.rivale
+    rivale = frei ? nil : w?.rivale
     obenMal = (b ?? 0) > 0 && (oben ?? 0) > (b ?? 0) ? oben! / b! : 1.3
     co = Coach(bahn, ftp: werte.ftp, m: masse, basis: basis, oben: basis * obenMal)
     hand = basis; abbruch = CountAbbruch()
@@ -112,12 +115,12 @@ public struct Fahrwerk: Sendable {
     if n < 10 { aus.journal.append(.weg); ergebnis = nil; test = nil; phase = .lobby; return }
     func falls(_ a: [Double]) -> [Double]? { a.contains { $0 > 0 } ? a : nil }
     var ganzGefahren = ganzeRunde
-    let name = rt.name + (rt.rev ? " (umgekehrt)" : "")
+    let name = rt.name + (rt.rev ? " (umgekehrt)" : ""), ohneRunde = test != nil || frei   // gehört zu keiner Strecke
     let ms = Int(((datum(startISO) ?? Date()).timeIntervalSince1970 * 1000).rounded())
     var r = Fahrt(id: "r\(ms)" + String((0..<4).map { _ in "0123456789abcdefghijklmnopqrstuvwxyz".randomElement()! }), start: startISO, name: name,
                   p: R.p, hr: falls(R.hr), cad: falls(R.cad), spd: falls(R.spd), dist: falls(R.dist), alt: R.alt.contains { $0 != nil } ? R.alt : nil,
-                  route: test != nil ? nil : name, gain: runde(up), trainer: letzter.rolleAn, ftp: werte.ftp, weight: werte.weight,
-                  routeId: test != nil ? nil : rt.id, rev: rt.rev, ganz: ganzeRunde && test == nil, app: "neu")
+                  route: ohneRunde ? nil : name, gain: runde(up), trainer: letzter.rolleAn, ftp: werte.ftp, weight: werte.weight,
+                  routeId: ohneRunde ? nil : rt.id, rev: rt.rev, ganz: ganzeRunde && !ohneRunde, app: "neu")
     /* FTP-Test: 75 % der besten Minute, hängt an der Fahrt und gilt gleich als neue FTP */
     var e = Ergebnis(zeit: n, ganz: false, km: s / 1000, hm: runde(up), avgW: runde(schnitt(R.p)))
     if test != nil {
@@ -135,10 +138,10 @@ public struct Fahrwerk: Sendable {
   public mutating func setzeFort(_ kopf: Fahrtkopf, _ sekunden: [Sekunde]) {
     guard !sekunden.isEmpty, let st = strecken.first(where: { $0.id == kopf.streckeId }) else { return }
     let bahn = bahn(st, rev: kopf.rev)
-    rt = bahn; climbs = anstiege(bahn)
+    rt = bahn; climbs = anstiege(bahn); frei = st.frei == true
     co = Coach(bahn, ftp: werte.ftp, m: masse, basis: basis, oben: basis * obenMal)
     rec = Aufnahme(); for x in sekunden { rec.haengeAn(x) }
-    startISO = kopf.start; t = Double(rec.n); s = rec.dist.last ?? 0; v = (rec.spd.last ?? 0) / 3.6; lastAlt = eleAt(bahn, s); phase = .ride; up = 0
+    startISO = kopf.start; t = Double(rec.n); s = rec.dist.last ?? 0; v = (rec.spd.last ?? 0) / 3.6; lastAlt = eleAt(bahn, ort); phase = .ride; up = 0
     halten = werte.erg != false; coach = true; hand = basis
     for i in 1..<max(1, rec.n) { if let a = rec.alt[i - 1], let b = rec.alt[i], b > a { up += b - a } }
   }
@@ -146,8 +149,8 @@ public struct Fahrwerk: Sendable {
   /* ---------- Befehle der Oberfläche ---------- */
   public mutating func befehl(_ b: Befehl) {
     switch b {
-    case let .wahl(id, rev, basis, oben): wahl = Wahl(id: id, rev: rev, basis: basis, oben: oben)
-    case let .start(id, rev, basis, oben): start(id, rev, durchTritt: false, basis: basis, oben: oben)
+    case let .wahl(id, rev, basis, oben, coach): wahl = Wahl(id: id, rev: rev, basis: basis, oben: oben, coach: coach)
+    case let .start(id, rev, basis, oben, coach): start(id, rev, durchTritt: false, basis: basis, oben: oben, mitCoach: coach)
     case .test: starteTest()
     case .halten:
       if phase == .ride && test == nil { halten.toggle(); sag(Ereignis(.hinweis, kopf: "Watt halten", halten ? "An · die Rolle hält das Ziel" : "Aus · du spürst die Steigung", ms: 2600)) }
@@ -207,22 +210,22 @@ public struct Fahrwerk: Sendable {
     letzter = e
     let dt = min(max(roh, 0), 2), pow = e.watt, m = masse
     let faehrt = phase == .ride && !rec.pause
-    let grade = rt != nil && phase != .lobby ? gradeAt(rt!, s) : 0
+    let grade = rt != nil && phase != .lobby ? gradeAt(rt!, ort) : 0
     /* Physik in kleinen Schritten */
     var rest = dt
     while rest > 1e-6 {
       let h = min(0.25, rest); rest -= h
-      v = pow == nil ? 0 : schritt(v, pow!, phase == .lobby || rt == nil ? 0 : gradeAt(rt!, s), m, h)
+      v = pow == nil ? 0 : schritt(v, pow!, phase == .lobby || rt == nil ? 0 : gradeAt(rt!, ort), m, h)
       if faehrt, let rt {
-        s = min(rt.dist, s + v * h); t += h
-        let alt = eleAt(rt, s)
+        s = frei ? s + v * h : min(rt.dist, s + v * h); t += h
+        let alt = eleAt(rt, ort)
         if let l = lastAlt, alt > l { up += alt - l }
         lastAlt = alt
       }
     }
     switch phase {
     case .lobby:
-      if e.rolleAn && tritt.tritt(pow, e.kadenz, dt), let w = wahl { start(w.id, w.rev, durchTritt: true, basis: w.basis, oben: w.oben) }
+      if e.rolleAn && tritt.tritt(pow, e.kadenz, dt), let w = wahl { start(w.id, w.rev, durchTritt: true, basis: w.basis, oben: w.oben, mitCoach: w.coach) }
     case .count:
       count -= dt
       if durchTritt && abbruch.pruefe(e.wattJetzt, dt) { phase = .lobby; test = nil }
@@ -231,7 +234,7 @@ public struct Fahrwerk: Sendable {
       guard let rt else { break }
       /* eine Zeile pro gefahrener Sekunde */
       while phase == .ride && !rec.pause && rec.n < Int(t.rounded(.down)) {
-        let x = Sekunde(p: e.wattSekunde, hr: e.puls ?? 0, cad: e.kadenz ?? 0, spd: runde(v * 36) / 10, dist: runde(s * 10) / 10, alt: runde(eleAt(rt, s) * 10) / 10)
+        let x = Sekunde(p: e.wattSekunde, hr: e.puls ?? 0, cad: e.kadenz ?? 0, spd: runde(v * 36) / 10, dist: runde(s * 10) / 10, alt: runde(eleAt(rt, ort) * 10) / 10)
         let folge = rec.sekunde(x)
         aus.journal.append(.sekunde(x))
         co?.sekunde(x.p)
@@ -248,7 +251,7 @@ public struct Fahrwerk: Sendable {
       sek += dt
       if sek >= 1 { sek = 0; _ = rec.warte(pow) }
       if phase == .ride && !rec.pause && test == nil { meldungen() }
-      if phase == .ride && s >= rt.dist { ende(true) }
+      if phase == .ride && !frei && s >= rt.dist { ende(true) }
     case .done: break
     }
     /* Steigung an die Rolle (mit Steigungsstärke), in der Lobby flach. Watt halten: die Rolle regelt auf das Ziel. */
@@ -274,12 +277,13 @@ public struct Fahrwerk: Sendable {
     var z = Zustand()
     z.phase = phase; z.pause = rec.pause; z.auto = rec.auto; z.geraete = e.stand
     z.w = e.watt; z.hr = e.puls; z.cad = e.kadenz; z.v = v; z.s = s; z.t = t; z.up = up
-    z.grade = rt != nil && phase != .lobby ? gradeAt(rt!, s) : 0
+    z.grade = rt != nil && phase != .lobby ? gradeAt(rt!, ort) : 0
     z.ziel = ziel(); z.coach = coach; z.basis = basis; z.ftp = werte.ftp; z.count = max(0, count)
     z.warm = ride && coach && test == nil ? co?.rest(t) ?? 0 : 0
     z.mittel = ride || phase == .done ? mittel() : Zustand.Mittel()
     z.halten = halten && phase != .lobby
     z.testStufe = test != nil && phase != .lobby ? test!.stufe(t) + 1 : nil
+    z.frei = frei && phase != .lobby
     z.streckeId = phase != .lobby ? rt?.id : nil; z.rev = rt?.rev ?? false
     if let rv = rivale { z.rivaleStart = rv.start; if ride { z.gs = rv.ort(t); z.gap = t - rv.wann(s) } }
     z.ergebnis = ergebnis

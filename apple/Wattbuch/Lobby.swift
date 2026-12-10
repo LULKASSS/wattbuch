@@ -8,13 +8,22 @@ struct Lobby: View {
   @FocusState private var fokus: Int?
   var body: some View {
     GeometryReader { g in
-      let h = mass(g.size), st = m.runden.indices.contains(m.wahl) ? m.runden[m.wahl] : nil
+      let h = mass(g.size), st = m.art == .runde && m.runden.indices.contains(m.wahl) ? m.runden[m.wahl] : nil
       VStack(alignment: .leading, spacing: 0) {
         HStack {
           Spacer()
           Button { blatt = true } label: { GeraeteZeile() }.buttonStyle(Zeilenknopf())
         }
         Spacer(minLength: 0)
+        if m.art == .frei {
+          Text("Coach").schild(h * 0.02)
+          Text(m.titel).gross(h * 0.15).lineLimit(1).minimumScaleFactor(0.5).shadow(color: .black.opacity(0.35), radius: h * 0.02)
+          HStack(alignment: .top, spacing: h * 0.05) { Stapel(wert: fmt(m.z.ziel), einheit: "Watt Niveau", h: h); Stapel(wert: fmt(m.z.ftp), einheit: "FTP", h: h) }.padding(.top, h * 0.01)
+        } else if m.art == .test {
+          Text("Rampe · jede Minute 20 Watt mehr").schild(h * 0.02)
+          Text(m.titel).gross(h * 0.15).lineLimit(1).minimumScaleFactor(0.5).shadow(color: .black.opacity(0.35), radius: h * 0.02)
+          HStack(alignment: .top, spacing: h * 0.05) { Stapel(wert: fmt(max(100, m.z.ftp / 2)), einheit: "Watt zum Start", h: h); Stapel(wert: fmt(m.z.ftp), einheit: "FTP bisher", h: h) }.padding(.top, h * 0.01)
+        }
         if let st {
           Text(m.rev ? "Runde · andersherum" : "Runde").schild(h * 0.02)
           Text(st.name).gross(h * 0.15).lineLimit(1).minimumScaleFactor(0.5).shadow(color: .black.opacity(0.35), radius: h * 0.02)
@@ -36,6 +45,15 @@ struct Lobby: View {
         ScrollViewReader { rolle in
           ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: h * 0.016) {
+              Button { if fokus == -1 || m.art == .frei { m.losfahren() } else { m.waehleFrei() } } label: {
+                VStack(alignment: .leading, spacing: h * 0.004) {
+                  Text("Freie Fahrt").font(.manrope(h * 0.028, .bold)).lineLimit(1)
+                  Text("Coach führt").font(.manrope(h * 0.02, .medium)).opacity(0.8)
+                  Rectangle().fill(Farbe.hell).frame(height: max(2, h * 0.002)).frame(height: h * 0.055, alignment: .bottom).padding(.top, h * 0.008)
+                }
+                .frame(width: h * 0.22, alignment: .leading)
+              }
+              .buttonStyle(Rundenknopf(h: h, gewaehlt: m.art == .frei)).focused($fokus, equals: -1).id(-1)
               ForEach(Array(m.runden.enumerated()), id: \.element.id) { i, r in
                 Button { if fokus == i { m.losfahren() } else { m.waehle(i) } } label: {
                   VStack(alignment: .leading, spacing: h * 0.004) {
@@ -45,9 +63,18 @@ struct Lobby: View {
                   }
                   .frame(width: h * 0.3, alignment: .leading)
                 }
-                .buttonStyle(Rundenknopf(h: h, gewaehlt: i == m.wahl)).focused($fokus, equals: i).id(i)
+                .buttonStyle(Rundenknopf(h: h, gewaehlt: m.art == .runde && i == m.wahl)).focused($fokus, equals: i).id(i)
               }
-              Button(m.rev ? "Andersherum ✓" : "Andersherum") { m.waehle(m.wahl, rev: !m.rev) }.buttonStyle(Knopf(h: h)).padding(.leading, h * 0.02)
+              Button { if fokus == -2 || m.art == .test { m.losfahren() } else { m.waehleTest() } } label: {
+                VStack(alignment: .leading, spacing: h * 0.004) {
+                  Text("FTP-Test").font(.manrope(h * 0.028, .bold)).lineLimit(1)
+                  Text("bis nichts mehr geht").font(.manrope(h * 0.02, .medium)).opacity(0.8)
+                  HStack(alignment: .bottom, spacing: h * 0.004) { ForEach(0..<9, id: \.self) { i in Rectangle().fill(Farbe.hell.opacity(0.85)).frame(width: h * 0.012, height: h * 0.055 * CGFloat(i + 2) / 10) } }.frame(height: h * 0.055, alignment: .bottom).padding(.top, h * 0.008)
+                }
+                .frame(width: h * 0.22, alignment: .leading)
+              }
+              .buttonStyle(Rundenknopf(h: h, gewaehlt: m.art == .test)).focused($fokus, equals: -2).id(-2)
+              if m.art == .runde { Button(m.rev ? "Andersherum ✓" : "Andersherum") { m.waehle(m.wahl, rev: !m.rev) }.buttonStyle(Knopf(h: h)).padding(.leading, h * 0.02) }
               Button("Geräte") { blatt = true }.buttonStyle(Knopf(h: h))
               #if os(iOS)
               if !m.strava.verbunden && !m.sim { Button("Strava") { m.strava.verbinden() }.buttonStyle(Knopf(h: h)) }
@@ -55,14 +82,18 @@ struct Lobby: View {
             }
             .padding(.vertical, h * 0.02).padding(.horizontal, h * 0.012)
           }
-          .onChange(of: fokus) { _, i in if let i, i != m.wahl { m.waehle(i) }; if let i { withAnimation { rolle.scrollTo(i, anchor: .center) } } }
+          .onChange(of: fokus) { _, i in
+            guard let i else { return }
+            if i == -1 { if m.art != .frei { m.waehleFrei() } } else if i == -2 { if m.art != .test { m.waehleTest() } } else if m.art != .runde || i != m.wahl { m.waehle(i) }
+            withAnimation { rolle.scrollTo(i, anchor: .center) }
+          }
         }
         .padding(.horizontal, -h * 0.012)
       }
       .compositingGroup().shadow(color: .black.opacity(0.45), radius: h * 0.018, y: h * 0.005)   // hebt alles von der Welt ab
       .padding(.horizontal, g.size.width * 0.05).padding(.vertical, g.size.height * 0.05)
     }
-    .defaultFocus($fokus, m.wahl)
+    .defaultFocus($fokus, m.art == .frei ? -1 : m.art == .test ? -2 : m.wahl)
     .fullScreenCover(isPresented: $blatt) { GeraeteBlatt() }
     .onAppear { if let g = m.geraete, g.gemerkt[.rolle] == nil { blatt = true } }   // erster Start: gleich die Rolle wählen
   }

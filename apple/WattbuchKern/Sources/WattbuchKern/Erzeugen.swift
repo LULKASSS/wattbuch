@@ -52,6 +52,14 @@ public func testbahn() -> Strecke {
   return Strecke(id: "ftptest", name: "FTP-Test", dist: 40000, step: 25, gain: 0, ele: Array(repeating: 100, count: n), line: line, test: true)
 }
 
+/* Freie Fahrt (nur Apple): eine flache Schleife, die sich wiederholt, solange getreten wird. Der Weg ist der einer
+   erzeugten Runde, damit es in der Welt Kurven gibt; die Höhe bleibt gleich. Keine Runde der Lobby. */
+public func freibahn() -> Strecke {
+  var r = erzeuge(.flach, seed: 97, km: 16)
+  r.id = "frei"; r.name = "Freie Fahrt"; r.gain = 0; r.ele = Array(repeating: 180, count: r.ele.count); r.gen = nil; r.frei = true
+  return r
+}
+
 /* Strecke zu einer Fahrt, von der nur Höhe über Strecke bekannt ist (keine Orte): die Höhen sind die der Fahrt,
    der Weg ist eine erzeugte Schleife in der gefahrenen Länge. nil, wenn die Fahrt zu kurz blieb. */
 public func ausFahrt(_ name: String, _ hoehe: [[Double]], seed: Int) -> Strecke? {

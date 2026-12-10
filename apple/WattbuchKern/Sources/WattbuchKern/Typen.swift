@@ -17,9 +17,10 @@ public struct Strecke: Codable, Sendable, Equatable, Identifiable {
   public var teil: Teil?             // Teilrunde: Abschnitt einer langen Strecke
   public var plan: Bool?             // für einen Tag der Saison angelegt und noch nie gefahren
   public var test: Bool?             // flache Bahn für den FTP-Test, keine Runde der Lobby
+  public var frei: Bool?             // freie Fahrt: flache Schleife ohne Ende, keine Runde der Lobby
 
-  public init(id: String, name: String, dist: Double, step: Double? = 25, gain: Double, ele: [Double], line: [[Double]], gen: String? = nil, test: Bool? = nil) {
-    self.id = id; self.name = name; self.dist = dist; self.step = step; self.gain = gain; self.ele = ele; self.line = line; self.gen = gen; self.test = test
+  public init(id: String, name: String, dist: Double, step: Double? = 25, gain: Double, ele: [Double], line: [[Double]], gen: String? = nil, test: Bool? = nil, frei: Bool? = nil) {
+    self.id = id; self.name = name; self.dist = dist; self.step = step; self.gain = gain; self.ele = ele; self.line = line; self.gen = gen; self.test = test; self.frei = frei
   }
 }
 
@@ -110,6 +111,7 @@ public struct Zustand: Sendable, Equatable {
   public var mittel = Mittel()       // Schnitt der Fahrt bis hierher
   public var halten = false          // die Rolle hält die Zielleistung
   public var testStufe: Int?         // FTP-Test läuft
+  public var frei = false            // freie Fahrt: kein Ziel in Metern, die Schleife wiederholt sich
   public var count = 0.0
   public var streckeId: String?
   public var rev = false
@@ -130,8 +132,8 @@ public struct Ereignis: Sendable, Equatable {
 }
 
 public enum Befehl: Sendable {
-  case start(streckeId: String, rev: Bool, basis: Double? = nil, oben: Double? = nil)
-  case wahl(streckeId: String, rev: Bool, basis: Double? = nil, oben: Double? = nil)
+  case start(streckeId: String, rev: Bool, basis: Double? = nil, oben: Double? = nil, coach: Bool = true)
+  case wahl(streckeId: String, rev: Bool, basis: Double? = nil, oben: Double? = nil, coach: Bool = true)   // coach = ob er beim Start führt (in der Fahrt jederzeit schaltbar)
   case test, halten, abbruch, ende, lobby, coach
   case pause(an: Bool? = nil)
   case stufe(Double)
