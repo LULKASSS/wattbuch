@@ -214,3 +214,8 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Die Rolle war beim Lostreten sofort zu schwer. `Fahrwerk`: Mit „Watt halten“ verlangt sie nach Start und Pause erst die Hälfte und steigt in 15 s aufs Ziel (`anlaufS`); unter 60 Umdrehungen gibt sie im selben Maß nach (bis zur Hälfte). Nie unter 60 W, nicht im FTP-Test. Die Anzeige zeigt das volle Ziel. Nur in Swift, die Mac-App regelt wie bisher. Mit echter Rolle nicht geprüft.
 - Fahrt-Anzeige: Das Ziel steht im Tacho direkt unter der Wattzahl („Coach 185 W“, bernstein), oben rechts nur noch Uhr, Niveau und Schalter.
 - Ecke: links Watt, daran das Ziel, rechts ein Viereck aus km, km/h (aktuell), Ø W und Steigung.
+
+## Ecke rund und halb durchsichtig (Versuch, Wunsch von Lukas, 10.12.2026)
+- Der Videostrom der Ecke ist jetzt HEVC mit Alphakanal (`Sendung.durchsichtig`), das Bild hat runde Ecken und einen halb durchsichtigen Hintergrund. Scheitert Kodierer, Schreiber oder Spieler daran, geht es von selbst deckend mit H.264 weiter wie zuvor; `-eckedeckend` erzwingt das.
+- Simulator (`-sendung -eckeoben`): die Welt scheint durch, Ecken rund. Echtes Apple TV: Kodierer, Strom und Spieler laufen damit, Verzug wie vorher (2,2 s).
+- Offen, sieht nur Lukas: ob das Bild-in-Bild-Fenster des Systems die Durchsicht zeigt oder schwarz hinterlegt. Bei Schwarz zurück auf deckend.

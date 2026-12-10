@@ -21,6 +21,7 @@ import MediaPlayer
   private let schicht: AVPlayerLayer
   private let sendung = Sendung()
   private var laeuft = false
+  private var ohneBild = 0
   private var stelle = -1.0, stelleSeit = 0.0, gespielt = 0.0, neustarts = 0, wartetAufStrom = false
   private var sitzung: MPNowPlayingSession?
   #else
@@ -44,6 +45,7 @@ import MediaPlayer
     #endif
     super.init()
     schicht.videoGravity = .resizeAspect
+    schicht.isOpaque = false; schicht.backgroundColor = UIColor.clear.cgColor
     moeglich = AVPictureInPictureController.isPictureInPictureSupported() || ProcessInfo.processInfo.arguments.contains("-sendung")   // -sendung: Videostrom auch im Simulator, zum Prüfen
     guard moeglich else { return }
     do {
@@ -105,7 +107,11 @@ import MediaPlayer
     if wartetAufStrom { if sendung.bereit { wartetAufStrom = false; spiele(); print("Ecke: Spieler neu (Sendung)") }; return }
     let it = spieler.currentItem, t = it?.currentTime().seconds ?? -1
     if t != stelle { stelle = t; stelleSeit = jetzt }
-    if (it == nil || it?.status == .failed || jetzt - stelleSeit > 4) && jetzt - gespielt > 5 { neustarts += 1; spiele(); print("Ecke: Spieler neu") }
+    if (it == nil || it?.status == .failed || jetzt - stelleSeit > 4) && jetzt - gespielt > 5 {
+      /* Spielt er das Video mit Durchsicht nicht, geht es deckend weiter wie früher */
+      if sendung.durchsichtig { ohneBild += 1; if ohneBild >= 2 { print("Ecke: ohne Durchsicht (Spieler)"); sendung.ohneDurchsicht(); wartetAufStrom = true; gespielt = jetzt; return } }
+      neustarts += 1; spiele(); print("Ecke: Spieler neu")
+    }
   }
   #endif
   /* an = die Ecke soll zu sehen sein (Rolle verbunden) */
@@ -134,8 +140,13 @@ import MediaPlayer
   }
   /* Ein neues Bild der Anzeige */
   func zeige(_ z: Zustand, name: String, bahn: Bahn?) {
-    let r = ImageRenderer(content: EckeBild(z: z, name: name, bahn: bahn))
-    r.scale = 1
+    #if os(tvOS)
+    let glasig = sendung.durchsichtig
+    #else
+    let glasig = false
+    #endif
+    let r = ImageRenderer(content: EckeBild(z: z, name: name, bahn: bahn, durchsichtig: glasig))
+    r.scale = 1; r.isOpaque = false
     guard let bild = r.cgImage, let pb = Ecke.pixel(bild) else { leer += 1; return }
     #if os(tvOS)
     sendung.bild(pb)
@@ -181,6 +192,7 @@ import MediaPlayer
     CVPixelBufferLockBaseAddress(pb, [])
     let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: bild.width, height: bild.height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    ctx?.clear(CGRect(x: 0, y: 0, width: bild.width, height: bild.height))   // der Speicher ist nicht leer, und das Bild hat durchsichtige Stellen
     ctx?.draw(bild, in: CGRect(x: 0, y: 0, width: bild.width, height: bild.height))
     CVPixelBufferUnlockBaseAddress(pb, [])
     return pb
@@ -240,6 +252,13 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   var bereit: Bool { schloss.withLock { stuecke.count >= 10 } }
   /* seit drei Sekunden kein neues Stück */
   var stockt: Bool { schloss.withLock { CACurrentMediaTime() - stueckUm > 3 } }
+  /* Versuch (Wunsch von Lukas, 10.12.2026: runde Ecken, Glas): Video mit Durchsicht (HEVC mit Alphakanal). Geht der
+     Kodierer, der Schreiber oder der Spieler damit nicht, läuft die Ecke deckend mit H.264 wie zuvor. Ob das Fenster
+     des Systems die Durchsicht zeigt, sieht man nur am echten Apple TV. */
+  private var alpha = !ProcessInfo.processInfo.arguments.contains("-eckedeckend")
+  private var fehlKodiert = 0
+  var durchsichtig: Bool { schloss.withLock { alpha } }
+  func ohneDurchsicht() { schloss.withLock { alpha = false; neuNoetig = true } }
   /* von vorn: neuer Kodierer, neuer Schreiber, leere Liste (geschieht im Takt der Sendung) */
   func neu() { schloss.withLock { neuNoetig = true } }
   var laeuftSeit: Double { CACurrentMediaTime() - start }
@@ -258,6 +277,20 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   }
   private func baueKodierer() {
     var vt: VTCompressionSession?
+    if durchsichtig {
+      VTCompressionSessionCreate(allocator: nil, width: Int32(EckeBild.groesse.width), height: Int32(EckeBild.groesse.height), codecType: kCMVideoCodecType_HEVCWithAlpha,
+                                 encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &vt)
+      if let vt {
+        let props: [CFString: Any] = [kVTCompressionPropertyKey_RealTime: true, kVTCompressionPropertyKey_AllowFrameReordering: false, kVTCompressionPropertyKey_MaxKeyFrameInterval: 1,
+                                      kVTCompressionPropertyKey_ExpectedFrameRate: 5, kVTCompressionPropertyKey_AverageBitRate: 900_000,
+                                      kVTCompressionPropertyKey_AlphaChannelMode: kVTAlphaChannelMode_PremultipliedAlpha, kVTCompressionPropertyKey_TargetQualityForAlpha: 0.9]
+        for (k, v) in props { VTSessionSetProperty(vt, key: k, value: v as CFTypeRef) }
+        VTCompressionSessionPrepareToEncodeFrames(vt)
+        kodierer = vt; start = CACurrentMediaTime(); letzte = -1; fehlKodiert = 0
+        print("Ecke: Kodierer mit Durchsicht"); return
+      }
+      print("Ecke: ohne Durchsicht (kein Kodierer)"); schloss.withLock { alpha = false }
+    }
     let spez = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
     VTCompressionSessionCreate(allocator: nil, width: Int32(EckeBild.groesse.width), height: Int32(EckeBild.groesse.height), codecType: kCMVideoCodecType_H264,
                                encoderSpecification: spez, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &vt)
@@ -292,6 +325,7 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
     letzte = n
     VTCompressionSessionEncodeFrame(kodierer, imageBuffer: pb, presentationTimeStamp: CMTime(value: CMTimeValue(n), timescale: 5), duration: CMTime(value: 1, timescale: 5),
                                     frameProperties: [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary, infoFlagsOut: nil) { [weak self] status, _, sb in
+      if status != noErr || sb == nil, let self, self.durchsichtig { self.fehlKodiert += 1; if self.fehlKodiert == 10 { print("Ecke: ohne Durchsicht (Kodierer)", status); self.ohneDurchsicht() } }
       guard status == noErr, let sb, let self, self.schloss.withLock({ self.folge }) == f else { return }
       self.packe(sb)
     }
@@ -310,8 +344,9 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
       w.delegate = self
       let e = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: sb.formatDescription)
       e.expectsMediaDataInRealTime = true
+      guard w.canAdd(e) else { print("Ecke: Schreiber nimmt das Format nicht"); if durchsichtig { ohneDurchsicht() }; return }
       w.add(e)
-      guard w.startWriting() else { print("Ecke: Schreiber", w.error?.localizedDescription ?? ""); return }
+      guard w.startWriting() else { print("Ecke: Schreiber", w.error?.localizedDescription ?? ""); if durchsichtig { ohneDurchsicht() }; return }
       w.startSession(atSourceTime: sb.presentationTimeStamp)
       schreiber = w; eingang = e
     }
@@ -407,7 +442,21 @@ struct EckeAnker: UIViewRepresentable {
 /* Glas wie Liquid Glass von tvOS, so gut es in einem Videobild geht: Durchsicht kann Bild-in-Bild nicht, also ein
    rauchiger, kühler Grund mit Lichtkante oben, weichem Schein und heller Fassung, der zur Systemoberfläche passt */
 struct Glas: View {
+  var durchsichtig = false
+  static let rund: CGFloat = 46
   var body: some View {
+    if durchsichtig {
+      /* halb durchsichtig und rund: was dahinter läuft, scheint durch (nur mit Video mit Durchsicht) */
+      ZStack {
+        LinearGradient(colors: [Color(red: 0.20, green: 0.18, blue: 0.26).opacity(0.62), Color(red: 0.08, green: 0.07, blue: 0.12).opacity(0.72)], startPoint: .top, endPoint: .bottom)
+        RadialGradient(colors: [Color.white.opacity(0.14), .clear], center: UnitPoint(x: 0.22, y: -0.3), startRadius: 0, endRadius: 520)
+        LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
+        RoundedRectangle(cornerRadius: Glas.rund, style: .continuous).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.5), Color.white.opacity(0.08), Color.white.opacity(0.22)], startPoint: .top, endPoint: .bottom), lineWidth: 3)
+      }
+      .clipShape(RoundedRectangle(cornerRadius: Glas.rund, style: .continuous))
+    } else { deckend }
+  }
+  private var deckend: some View {
     ZStack {
       LinearGradient(colors: [Color(red: 0.24, green: 0.22, blue: 0.30), Color(red: 0.12, green: 0.11, blue: 0.17), Color(red: 0.09, green: 0.08, blue: 0.13)], startPoint: .top, endPoint: .bottom)
       RadialGradient(colors: [Color.white.opacity(0.16), .clear], center: UnitPoint(x: 0.22, y: -0.3), startRadius: 0, endRadius: 520)
@@ -421,6 +470,7 @@ struct Glas: View {
 struct EckeBild: View {
   static let groesse = CGSize(width: 960, height: 200)
   let z: Zustand, name: String, bahn: Bahn?
+  var durchsichtig = false
   var body: some View {
     let w = z.w ?? 0, lg = lage(w, z.ziel), faehrt = z.phase == .ride && !z.pause
     let farbe = !faehrt ? Farbe.fg : lg == .ok ? Farbe.gut : lg == .drunter ? Farbe.bernstein : Farbe.rot
@@ -458,8 +508,9 @@ struct EckeBild: View {
     }
     .padding(.horizontal, 30).padding(.bottom, z.phase == .lobby || z.phase == .count ? 34 : 0)
     .frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height, alignment: z.phase == .lobby || z.phase == .count ? .bottom : .center)
-    .background(Glas())
+    .background(Glas(durchsichtig: durchsichtig))
     .foregroundStyle(Farbe.fg).monospacedDigit()
+    .shadow(color: durchsichtig ? .black.opacity(0.6) : .clear, radius: 5, y: 1)
   }
   private func klein(_ zahl: String, _ was: String, farbe: Color = Farbe.fg) -> some View {
     HStack(alignment: .lastTextBaseline, spacing: 7) {
