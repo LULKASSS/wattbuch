@@ -205,3 +205,7 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Unter zwei Minuten ist es keine Fahrt (`Fahrwerk.mindestens`, auch beim Retten aus dem Journal): nicht gespeichert, Hinweis „Unter 2 Minuten: nicht gespeichert“. Eine ganz gefahrene Runde zählt immer. Die Mac-App hat weiter 10 s.
 - Strava bekommt eine Fahrt erst, wenn das Ergebnis weggedrückt ist (`Strava.gibFrei`), sonst nach sechs Minuten.
 - Im tvOS-Simulator geprüft: Kurzfahrt, beide Knöpfe, verwerfen. Am echten Apple TV noch nicht.
+
+## Strava-Fahrten am iPhone (Wunsch von Lukas, 10.12.2026)
+- Neue Radfahrten aus Strava kommen als `sv<ID>` (`WattbuchKern/StravaFahrten.swift`, `Strava.fahrten`, `Modell.holeFahrten`): nur am iPhone, stündlich und beim Ziehen, höchstens 40 je Lauf, ab einem Tag vor der jüngsten schon gesehenen Aktivität. Was Wattbuch selbst hochgeladen hat (external_id `wattbuch-` oder Start höchstens zehn Minuten neben einer eigenen Fahrt), unter fünf Minuten Bewegung und Gelöschtes kommen nicht.
+- Am echten iPhone geprüft: 1 Fahrt geholt und an iCloud geschickt. Anders als am Mac auch über die gemeinsame Strava-App.

@@ -139,6 +139,21 @@ struct StravaZugang: Codable {
     for r in neueRouten(liste, da: da, weg: weg) { if let sm = try? await roh("/api/v3/routes/\(r.nr)/streams", t), let s = streckeAus(r, streams: sm) { out.append(s) } }
     return out
   }
+  /* Neue Radfahrten aus Strava (höchstens 40 je Lauf, zwei Seiten der Liste): Fahrten und der Start der jüngsten Aktivität */
+  func fahrten(da: [(id: String, start: String)], weg: Set<String>, seit: Double, ftp: Double, weight: Double) async throws -> (neu: [Fahrt], letzte: Double) {
+    let t = try await token()
+    var liste: [StravaAktivitaet] = []
+    for seite in 1...2 {
+      let a = try await roh("/api/v3/athlete/activities?after=\(Int(seit))&page=\(seite)&per_page=100", t) as? [[String: Any]] ?? []
+      liste += a.compactMap(StravaAktivitaet.init); if a.count < 100 { break }
+    }
+    var out: [Fahrt] = []
+    for a in neueFahrten(liste, da: da, weg: weg, seit: seit) {
+      let sm = try await roh("/api/v3/activities/\(a.nr)/streams?keys=time,watts,heartrate,cadence,distance,altitude,moving&key_by_type=true", t)
+      if let r = fahrtAus(a, streams: sm, ftp: ftp, weight: weight) { out.append(r) }
+    }
+    return (out, liste.map(\.zeit).max() ?? seit)
+  }
   private func roh(_ pfad: String, _ token: String) async throws -> Any {
     var q = URLRequest(url: URL(string: "https://www.strava.com" + pfad)!); q.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     let (d, a) = try await URLSession.shared.data(for: q)

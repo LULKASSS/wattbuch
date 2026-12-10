@@ -121,3 +121,39 @@ private func gibt(_ o: URL, _ n: String) -> Bool { FileManager.default.fileExist
   #expect(streckeAus(liste[1], streams: ["latlng": ["data": ll], "altitude": ["data": Array(hoch.dropLast())]]) == nil)
   #expect(streckeAus(liste[1], streams: [String: Any]()) == nil)
 }
+
+@Test func stravaFahrtenAuswahlUndFahrt() throws {
+  /* erfundene Antwort von Strava */
+  let text = """
+  [{"id":101,"name":"Feierabend","sport_type":"Ride","start_date":"2026-05-10T16:00:00Z","moving_time":3600,"total_elevation_gain":320.4,"device_watts":true,"average_watts":181.6},
+   {"id":102,"name":"Lauf","sport_type":"Run","start_date":"2026-05-11T16:00:00Z","moving_time":3600},
+   {"id":103,"name":"Kurz","sport_type":"Ride","start_date":"2026-05-12T16:00:00Z","moving_time":200},
+   {"id":104,"name":"Von hier","sport_type":"VirtualRide","start_date":"2026-05-13T16:00:00Z","moving_time":3000,"external_id":"wattbuch-r1.tcx"},
+   {"id":105,"name":"Gleiche Zeit","sport_type":"VirtualRide","start_date":"2026-05-14T16:04:00Z","moving_time":3000},
+   {"id":106,"name":"Schon da","sport_type":"Ride","start_date":"2026-05-15T16:00:00Z","moving_time":3000},
+   {"id":107,"name":"Gelöscht","sport_type":"Ride","start_date":"2026-05-16T16:00:00Z","moving_time":3000},
+   {"id":108,"name":"","type":"Ride","start_date":"2026-05-17T16:00:00Z","moving_time":3000,"device_watts":false,"average_watts":150},
+   {"id":109,"name":"Alt","sport_type":"Ride","start_date":"2026-04-01T16:00:00Z","moving_time":3000}]
+  """
+  let liste = (try JSONSerialization.jsonObject(with: Data(text.utf8)) as! [[String: Any]]).compactMap(StravaAktivitaet.init)
+  #expect(liste.count == 9)
+  let da = [(id: "sv106", start: "2026-05-15T16:00:00.000Z"), (id: "r1", start: "2026-05-14T16:00:00.000Z")]
+  let seit = datum("2026-05-01T00:00:00Z")!.timeIntervalSince1970
+  #expect(neueFahrten(liste, da: da, weg: ["sv107"], seit: seit).map(\.id) == ["sv108", "sv101"])   // die jüngsten zuerst
+  #expect(neueFahrten(liste, da: da, weg: [], seit: seit, hoechstens: 1).map(\.id) == ["sv108"])
+
+  /* 100 s fahren, 30 s stehen, eine Lücke von 60 s, 48 s fahren: 148 Sekunden Bewegung */
+  var zeit: [Int] = [], watt: [Any] = [], puls: [Int] = [], weit: [Double] = [], hoch: [Double] = [], bewegt: [Bool] = []
+  for i in 0...130 { zeit.append(i); watt.append(i == 5 ? NSNull() : 200 as Any); puls.append(140); weit.append(Double(min(i, 100)) * 8); hoch.append(100 + Double(i) / 10); bewegt.append(i <= 100) }
+  for i in 0..<25 { zeit.append(190 + i * 2); watt.append(180); puls.append(150); weit.append(800 + Double(i + 1) * 16); hoch.append(120); bewegt.append(true) }
+  let sm: Any = ["time": ["data": zeit], "watts": ["data": watt], "heartrate": ["data": puls], "distance": ["data": weit], "altitude": ["data": hoch], "moving": ["data": bewegt]]
+  let r = try #require(fahrtAus(liste[0], streams: sm, ftp: 210, weight: 74))
+  #expect(r.id == "sv101" && r.name == "Feierabend" && r.src == "strava" && !r.trainer && r.gain == 320 && r.ftp == 210 && r.noW == nil)
+  #expect(r.p.count == 148 && r.hr?.count == 148 && r.dist?.count == 148 && r.alt?.count == 148 && r.cad == nil)
+  #expect(r.p[4] == 0 && r.p[0] == 200 && r.p.last == 180 && r.dist?.last == 1200 && r.dist?[100] == 824)
+  #expect(datum(r.start) == datum("2026-05-10T16:00:00Z"))
+  /* ohne Wattmesser: Dauer und Stravas Schätzung */
+  let o = try #require(fahrtAus(liste[7], streams: sm, ftp: 210, weight: 74))
+  #expect(o.name == "Ausfahrt" && o.p.isEmpty && o.noW == true && o.dur == 148 && o.estW == 150)
+  #expect(fahrtAus(liste[0], streams: ["time": ["data": Array(0..<40)]], ftp: 210, weight: 74) == nil)   // unter einer Minute
+}

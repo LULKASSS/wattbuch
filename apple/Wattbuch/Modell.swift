@@ -53,6 +53,7 @@ import WattbuchFunk
   @ObservationIgnored private var neuLaden = false
   @ObservationIgnored private var abgleichFaellig = 0.0
   @ObservationIgnored private var holtRouten = false
+  @ObservationIgnored private var holtFahrten = false
   @ObservationIgnored private var fertigSeit: Double?
   @ObservationIgnored private let frei: Strecke
   @ObservationIgnored private let test: Strecke
@@ -209,6 +210,7 @@ import WattbuchFunk
   func fahrtDetail(_ id: String) -> FahrtDetail? { speicher.fahrt(id).map { detail($0, ftpJetzt: werte.ftp) } }
   /* Löschen (in der Oberfläche zwei Tipps): hier weg, für die anderen Geräte als gelöscht markiert; bei Strava bleibt die Fahrt */
   func loescheFahrt(_ id: String) {
+    if id.hasPrefix("sv") { var st = routenStand; if !st.weg.contains(id) { st.weg.append(id); routenStand = st } }   // kommt von Strava nicht wieder
     let n = speicher.fahrtLoeschen(id); ladeBuch()
     if let a = abgleich { Task { await a.loesche(n); gleicheAb() } }
   }
@@ -221,16 +223,47 @@ import WattbuchFunk
   }
   /* Eigene Rad-Routen aus Strava als Strecken: nur am iPhone (der Fernseher bekommt sie über iCloud), höchstens einmal
      am Tag, auf Zuruf (Ziehen) frühestens nach einer Minute. Nie mit simulierter Rolle. */
-  private struct RoutenStand: Codable { var am = 0.0; var weg: [String] = [] }
+  private struct RoutenStand: Codable { var am = 0.0; var weg: [String] = []; var fahrtenAm: Double?; var letzte: Double? }
   private var routenStand: RoutenStand {
     get { (try? JSONDecoder().decode(RoutenStand.self, from: Data(contentsOf: speicher.ordner.appendingPathComponent("strava-routen.json")))) ?? RoutenStand() }
     set { if let d = try? JSONEncoder().encode(newValue) { try? d.write(to: speicher.ordner.appendingPathComponent("strava-routen.json"), options: .atomic) } }
+  }
+  /* Neue Radfahrten aus Strava als sv<ID> (nur am iPhone, stündlich oder beim Ziehen): ab einem Tag vor der jüngsten
+     Aktivität, die schon gesehen wurde; beim ersten Mal ab der jüngsten Strava-Fahrt, die hier liegt. */
+  func holeFahrten(sofort: Bool) {
+    let st = routenStand, jetzt = Date().timeIntervalSince1970
+    guard !Modell.faehrt, !sim, strava.verbunden, !holtFahrten, jetzt - (st.fahrtenAm ?? 0) > (sofort ? 60 : 3600) else { return }
+    holtFahrten = true
+    let alle = speicher.fahrten().map { (id: $0.id, start: $0.start) }
+    let juengste = alle.filter { $0.id.hasPrefix("sv") }.compactMap { datum($0.start)?.timeIntervalSince1970 }.max()
+    let seit = (st.letzte ?? juengste ?? jetzt - 30 * 86400) - 86400
+    Task {
+      defer { holtFahrten = false }
+      do {
+        let e = try await strava.fahrten(da: alle, weg: Set(st.weg), seit: seit, ftp: werte.ftp, weight: werte.weight)
+        var s = routenStand; s.fahrtenAm = jetzt; s.letzte = e.letzte; routenStand = s
+        #if DEBUG
+        print("Strava-Fahrten: neu", e.neu.count)
+        #endif
+        guard !e.neu.isEmpty else { return }
+        e.neu.forEach(speicher.fahrtSpeichern)
+        ladeBuch(); gleicheAb()
+        warteschlange.append(Ereignis(.hinweis, kopf: "Strava", e.neu.count == 1 ? "1 Fahrt geholt" : "\(e.neu.count) Fahrten geholt", ms: 4000))
+      } catch {
+        var s = routenStand; s.fahrtenAm = jetzt - 3600 + 600; routenStand = s   // in zehn Minuten noch einmal
+        if sofort { warteschlange.append(Ereignis(.hinweis, kopf: "Strava", "Fahrten kommen gerade nicht", ms: 4000)) }
+        #if DEBUG
+        print("Strava-Fahrten: Fehler", error)
+        #endif
+      }
+    }
   }
   func holeRouten(sofort s: Bool = false) {
     var sofort = s
     #if DEBUG
     if ProcessInfo.processInfo.arguments.contains("-routen") { sofort = true }   // zum Prüfen: nicht auf den nächsten Tag warten
     #endif
+    holeFahrten(sofort: sofort)
     let st = routenStand, jetzt = Date().timeIntervalSince1970
     guard !Modell.faehrt, !sim, strava.verbunden, !holtRouten, jetzt - st.am > (sofort ? 60 : 86400) else { return }
     holtRouten = true
