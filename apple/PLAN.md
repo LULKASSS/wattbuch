@@ -185,3 +185,10 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Löschen geht über den Abgleich: hier weg, in iCloud als gelöscht markiert, am Apple TV verschwindet es beim nächsten Abgleich. Bei Strava bleibt die Fahrt.
 - Geprüft: alle vier Seiten im iPhone-Simulator mit erfundenen Fahrten (`-sim -beispiel`); auf dem echten iPhone aufgespielt, Abgleich läuft, 148 Fahrten und 10 Strecken liegen dort. Die Seiten auf dem echten iPhone hat nur Lukas gesehen.
 - Offen: Strecken aus Strava holen, Saison, FTP von selbst anheben, Meilensteine; der Stand kennt nur Fahrten, die in iCloud liegen (nichts aus Supabase, keine Draußen-Fahrten aus Strava). Der Mac als drittes Gerät.
+
+## Strava-Routen am iPhone (10.12.2026)
+- `WattbuchKern/StravaRouten.swift` (mit Test, erfundene Antworten): welche eigenen Rad-Routen geholt werden (markierte zuerst, dann die jüngsten, zusammen höchstens 20, 1 bis 300 km, gelöschte nicht wieder) und wie aus Stravas Punkten eine Strecke `sx<Routen-ID>` wird (`ausPunkten`). Regeln wie `app/stravalauf.cjs`.
+- `Strava.routen` holt Liste und Punkte, `Modell.holeRouten`: nur am iPhone, höchstens einmal am Tag, beim Ziehen frühestens nach einer Minute, nach einem Fehlschlag in einer Stunde wieder; nie mit simulierter Rolle. Neue Strecken gehen über iCloud zum Apple TV. Am iPhone entfernte `sx`-Strecken stehen in `strava-routen.json` und kommen nicht wieder.
+- **Am echten iPhone geprüft, Strava lehnt ab:** Jeder Abruf mit der gemeinsamen Strava-App (auch `/athlete` und `/athlete/activities`) kommt mit 403 zurück, „Application Status Inactive“. Damit geht von den Apple-Geräten derzeit auch kein Hochladen. Nur Lukas kann das klären (strava.com/settings/api: Zustand der App, deren Client-ID der Neubau nutzt). Bis dahin ist nur die Rechnung getestet, kein echter Abruf.
+- Die Freigabe am iPhone lautet `read,activity:write,activity:read_all`, ohne `read_all`: Private Routen blieben auch bei laufender App außen vor, bis neu verbunden und der Haken gesetzt ist. Trennen gibt es in der Apple-App noch nicht.
+- Offen: die meistgefahrenen Draußen-Runden (`sf…`) wie am Mac.

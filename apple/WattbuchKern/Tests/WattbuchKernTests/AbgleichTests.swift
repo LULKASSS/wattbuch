@@ -92,3 +92,32 @@ private func gibt(_ o: URL, _ n: String) -> Bool { FileManager.default.fileExist
   #expect(sp.fahrtLoeschen("a/1") == "fahrten/a_1.json")     // der Name, unter dem der Abgleich sie als gelöscht markiert
   #expect(sp.fahrten().map(\.id) == ["b"] && sp.fahrt("a/1") == nil)
 }
+
+@Test func stravaRoutenAuswahlUndStrecke() throws {
+  /* erfundene Antwort von Strava */
+  let text = """
+  [{"id_str":"11","name":"Alt","type":1,"distance":30000,"starred":false,"updated_at":"2026-01-01T10:00:00Z"},
+   {"id_str":"12","name":"Markiert","type":1,"distance":42000,"starred":true,"updated_at":"2025-06-01T10:00:00Z"},
+   {"id":13,"name":"Lauf","type":2,"distance":8000,"starred":true},
+   {"id_str":"14","name":"Neu","type":"1","distance":55000,"starred":false,"updated_at":"2026-05-01T10:00:00Z"},
+   {"id_str":"15","name":"Zu kurz","type":1,"distance":900},
+   {"id_str":"16","name":"Schon da","type":1,"distance":20000},
+   {"id_str":"17","name":"Gelöscht","type":1,"distance":20000,"starred":true},
+   {"id":18,"name":"","type":1,"distance":20000,"created_at":"2024-01-01T10:00:00Z"}]
+  """
+  let liste = (try JSONSerialization.jsonObject(with: Data(text.utf8)) as! [[String: Any]]).compactMap(StravaRoute.init)
+  #expect(liste.count == 8)
+  #expect(neueRouten(liste, da: ["sx16"], weg: ["sx17"]).map(\.id) == ["sx12", "sx14", "sx11", "sx18"])     // markierte zuerst, dann die jüngsten
+  #expect(neueRouten(liste, da: ["sx16"], weg: ["sx17"], hoechstens: 3).map(\.name) == ["Markiert", "Neu"])   // eine ist schon da: zwei Plätze frei
+  #expect(neueRouten(liste, da: ["sx16"], weg: [], hoechstens: 1).isEmpty)
+  #expect(liste[7].name == "Strava-Route")
+
+  var ll: [[Double]] = [], hoch: [Double] = []
+  for i in 0..<200 { ll.append([50 + Double(i) * 0.0003, 10 + sin(Double(i) / 30) * 0.004]); hoch.append(200 + 40 * sin(Double(i) / 25)) }
+  let alsListe: Any = [["type": "latlng", "data": ll], ["type": "altitude", "data": hoch], ["type": "distance", "data": [0]]]
+  let s = try #require(streckeAus(liste[1], streams: alsListe))
+  #expect(s.id == "sx12" && s.name == "Markiert" && s.dist > 6000 && s.dist < 7500 && s.ele.count > 100 && s.gain > 40)
+  #expect(streckeAus(liste[1], streams: ["latlng": ["data": ll], "altitude": ["data": hoch]]) == s)          // nach Art sortiert geht auch
+  #expect(streckeAus(liste[1], streams: ["latlng": ["data": ll], "altitude": ["data": Array(hoch.dropLast())]]) == nil)
+  #expect(streckeAus(liste[1], streams: [String: Any]()) == nil)
+}

@@ -52,6 +52,7 @@ import WattbuchFunk
   @ObservationIgnored private var nochmal = false
   @ObservationIgnored private var neuLaden = false
   @ObservationIgnored private var abgleichFaellig = 0.0
+  @ObservationIgnored private var holtRouten = false
   @ObservationIgnored private var fertigSeit: Double?
   @ObservationIgnored private let frei: Strecke
   @ObservationIgnored private let test: Strecke
@@ -117,7 +118,7 @@ import WattbuchFunk
     if namen != quelle.namen { namen = quelle.namen }
     if let g = geraete, funde != g.funde { funde = g.funde }
     zeige(aus.ereignisse, jetzt)
-    if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; gleicheAb() } }   // in der Lobby alle fünf Minuten nachsehen
+    if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; gleicheAb(); holeRouten() } }   // in der Lobby alle fünf Minuten nachsehen
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
     if Modell.faehrt && ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
@@ -200,10 +201,48 @@ import WattbuchFunk
     if let a = abgleich { Task { await a.loesche(n); gleicheAb() } }
   }
   func loescheRunde(_ id: String) {
+    if id.hasPrefix("sx") { var st = routenStand; if !st.weg.contains(id) { st.weg.append(id); routenStand = st } }   // kommt von Strava nicht wieder
     let n = speicher.streckeLoeschen(id)
     runden.removeAll { $0.id == id }; profile = runden.map { WattbuchKern.bahn($0, rev: false) }; wahl = min(wahl, max(0, runden.count - 1))
     werk.strecken = speicher.strecken(); ladeBuch()
     if let a = abgleich { Task { await a.loesche(n); gleicheAb() } }
+  }
+  /* Eigene Rad-Routen aus Strava als Strecken: nur am iPhone (der Fernseher bekommt sie über iCloud), höchstens einmal
+     am Tag, auf Zuruf (Ziehen) frühestens nach einer Minute. Nie mit simulierter Rolle. */
+  private struct RoutenStand: Codable { var am = 0.0; var weg: [String] = [] }
+  private var routenStand: RoutenStand {
+    get { (try? JSONDecoder().decode(RoutenStand.self, from: Data(contentsOf: speicher.ordner.appendingPathComponent("strava-routen.json")))) ?? RoutenStand() }
+    set { if let d = try? JSONEncoder().encode(newValue) { try? d.write(to: speicher.ordner.appendingPathComponent("strava-routen.json"), options: .atomic) } }
+  }
+  func holeRouten(sofort: Bool = false) {
+    let st = routenStand, jetzt = Date().timeIntervalSince1970
+    guard !Modell.faehrt, !sim, strava.verbunden, !holtRouten, jetzt - st.am > (sofort ? 60 : 86400) else { return }
+    holtRouten = true
+    Task {
+      defer { holtRouten = false }
+      do {
+        let neu = try await strava.routen(da: Set(speicher.strecken().map(\.id)), weg: Set(st.weg))
+        var s = routenStand; s.am = jetzt; routenStand = s
+        #if DEBUG
+        print("Strava-Routen: neu", neu.count)
+        #endif
+        guard !neu.isEmpty else { return }
+        neu.forEach(speicher.streckeSpeichern)
+        let alle = speicher.strecken(), vorher = runden.indices.contains(wahl) ? runden[wahl].id : nil
+        werk.strecken = alle
+        runden = alle.filter { $0.test != true && $0.frei != true }.sorted { $0.dist < $1.dist }
+        profile = runden.map { WattbuchKern.bahn($0, rev: false) }
+        wahl = runden.firstIndex { $0.id == vorher } ?? 0
+        ladeBuch(); gleicheAb()
+        warteschlange.append(Ereignis(.hinweis, kopf: "Strava", neu.count == 1 ? "1 Strecke geholt" : "\(neu.count) Strecken geholt", ms: 4000))
+      } catch {
+        var s = routenStand; s.am = jetzt - 86400 + 3600; routenStand = s   // in einer Stunde noch einmal
+        if sofort { warteschlange.append(Ereignis(.hinweis, kopf: "Strava", "Strecken kommen gerade nicht", ms: 4000)) }
+        #if DEBUG
+        print("Strava-Routen: Fehler", error)
+        #endif
+      }
+    }
   }
   /* FTP und Gewicht von Hand; seit wann die FTP gilt, steht dabei (eine von Hand gesenkte FTP bleibt gesenkt) */
   func setze(ftp: Double? = nil, gewicht: Double? = nil) {

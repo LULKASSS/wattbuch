@@ -34,7 +34,7 @@ private struct Seite<Inhalt: View>: View {
   var body: some View {
     NavigationStack {
       ScrollView { inhalt.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 32).frame(maxWidth: 640).frame(maxWidth: .infinity) }
-        .refreshable { m.gleicheAb(); try? await Task.sleep(for: .seconds(1.2)) }
+        .refreshable { m.gleicheAb(); m.holeRouten(sofort: true); try? await Task.sleep(for: .seconds(1.2)) }
         .background(Farbe.grund.ignoresSafeArea())
         .navigationDestination(for: String.self) { FahrtSeite(id: $0) }
         .toolbar(.hidden, for: .navigationBar)

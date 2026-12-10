@@ -114,6 +114,34 @@ struct StravaZugang: Codable {
     _ = try? await api("PUT", "/api/v3/activities/\(id)", token: t, json: ["sport_type": "VirtualRide", "trainer": true])
   }
 
+  /* ---------- Eigene Rad-Routen als Strecken (Auswahl und Umrechnung im Paket, StravaRouten.swift) ---------- */
+  func routen(da: Set<String>, weg: Set<String>) async throws -> [Strecke] {
+    let t = try await token()
+    var ath = zugang?.athlete?.id
+    if ath == nil { ath = try await api("GET", "/api/v3/athlete", token: t)["id"] as? Int }
+    guard let ath else { return [] }
+    var liste: [StravaRoute] = []
+    for seite in 1..<10 {
+      let a = try await roh("/api/v3/athletes/\(ath)/routes?page=\(seite)&per_page=100", t) as? [[String: Any]] ?? []
+      liste += a.compactMap(StravaRoute.init); if a.count < 100 { break }
+    }
+    var out: [Strecke] = []
+    /* eine Route ohne Linie oder ohne Zugriff (privat, alte Freigabe) wird übersprungen */
+    for r in neueRouten(liste, da: da, weg: weg) { if let sm = try? await roh("/api/v3/routes/\(r.nr)/streams", t), let s = streckeAus(r, streams: sm) { out.append(s) } }
+    return out
+  }
+  private func roh(_ pfad: String, _ token: String) async throws -> Any {
+    var q = URLRequest(url: URL(string: "https://www.strava.com" + pfad)!); q.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    let (d, a) = try await URLSession.shared.data(for: q)
+    guard (a as? HTTPURLResponse)?.statusCode == 200 else {
+      #if DEBUG
+      print("Strava:", pfad.split(separator: "?")[0].replacingOccurrences(of: #"\d{4,}"#, with: "<nr>", options: .regularExpression), String(data: d.prefix(300), encoding: .utf8) ?? "", "Freigabe:", zugang?.scope ?? "-", "Athlet bekannt:", zugang?.athlete?.id != nil)
+      #endif
+      throw Fehler("Strava antwortet \((a as? HTTPURLResponse)?.statusCode ?? 0)")
+    }
+    return try JSONSerialization.jsonObject(with: d)
+  }
+
   /* ---------- Zugang ---------- */
   private func token() async throws -> String {
     guard let z = zugang else { throw Fehler("Nicht mit Strava verbunden") }
