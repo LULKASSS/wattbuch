@@ -24,7 +24,8 @@ cat > "$bau/export.plist" <<EOF
 </plist>
 EOF
 
-for plattform in ${@:-tvos ios}; do
+ziele=($@); (( $#ziele )) || ziele=(tvos ios)
+for plattform in $ziele; do
 	case $plattform in
 		tvos) ziel='generic/platform=tvOS' ;;
 		ios) ziel='generic/platform=iOS' ;;
