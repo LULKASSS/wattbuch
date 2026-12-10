@@ -78,3 +78,17 @@ private func gibt(_ o: URL, _ n: String) -> Bool { FileManager.default.fileExist
   /* nach einem Neustart weiß das Gerät noch, was abgeglichen ist */
   #expect(try await Abgleich(ordner: tv, wolke: wolke).lauf() == Abgleich.Ergebnis())
 }
+
+@Test func geloeschteFahrtIstWegUndDieListeStimmt() {
+  let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("wb-loeschen-" + UUID().uuidString, isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: ordner) }
+  let sp = Speicher(ordner: ordner)
+  var a = Fahrt(id: "a/1", start: "2027-01-02T12:00:00.000Z", name: "Eins", p: Array(repeating: 150, count: 1300), gain: 10, trainer: true, ftp: 200, weight: 75); a.routeId = "r"
+  let b = Fahrt(id: "b", start: "2027-01-03T12:00:00.000Z", name: "Zwei", p: [100, 110], gain: 0, trainer: true, ftp: 200, weight: 75)
+  sp.fahrtSpeichern(a); sp.fahrtSpeichern(b)
+  #expect(sp.fahrten().map(\.id) == ["a/1", "b"])
+  let k = kurz(a, ftpJetzt: 250)
+  #expect(k.km == 0 && k.zeit == 1300 && k.avgW == 150 && k.b20 == 150 && k.routeId == "r" && k.ftp == 200)
+  #expect(sp.fahrtLoeschen("a/1") == "fahrten/a_1.json")     // der Name, unter dem der Abgleich sie als gelöscht markiert
+  #expect(sp.fahrten().map(\.id) == ["b"] && sp.fahrt("a/1") == nil)
+}

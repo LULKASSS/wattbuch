@@ -11,7 +11,10 @@ import { TrittStart, CountAbbruch } from '../src/kern/start';
 import { Rivale } from '../src/kern/rivale';
 import { segmente, versuche, wann, zeitAuf } from '../src/kern/segmente';
 import { zeit } from '../src/kern/format';
-import type { Strecke } from '../src/kern/typen';
+import type { Strecke, FahrtKurz } from '../src/kern/typen';
+import { form, serie, wocheIst, bestwerte, tagAus, montag, formWort } from '../src/kern/form';
+import { createRequire } from 'node:module';
+const kz = createRequire(import.meta.url)('../app/kennzahl.cjs');
 
 const M = 84, FTP = 250;
 
@@ -106,7 +109,25 @@ const rivale = (() => {
 
 const format = [0, 59, 60, 61.4, 599.5, 3599, 3600, 4280, 36000, -5].map(zeit);
 
-const out = { physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
+/* ---------- Kennzahlen einer Fahrt und Form (erfundene Fahrten, Start immer mittags, damit die Zeitzone nichts ändert) ---------- */
+const kennzahl = (() => {
+  const p: number[] = []; for (let i = 0; i < 2700; i++) p.push(Math.round(160 + 60 * Math.sin(i / 47) + (i % 13) * 3 + (i > 1200 && i < 1500 ? 80 : 0)));
+  const dist = p.map((_, i) => Math.round(i * 7.3 * 10) / 10), alt = p.map((_, i) => Math.round((120 + 20 * Math.sin(i / 300)) * 10) / 10), hr = p.map((_, i) => i % 50 === 0 ? 0 : 120 + (i % 30));
+  const r = { id: 'k1', start: '2027-01-10T12:00:00.000Z', name: 'Erfunden', p, dist, alt, hr, cad: p.map(() => 88), gain: 42, ftp: 230 };
+  const d = kz.detail(r, 200);
+  return { np: [kz.np(p), kz.np(p.slice(0, 20)), kz.np([])], best: [5, 60, 300, 1200, 5000].map(n => kz.bestAvg(p, n)), punkte: [kz.punkte(r, 200), kz.punkte({ ...r, ftp: 0 }, 210), kz.punkte({ noW: true, estW: 150, dur: 3600, ftp: 200, p: [] }, 200)], detail: { ...d, kurve: d.kurve.length, hoehe: d.hoehe.length, kurve0: d.kurve.slice(0, 5), hoehe9: d.hoehe[9] } };
+})();
+const formT = (() => {
+  const heute = tagAus('2027-02-18'), fahrten: FahrtKurz[] = [];
+  for (let i = 0; i < 60; i++) {
+    const tag = heute - 150 + i * 2 + (i % 5 === 0 ? 1 : 0) + (i > 40 ? 30 : 0), d = new Date(tag * 864e5).toISOString().slice(0, 10);
+    fahrten.push({ id: 'f' + i, start: d + 'T12:00:00.000Z', name: 'F' + i, routeId: null, rev: false, ganz: false, rolle: true, dauer: 1800 + i * 40, zeit: 1800 + i * 40, km: 12 + (i * 7) % 31, hm: (i * 37) % 400, avgW: 150 + i, stravaId: null, draussen: false, tss: 30 + (i * 11) % 70, b20: i % 3 === 0 ? 180 + (i * 5) % 60 : null, ftpTest: null, ftp: 200 });
+  }
+  const f = form(fahrten, heute, 30);
+  return { form: [f.fitness, f.ermuedung, f.form], verlauf: f.verlauf, wort: [8, 0, -12, -40].map(formWort), serie: [serie(fahrten, heute), serie(fahrten, heute - 60)], woche: [0, 7, 21, 63].map(w => { const x = wocheIst(fahrten, montag(heute) - w); return [x.punkte, x.km, x.tage]; }), beste: bestwerte(fahrten).map(b => [b.name, b.wert, b.art, b.start]) };
+})();
+
+const out = { kennzahl, form: formT, physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
 const ziel = path.join(process.argv[2] || 'apple/WattbuchKern/Tests/WattbuchKernTests/Vorgaben', 'kern.json');
 fs.mkdirSync(path.dirname(ziel), { recursive: true });
 fs.writeFileSync(ziel, JSON.stringify(out));

@@ -47,8 +47,16 @@ public struct Fahrt: Codable, Sendable, Equatable, Identifiable {
   public var src: String?
   public var noW: Bool?
   public var dur: Double?
+  public var estW: Double?           // ohne Wattmessung: Stravas geschätzter Schnitt
   public var ftpTest: FtpTest?
   public var gerettet: Bool?         // nach einem Absturz aus dem Journal entstanden
+}
+
+public extension Fahrt {
+  /* das Nötigste; alles Weitere wird danach gesetzt */
+  init(id: String, start: String, name: String, p: [Double], gain: Double, trainer: Bool, ftp: Double, weight: Double) {
+    self.init(id: id, start: start, name: name, p: p, hr: nil, cad: nil, spd: nil, dist: nil, alt: nil, route: nil, gain: gain, trainer: trainer, ftp: ftp, weight: weight, routeId: nil, rev: nil, ganz: nil, app: nil, src: nil, noW: nil, dur: nil, estW: nil, ftpTest: nil, gerettet: nil)
+  }
 }
 
 public struct Werte: Codable, Sendable, Equatable {

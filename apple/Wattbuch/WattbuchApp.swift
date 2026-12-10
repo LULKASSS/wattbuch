@@ -20,6 +20,13 @@ import WattbuchKern
 struct Wurzel: View {
   @Environment(Modell.self) private var m
   var body: some View {
+    #if os(iOS)
+    if Modell.faehrt { buehne } else { Handy() }
+    #else
+    buehne
+    #endif
+  }
+  private var buehne: some View {
     ZStack {
       EckeAnker(ecke: m.ecke).frame(width: 360, height: 144).allowsHitTesting(false)   // liegt unter allem, muss aber im Fenster sein
       Farbe.grund.ignoresSafeArea()

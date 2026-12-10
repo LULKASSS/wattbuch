@@ -38,6 +38,9 @@ public final class Speicher {
     let f = alle("fahrten", Fahrt.self).sorted { $0.start < $1.start }; fahrtenKopie = f; fahrtenZahl = n; return f
   }
   public func fahrt(_ id: String) -> Fahrt? { lies(dir("fahrten").appendingPathComponent(sicher(id) + ".json"), Fahrt.self) }
+  /* Löschen: Datei weg; zurück kommt ihr Name im Abgleich, damit sie dort als gelöscht markiert wird */
+  @discardableResult public func fahrtLoeschen(_ id: String) -> String { let n = "fahrten/" + sicher(id) + ".json"; try? fm.removeItem(at: ordner.appendingPathComponent(n)); fahrtenKopie = nil; return n }
+  @discardableResult public func streckeLoeschen(_ id: String) -> String { let n = "strecken/" + sicher(id) + ".json"; try? fm.removeItem(at: ordner.appendingPathComponent(n)); return n }
   public func fahrtSpeichern(_ r: Fahrt) { schreib(dir("fahrten").appendingPathComponent(sicher(r.id) + ".json"), r); fahrtenKopie = nil }
 
   /* Zeit für eine ganze Runde: Sekunden, bis die Länge der Strecke erreicht ist (alte Fahrten fahren danach weiter) */

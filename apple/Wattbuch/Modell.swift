@@ -5,7 +5,20 @@ import WattbuchKern
 import WattbuchFunk
 
 @MainActor @Observable final class Modell {
+  /* Wer fährt: Apple TV ja, iPhone und iPad nein (dort nur Stand, Fahrten, Strecken, Verbindungen; Wunsch von Lukas,
+     10.12.2026). Das iPhone sucht deshalb auch keine Rolle: Es würde sie dem Fernseher wegnehmen. */
+  #if os(tvOS)
+  static let faehrt = true
+  #else
+  static let faehrt = ProcessInfo.processInfo.arguments.contains("-fahren")
+  #endif
   private(set) var z = Zustand()
+  /* fürs iPhone: alle Fahrten kurz (neueste zuerst), die Werte, je Runde Zahl der Fahrten und Bestzeit */
+  private(set) var fahrten: [FahrtKurz] = []
+  private(set) var werte = Werte()
+  private(set) var rundenStand: [String: (n: Int, best: Int?)] = [:]
+  private(set) var abgleichAm: Date?
+  private(set) var wolke: Bool?
   private(set) var runden: [Strecke] = []
   enum Art { case frei, runde, test }
   private(set) var art = Art.frei          // was beim Lostreten startet: freie Fahrt, die gewählte Runde oder der FTP-Test
@@ -64,12 +77,13 @@ import WattbuchFunk
     if !strecken.contains(where: { $0.frei == true }) { let f = freibahn(); strecken.append(f); speicher.streckeSpeichern(f) }
     frei = strecken.first { $0.frei == true }!; test = strecken.first { $0.test == true }!
     werk = Fahrwerk(werte: speicher.werte(), strecken: strecken)
-    if sim { quelle = SimGeraete(); geraete = nil } else { let g = Geraete(); quelle = g; geraete = g }
+    if !Modell.faehrt { quelle = Stumm(); geraete = nil } else if sim { quelle = SimGeraete(); geraete = nil } else { let g = Geraete(); quelle = g; geraete = g }
+    werte = speicher.werte()
     runden = strecken.filter { $0.test != true && $0.frei != true }.sorted { $0.dist < $1.dist }
     /* Lag ein Journal herum: war es eben erst (Absturz mitten in der Fahrt), läuft die Fahrt weiter, sonst wird sie gerettet */
     if let j = speicher.journalLesen() {
       let ende = (datum(j.kopf.start) ?? .distantPast).addingTimeInterval(Double(j.sek.count) + 900)
-      if !j.sek.isEmpty && ende > Date() { werk.setzeFort(j.kopf, j.sek) } else { speicher.journalRetten() }
+      if Modell.faehrt && !j.sek.isEmpty && ende > Date() { werk.setzeFort(j.kopf, j.sek) } else { speicher.journalRetten() }
     }
     /* Unter den Runden steht die vorn, die zuletzt gefahren wurde, in ihrer Richtung. Gewählt ist aber die freie Fahrt:
        aufsteigen, lostreten, der Coach führt (Wunsch von Lukas, 10.12.2026). */
@@ -77,6 +91,10 @@ import WattbuchFunk
     wahl = runden.firstIndex { $0.id == letzte?.routeId } ?? 0; rev = letzte?.rev ?? false
     profile = runden.map { WattbuchKern.bahn($0, rev: false) }
     waehleFrei()
+    #if DEBUG && os(iOS)
+    if sim && ProcessInfo.processInfo.arguments.contains("-beispiel") { beispielFahrten(speicher, runden: runden) }
+    #endif
+    if !Modell.faehrt { ladeBuch() }
     geraete?.starte()
     starteAbgleich()
     Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takt() } }
@@ -102,7 +120,7 @@ import WattbuchFunk
     if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; gleicheAb() } }   // in der Lobby alle fünf Minuten nachsehen
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
-    if ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
+    if Modell.faehrt && ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
     #if canImport(UIKit)
     let wach = z.phase == .ride || z.phase == .count
     if UIApplication.shared.isIdleTimerDisabled != wach { UIApplication.shared.isIdleTimerDisabled = wach }   // kein Bildschirmschoner in der Fahrt
@@ -131,9 +149,10 @@ import WattbuchFunk
     if gleichtAb { nochmal = true; return }
     gleichtAb = true
     Task {
-      if await ICloud.bereit() {
+      let da = await ICloud.bereit(); wolke = da
+      if da {
         do {
-          let e = try await a.lauf()
+          let e = try await a.lauf(); abgleichAm = Date()
           if let d = e.geheim["strava"] { strava.uebernimm(d) }
           if !e.geholt.isEmpty { neuLaden = true }
           #if DEBUG
@@ -162,6 +181,39 @@ import WattbuchFunk
     profile = runden.map { WattbuchKern.bahn($0, rev: false) }
     wahl = runden.firstIndex { $0.id == vorher } ?? 0
     if art == .runde { waehle(wahl) }
+    werte = werk.werte
+    if !Modell.faehrt { ladeBuch() }
+  }
+
+  /* ---------- Das Buch fürs iPhone: Fahrten, Werte, Strecken ---------- */
+  private func ladeBuch() {
+    let alle = speicher.fahrten()
+    fahrten = alle.reversed().map { kurz($0, ftpJetzt: werte.ftp) }
+    var st: [String: (n: Int, best: Int?)] = [:]
+    for r in runden { st[r.id] = (alle.filter { $0.routeId == r.id }.count, speicher.vorwissen(r, rev: false).rivale?.dauer) }
+    rundenStand = st
+  }
+  func fahrtDetail(_ id: String) -> FahrtDetail? { speicher.fahrt(id).map { detail($0, ftpJetzt: werte.ftp) } }
+  /* Löschen (in der Oberfläche zwei Tipps): hier weg, für die anderen Geräte als gelöscht markiert; bei Strava bleibt die Fahrt */
+  func loescheFahrt(_ id: String) {
+    let n = speicher.fahrtLoeschen(id); ladeBuch()
+    if let a = abgleich { Task { await a.loesche(n); gleicheAb() } }
+  }
+  func loescheRunde(_ id: String) {
+    let n = speicher.streckeLoeschen(id)
+    runden.removeAll { $0.id == id }; profile = runden.map { WattbuchKern.bahn($0, rev: false) }; wahl = min(wahl, max(0, runden.count - 1))
+    werk.strecken = speicher.strecken(); ladeBuch()
+    if let a = abgleich { Task { await a.loesche(n); gleicheAb() } }
+  }
+  /* FTP und Gewicht von Hand; seit wann die FTP gilt, steht dabei (eine von Hand gesenkte FTP bleibt gesenkt) */
+  func setze(ftp: Double? = nil, gewicht: Double? = nil) {
+    var w = werte
+    if let f = ftp, f != w.ftp {
+      if (w.ftpAm.flatMap { datum($0) } ?? .distantPast).timeIntervalSinceNow < -600 { w.ftpVor = w.ftp }
+      w.ftp = min(600, max(60, f)); w.ftpAm = isoText(Date())
+    }
+    if let g = gewicht { w.weight = min(200, max(30, g)) }
+    werte = w; werk.werte = w; speicher.werteSpeichern(w); gleicheAb()
   }
 
   /* ---------- Was die Oberfläche auslöst ---------- */
@@ -201,4 +253,11 @@ import WattbuchFunk
     let v = speicher.vorwissen(runden[wahl], rev: rev)
     werk.vorwissen[Fahrwerk.schluessel(runden[wahl].id, rev)] = v; rivaleDauer = v.rivale?.dauer
   }
+}
+
+/* Am iPhone gibt es keine Rolle: eine Quelle, die nichts liefert */
+@MainActor final class Stumm: Geraetequelle {
+  let stand: [GeraetArt: GeraetStand] = [:], namen: [GeraetArt: String] = [:]
+  func eingang() -> Eingang { Eingang() }
+  func steuere(grade: Double, erg: Double?) {}
 }

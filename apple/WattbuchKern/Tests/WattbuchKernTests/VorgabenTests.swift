@@ -151,3 +151,43 @@ func alleStrecken() -> [Strecke] {
   pruefe("format", [0, 59, 60, 61.4, 599.5, 3599, 3600, 4280, 36000, -5].map { zeit($0) })
   #expect(fmt(1234.56, 1) == "1.234,6"); #expect(fmt(7) == "7"); #expect(fmt(0.04, 1) == "0,0"); #expect(fmt(12.05, 2) == "12,05")
 }
+
+@Test func kennzahlenUndFormWieAmMac() {
+  /* dieselben erfundenen Fahrten wie in scripts/vorgaben.ts */
+  let p: [Double] = (0..<2700).map { (i: Int) -> Double in
+    let welle: Double = 60 * sin(Double(i) / 47), stufe: Double = Double(i % 13) * 3, berg: Double = i > 1200 && i < 1500 ? 80 : 0
+    return runde(160 + welle + stufe + berg)
+  }
+  var r = Fahrt(id: "k1", start: "2027-01-10T12:00:00.000Z", name: "Erfunden", p: p, gain: 42, trainer: true, ftp: 230, weight: 75)
+  r.dist = p.indices.map { (i: Int) -> Double in runde(Double(i) * 7.3 * 10) / 10 }
+  r.alt = p.indices.map { (i: Int) -> Double? in let h: Double = 120 + 20 * sin(Double(i) / 300); return runde(h * 10) / 10 }
+  r.hr = p.indices.map { (i: Int) -> Double in i % 50 == 0 ? 0 : Double(120 + i % 30) }
+  r.cad = p.map { _ in 88 }
+  var ohne = r; ohne.ftp = 0
+  var geschaetzt = Fahrt(id: "s", start: r.start, name: "", p: [], gain: 0, trainer: false, ftp: 200, weight: 75); geschaetzt.noW = true; geschaetzt.estW = 150; geschaetzt.dur = 3600
+  let d = detail(r, ftpJetzt: 200)
+  var det: [String: Any] = ["id": d.id, "start": d.start, "name": d.name, "geschaetzt": d.geschaetzt]
+  det["dauer"] = d.dauer; det["km"] = d.km; det["hm"] = d.hm; det["ftp"] = d.ftp; det["tss"] = d.tss
+  det["avgW"] = n(d.avgW); det["np"] = n(d.np); det["anteil"] = n(d.anteil); det["kj"] = n(d.kj); det["maxW"] = n(d.maxW)
+  det["b5"] = n(d.b5); det["b60"] = n(d.b60); det["b300"] = n(d.b300); det["b1200"] = n(d.b1200)
+  det["hr"] = n(d.hr); det["hrMax"] = n(d.hrMax); det["cad"] = n(d.cad); det["kmh"] = n(d.kmh)
+  det["kurve"] = d.kurve.count; det["hoehe"] = d.hoehe!.count; det["kurve0"] = Array(d.kurve.prefix(5)); det["hoehe9"] = d.hoehe![9]
+  let nps: [Double] = [gewichtet(p), gewichtet(Array(p.prefix(20))), gewichtet([])]
+  let beste: [Any] = [5, 60, 300, 1200, 5000].map { n(besterSchnitt(p, $0)) }
+  let pkt: [Double] = [punkte(r, ftpJetzt: 200), punkte(ohne, ftpJetzt: 210), punkte(geschaetzt, ftpJetzt: 200)]
+  let kz: [String: Any] = ["np": nps, "best": beste, "punkte": pkt, "detail": det]
+  pruefe("kennzahl", kz)
+
+  var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+  let heute = tagNr("2027-02-18T12:00:00.000Z", utc)
+  let fahrten = (0..<60).map { i -> FahrtKurz in
+    let tag = heute - 150 + i * 2 + (i % 5 == 0 ? 1 : 0) + (i > 40 ? 30 : 0), iso = String(isoText(Date(timeIntervalSince1970: Double(tag) * 86400)).prefix(10)) + "T12:00:00.000Z"
+    return FahrtKurz(id: "f\(i)", start: iso, name: "F\(i)", zeit: Double(1800 + i * 40), km: Double(12 + (i * 7) % 31), hm: Double((i * 37) % 400), avgW: Double(150 + i), tss: Double(30 + (i * 11) % 70), b20: i % 3 == 0 ? Double(180 + (i * 5) % 60) : nil)
+  }
+  let f = form(fahrten, heute: heute, tage: 30, utc)
+  let wochen: [[Double]] = [0, 7, 21, 63].map { w -> [Double] in let x = wocheIst(fahrten, mo: montag(heute) - w, utc); return [x.punkte, x.km, Double(x.tage)] }
+  let bw: [[Any]] = bestwerte(fahrten).map { b -> [Any] in [b.name, b.wert, b.art.rawValue, b.start] }
+  let worte: [String] = [8.0, 0, -12, -40].map { formWort($0) }
+  let fo: [String: Any] = ["form": [f.fitness, f.ermuedung, f.form], "verlauf": f.verlauf, "wort": worte, "serie": [serie(fahrten, heute: heute, utc), serie(fahrten, heute: heute - 60, utc)], "woche": wochen, "beste": bw]
+  pruefe("form", fo)
+}
