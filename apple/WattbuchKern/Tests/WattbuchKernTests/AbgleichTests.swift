@@ -1,0 +1,80 @@
+/* Abgleich zwischen zwei Geräten über eine nachgebaute Wolke (nie die echte): Fahrten wandern, Gelöschtes verschwindet
+   überall und kommt nicht wieder, bei den Werten gewinnt die letzte Änderung, Geheimes kommt an, Eigenes bleibt hier. */
+import Foundation
+import Testing
+@testable import WattbuchKern
+
+/* Wolke im Speicher: jede Änderung bekommt eine laufende Nummer, die Marke ist die letzte gesehene */
+final class Scheinwolke: Wolke, @unchecked Sendable {
+  private let schloss = NSLock()
+  private var saetze: [(nr: Int, satz: Wolkensatz)] = [], nr = 0
+  var aus = false
+  struct Weg: Error {}
+  func hole(seit: Data?) async throws -> (saetze: [Wolkensatz], marke: Data?) {
+    try schloss.withLock {
+      if aus { throw Weg() }
+      let ab = seit.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? 0
+      return (saetze.filter { $0.nr > ab }.map(\.satz), Data(String(nr).utf8))
+    }
+  }
+  func sende(_ neu: [Wolkensatz]) async throws {
+    try schloss.withLock {
+      if aus { throw Weg() }
+      for s in neu { nr += 1; saetze.removeAll { $0.satz.name == s.name }; saetze.append((nr, s)) }
+    }
+  }
+}
+private func ordner() -> URL {
+  let u = FileManager.default.temporaryDirectory.appendingPathComponent("wattbuch-abgleich-" + UUID().uuidString, isDirectory: true)
+  for n in ["fahrten", "strecken"] { try! FileManager.default.createDirectory(at: u.appendingPathComponent(n), withIntermediateDirectories: true) }
+  return u
+}
+private func gibt(_ o: URL, _ n: String) -> Bool { FileManager.default.fileExists(atPath: o.appendingPathComponent(n).path) }
+
+@Test func abgleichZwischenZweiGeraeten() async throws {
+  let wolke = Scheinwolke(), tv = ordner(), handy = ordner()
+  let a = Abgleich(ordner: tv, wolke: wolke), b = Abgleich(ordner: handy, wolke: wolke)
+  /* am Fernseher gefahren: Fahrt, Strecke und Werte gehen hoch, was nur dem Gerät gehört, nicht */
+  let sp = Speicher(ordner: tv)
+  sp.streckeSpeichern(kurzeStrecke())
+  sp.fahrtSpeichern(Fahrt(id: "r1", start: "2027-01-15T08:00:00.000Z", name: "Testrunde", p: [100, 110], gain: 0, trainer: true, ftp: 200, weight: 75, app: "neu"))
+  var w = Werte(); w.ftp = 210; sp.werteSpeichern(w)
+  try Data("{}".utf8).write(to: tv.appendingPathComponent("geraete.json")); try Data("x".utf8).write(to: tv.appendingPathComponent("laufend.jsonl"))
+  await a.setze(geheim: "strava", Data("zugang-1".utf8))
+  let erst = try await a.lauf()
+  #expect(erst.gesendet == ["fahrten/r1.json", "geheim/strava", "strecken/test-kurz.json", "werte.json"] && erst.geholt.isEmpty)
+  #expect(try await a.lauf() == Abgleich.Ergebnis())                       // nichts Neues: nichts geht hin und her
+
+  /* das Handy bekommt alles, auch das Geheime, und schickt nichts zurück */
+  let an = try await b.lauf()
+  #expect(an.geholt.sorted() == ["fahrten/r1.json", "strecken/test-kurz.json", "werte.json"] && an.gesendet.isEmpty)
+  #expect(an.geheim == ["strava": Data("zugang-1".utf8)] && !gibt(handy, "geraete.json") && !gibt(handy, "laufend.jsonl"))
+  #expect(Speicher(ordner: handy).fahrt("r1")?.p == [100, 110] && Speicher(ordner: handy).werte().ftp == 210)
+  #expect(try await b.lauf() == Abgleich.Ergebnis())
+
+  /* Werte am Handy geändert: Die letzte Änderung gewinnt, auch wenn der Fernseher gerade nicht erreichbar war */
+  try await Task.sleep(for: .milliseconds(20))
+  var w2 = Speicher(ordner: handy).werte(); w2.ftp = 225; Speicher(ordner: handy).werteSpeichern(w2)
+  wolke.aus = true
+  await #expect(throws: Scheinwolke.Weg.self) { try await b.lauf() }
+  wolke.aus = false
+  #expect(try await b.lauf().gesendet == ["werte.json"])
+  #expect(try await a.lauf().geholt == ["werte.json"] && Speicher(ordner: tv).werte().ftp == 225)
+
+  /* Fahrt am Handy gelöscht: am Fernseher weg, und sie kommt von dort nicht wieder */
+  await b.loesche("fahrten/r1.json")
+  #expect(try await b.lauf().gesendet == ["fahrten/r1.json"] && !gibt(handy, "fahrten/r1.json"))
+  #expect(try await a.lauf().geholt == ["fahrten/r1.json"] && !gibt(tv, "fahrten/r1.json"))
+  #expect(try await a.lauf() == Abgleich.Ergebnis())
+  #expect(try await b.lauf() == Abgleich.Ergebnis())
+
+  /* ein drittes, neues Gerät: bekommt die Strecke und die Werte, die gelöschte Fahrt nicht; neuer Zugang kommt überall an */
+  let mac = ordner(), c = Abgleich(ordner: mac, wolke: wolke)
+  await b.setze(geheim: "strava", Data("zugang-2".utf8)); _ = try await b.lauf()
+  let neu = try await c.lauf()
+  #expect(neu.geholt.sorted() == ["strecken/test-kurz.json", "werte.json"] && neu.geheim == ["strava": Data("zugang-2".utf8)])
+  #expect(try await a.lauf().geheim == ["strava": Data("zugang-2".utf8)])
+  #expect(try await a.lauf() == Abgleich.Ergebnis())                       // der alte Zugang geht von hier nicht wieder hoch
+  /* nach einem Neustart weiß das Gerät noch, was abgeglichen ist */
+  #expect(try await Abgleich(ordner: tv, wolke: wolke).lauf() == Abgleich.Ergebnis())
+}

@@ -17,6 +17,8 @@ public final class Speicher {
     self.ordner = ordner
     for n in ["strecken", "fahrten"] { try? fm.createDirectory(at: ordner.appendingPathComponent(n), withIntermediateDirectories: true) }
   }
+  /* Der Abgleich hat Dateien geändert: beim nächsten Zugriff neu lesen */
+  public func neuLesen() { fahrtenKopie = nil; werteKopie = nil; fahrtenZahl = -1 }
   private func sicher(_ id: String) -> String { String(id.map { $0.isASCII && ($0.isLetter || $0.isNumber || "._~-".contains($0)) ? $0 : "_" }) }
   private func lies<T: Decodable>(_ url: URL, _ t: T.Type) -> T? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(t, from: $0) } }
   /* erst daneben schreiben, dann tauschen: nie eine halbe Datei */

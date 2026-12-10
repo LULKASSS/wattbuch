@@ -3,4 +3,6 @@
 PRODUCT_BUNDLE_IDENTIFIER = de.rueckborn.wattbuch
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
+// iCloud für den Abgleich zwischen den Geräten
+CODE_SIGN_ENTITLEMENTS = Wattbuch.entitlements
 #include? "Lokal.xcconfig"

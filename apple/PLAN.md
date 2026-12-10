@@ -79,7 +79,7 @@ Lukas wollte über Nacht: was fehlt, was wirkt fehlerhaft, läuft Bild-in-Bild, 
 3. **Die App für Mac und Windows bleibt.** Der Vater des Kumpels fährt unter Windows, dafür gibt es kein SwiftUI. Der Mac kann später dazukommen (drittes Gerät im selben Ziel), dann fällt Electron am Mac weg.
 4. **Fahrwerk ohne Oberfläche.** Wie am Mac der Maschinenraum: `Fahrwerk` rechnet, die Oberfläche zeigt nur den `Zustand` und schickt `Befehl`e. Eine Fahrt hängt nie an einer Ansicht, jede Sekunde steht sofort im Journal.
 5. **Wiederverbinden macht das System.** Für jedes gemerkte Gerät steht dauerhaft ein Verbindungswunsch (CoreBluetooth kennt dafür keine Frist). Das behebt die Klasse von Fehler, die am 09.12. den Trittfrequenzsensor gekostet hat.
-6. **Konto bleibt Supabase**, mit denselben Tabellen wie am Mac. Am Apple TV ist es Pflicht statt freiwillig, siehe Risiko 2. Anmelden am iPhone; der Fernseher bekommt die Anmeldung über den iCloud-Schlüsselbund, getippt wird dort nichts.
+6. **Abgleich über iCloud statt Supabase** (geändert am 10.12.2026): Die Apple-Geräte gleichen sich über den privaten Bereich von iCloud ab, niemand meldet sich an. Supabase bleibt der Mac- und Windows-App; eine Brücke zwischen beiden gibt es noch nicht.
 7. **3D-Welt mit RealityKit** (läuft seit tvOS 26 auch am Fernseher). Vor dem Bau eine Probe am echten Apple TV, siehe Schritt 4.
 8. **Mindestens iOS 26 und tvOS 26.** Es sind Lukas' eigene Geräte, ältere Systeme kosten nur Arbeit.
 
@@ -168,3 +168,12 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Lobby: Reihe aus „Freie Fahrt“ (vorn, im Fokus), den Runden, „FTP-Test“. Lostreten startet, was gewählt ist.
 - Ende ohne Knopf (`Modell.takt`): nach 10 min Auto-Pause endet die Fahrt, 5 min danach steht wieder die Lobby.
 - Geprüft: Swift-Tests (18), Apple-TV-Simulator mit simulierter Rolle. Nicht geprüft: FTP-Test am Gerät, das Ende nach 10 min, alles mit echter Rolle.
+
+## Abgleich über iCloud (10.12.2026)
+- `WattbuchKern/Abgleich.swift` (actor, mit Test gegen eine nachgebaute Wolke): gleicht `fahrten/*.json`, `strecken/*.json` und `werte.json` ab. Erst holen, dann schicken. Fahrten und Strecken ändern sich nie; bei den Werten gewinnt die letzte Änderung; Gelöschtes bleibt in der Wolke als gelöscht markiert und kommt nirgends wieder. Was nur einem Gerät gehört (Journal, gemerkte Bluetooth-Geräte, Warteschlange für Strava), bleibt dort. Merker in `abgleich.json`.
+- `Wattbuch/ICloud.swift`: CloudKit, Behälter `iCloud.de.rueckborn.wattbuch`, eigene Zone „Wattbuch“, ein Satz je Datei (Typ `Datei`, Felder `datei`, `weg`, verschlüsselt `geheim`). Geholt wird über die Änderungsmarke der Zone, Suchfelder braucht es nicht.
+- Der Strava-Zugang geht als Geheimes (`geheim/strava`, verschlüsselt) mit: Anmelden am iPhone, das Apple TV bekommt ihn; nach jedem Erneuern geht der neue Stand hoch, der jüngere gewinnt.
+- Wann: beim Start, nach jeder gespeicherten Fahrt, in der Lobby alle fünf Minuten. Nie mit simulierter Rolle und nie im Simulator.
+- Geprüft am 10.12.2026 mit echten Geräten: Apple TV hat 159 Sätze geschickt, das iPhone 153 Dateien und den Strava-Zugang geholt (direkt aufgespielte Fassung, Entwicklungsbereich von iCloud).
+- **Offen, nur Lukas:** Für TestFlight braucht iCloud das Schema im Produktionsbereich: CloudKit Console → Behälter `iCloud.de.rueckborn.wattbuch` → „Deploy Schema Changes…“. Vorher scheitert der Abgleich der TestFlight-Fassung. Entwicklungs- und Produktionsbereich sind getrennt: Direkt aufgespielt und TestFlight sehen einander nicht.
+- Offen: laufende Fahrt am Apple TV liegt weiter nur im Zwischenspeicher, bis sie gespeichert und abgeglichen ist. Fahrt löschen gibt es in der Apple-App noch nicht (`Abgleich.loesche` ist da). iPhone ohne Fahren mit Historie und Auswertung steht noch aus.

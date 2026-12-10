@@ -48,6 +48,15 @@ struct StravaZugang: Codable {
 
   func gezeigt() { meldet = nil }
 
+  /* Der Zugang wandert über den Abgleich zu den anderen Geräten (am Apple TV kann man sich nicht anmelden).
+     teile bekommt jeden neuen Stand; uebernimm nimmt einen fremden, wenn er jünger ist. */
+  @ObservationIgnored var teile: ((Data) -> Void)?
+  var zumTeilen: Data? { zugang.flatMap { try? JSONEncoder().encode($0) } }
+  func uebernimm(_ d: Data) {
+    guard let z = try? JSONDecoder().decode(StravaZugang.self, from: d), zugang == nil || z.expires > zugang!.expires else { return }
+    zugang = z; Self.schreib(z); lauf()
+  }
+
   /* ---------- Hochladen ---------- */
   /* Eine eben gespeicherte Rollenfahrt vormerken (nie mit simulierter Rolle, nie ohne Watt) */
   func merke(_ r: Fahrt) {
@@ -112,7 +121,7 @@ struct StravaZugang: Codable {
     let neu = try await tausche(["refresh_token": z.refresh])
     guard let a = neu["access_token"] as? String else { throw Fehler("Kein Zugang") }
     var n = z; n.access = a; n.refresh = neu["refresh_token"] as? String ?? z.refresh; n.expires = neu["expires_at"] as? Double ?? Double(neu["expires_at"] as? Int ?? 0)
-    zugang = n; Self.schreib(n)
+    zugang = n; Self.schreib(n); zumTeilen.map { teile?($0) }
     return a
   }
   private func tausche(_ body: [String: String]) async throws -> [String: Any] {
@@ -186,7 +195,7 @@ struct StravaZugang: Codable {
         let ath = t["athlete"] as? [String: Any]
         let z = StravaZugang(access: a, refresh: r, expires: t["expires_at"] as? Double ?? Double(t["expires_at"] as? Int ?? 0), scope: scope,
                              athlete: .init(id: ath?["id"] as? Int, name: [ath?["firstname"], ath?["lastname"]].compactMap { $0 as? String }.joined(separator: " ")))
-        zugang = z; Self.schreib(z)
+        zugang = z; Self.schreib(z); zumTeilen.map { teile?($0) }
         ende(Ereignis(.hinweis, kopf: "Strava", "Verbunden", ms: 4000)); lauf()
       } catch { ende(Ereignis(.hinweis, kopf: "Strava", "Nicht verbunden", ms: 5000)) }
     }

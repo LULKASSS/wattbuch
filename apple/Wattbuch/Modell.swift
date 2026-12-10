@@ -34,6 +34,11 @@ import WattbuchFunk
   @ObservationIgnored private var hinweisBis = 0.0
   @ObservationIgnored private var grossBis = 0.0
   @ObservationIgnored private var stehtSeit: Double?
+  @ObservationIgnored private var abgleich: Abgleich?
+  @ObservationIgnored private var gleichtAb = false
+  @ObservationIgnored private var nochmal = false
+  @ObservationIgnored private var neuLaden = false
+  @ObservationIgnored private var abgleichFaellig = 0.0
   @ObservationIgnored private var fertigSeit: Double?
   @ObservationIgnored private let frei: Strecke
   @ObservationIgnored private let test: Strecke
@@ -73,6 +78,7 @@ import WattbuchFunk
     profile = runden.map { WattbuchKern.bahn($0, rev: false) }
     waehleFrei()
     geraete?.starte()
+    starteAbgleich()
     Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takt() } }
   }
 
@@ -80,7 +86,7 @@ import WattbuchFunk
     let jetzt = ProcessInfo.processInfo.systemUptime, dt = jetzt - zuletzt; zuletzt = jetzt
     if let s = quelle as? SimGeraete { s.ziel = z.phase == .lobby ? (ruhe ? 0 : 150) : max(80, z.ziel) }
     let aus = werk.takt(dt: dt, quelle.eingang())
-    if let r = speicher.verarbeite(aus.journal) { merkeVorwissen(); if !sim { strava.merke(r) } }   // mit simulierter Rolle nie zu Strava
+    if let r = speicher.verarbeite(aus.journal) { merkeVorwissen(); if !sim { strava.merke(r) }; gleicheAb() }   // mit simulierter Rolle nie zu Strava
     if let e = strava.meldet { warteschlange.append(e); strava.gezeigt() }
     quelle.steuere(grade: aus.grade, erg: aus.erg)
     let neu = werk.zustand
@@ -93,6 +99,7 @@ import WattbuchFunk
     if namen != quelle.namen { namen = quelle.namen }
     if let g = geraete, funde != g.funde { funde = g.funde }
     zeige(aus.ereignisse, jetzt)
+    if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; gleicheAb() } }   // in der Lobby alle fünf Minuten nachsehen
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
     if ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
@@ -107,6 +114,54 @@ import WattbuchFunk
     if grossText != nil && jetzt > grossBis { grossText = nil }
     if hinweis != nil && jetzt > hinweisBis { hinweis = nil }
     if hinweis == nil, !warteschlange.isEmpty { let e = warteschlange.removeFirst(); hinweis = e; hinweisBis = jetzt + Double(e.ms ?? 3600) / 1000 }
+  }
+
+  /* ---------- Abgleich über iCloud: Fahrten, Strecken, Werte und der Strava-Zugang ---------- */
+  /* Mit simulierter Rolle und im Simulator nie: Erfundene Fahrten sollen nicht auf die anderen Geräte. */
+  private func starteAbgleich() {
+    #if !targetEnvironment(simulator)
+    guard !sim else { return }
+    let a = Abgleich(ordner: speicher.ordner, wolke: ICloud()); abgleich = a
+    strava.teile = { [weak self] d in Task { await a.setze(geheim: "strava", d); self?.gleicheAb() } }
+    if let d = strava.zumTeilen { Task { await a.setze(geheim: "strava", d) } }
+    #endif
+  }
+  func gleicheAb() {
+    guard let a = abgleich else { return }
+    if gleichtAb { nochmal = true; return }
+    gleichtAb = true
+    Task {
+      if await ICloud.bereit() {
+        do {
+          let e = try await a.lauf()
+          if let d = e.geheim["strava"] { strava.uebernimm(d) }
+          if !e.geholt.isEmpty { neuLaden = true }
+          #if DEBUG
+          print("Abgleich: geholt", e.geholt.count, "gesendet", e.gesendet.count, "geheim", e.geheim.count)
+          #endif
+        } catch {
+          #if DEBUG
+          print("Abgleich: Fehler", error)
+          #endif
+        }
+      } else {
+        #if DEBUG
+        print("Abgleich: kein iCloud auf diesem Gerät")
+        #endif
+      }
+      gleichtAb = false
+      if nochmal { nochmal = false; gleicheAb() }
+    }
+  }
+  /* Der Abgleich hat Dateien gebracht: Strecken und Werte neu lesen (nur in der Lobby, nie mitten in der Fahrt) */
+  private func ladeNeu() {
+    neuLaden = false; speicher.neuLesen()
+    let alle = speicher.strecken(), vorher = runden.indices.contains(wahl) ? runden[wahl].id : nil
+    werk.strecken = alle; werk.werte = speicher.werte()
+    runden = alle.filter { $0.test != true && $0.frei != true }.sorted { $0.dist < $1.dist }
+    profile = runden.map { WattbuchKern.bahn($0, rev: false) }
+    wahl = runden.firstIndex { $0.id == vorher } ?? 0
+    if art == .runde { waehle(wahl) }
   }
 
   /* ---------- Was die Oberfläche auslöst ---------- */
