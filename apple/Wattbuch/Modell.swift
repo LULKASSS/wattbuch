@@ -54,6 +54,7 @@ import WattbuchFunk
   @ObservationIgnored private var abgleichFaellig = 0.0
   @ObservationIgnored private var holtRouten = false
   @ObservationIgnored private var holtFahrten = false
+  @ObservationIgnored private var kurzGeprueft = false
   @ObservationIgnored private var fertigSeit: Double?
   @ObservationIgnored private let frei: Strecke
   @ObservationIgnored private let test: Strecke
@@ -262,6 +263,16 @@ import WattbuchFunk
     var sofort = s
     #if DEBUG
     if ProcessInfo.processInfo.arguments.contains("-routen") { sofort = true }   // zum Prüfen: nicht auf den nächsten Tag warten
+    /* einmalig zum Aufräumen: Rollenfahrten von heute unter zwei Minuten zeigen (-kurzzeig) oder löschen (-kurzweg) */
+    let arg = ProcessInfo.processInfo.arguments
+    if !kurzGeprueft, arg.contains("-kurzzeig") || arg.contains("-kurzweg") {
+      kurzGeprueft = true
+      let heute = Calendar.current.startOfDay(for: Date())
+      for r in speicher.fahrten() where r.id.hasPrefix("r") && r.src == nil && max(r.p.count, r.hr?.count ?? 0) < Fahrwerk.mindestens && (datum(r.start) ?? .distantPast) >= heute {
+        print("Kurzfahrt:", r.id, r.p.count, "s", r.start, arg.contains("-kurzweg") ? "gelöscht" : "")
+        if arg.contains("-kurzweg") { loescheFahrt(r.id) }
+      }
+    }
     #endif
     holeFahrten(sofort: sofort)
     let st = routenStand, jetzt = Date().timeIntervalSince1970
