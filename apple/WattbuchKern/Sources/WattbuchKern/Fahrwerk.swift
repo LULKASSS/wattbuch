@@ -63,6 +63,7 @@ public struct Fahrwerk: Sendable {
     basis = grundleistung(werte.ftp); hand = basis
   }
   public static func schluessel(_ id: String, _ rev: Bool) -> String { id + (rev ? ":r" : ":h") }
+  public static let mindestens = 120   // so viele aufgenommene Sekunden braucht eine Fahrt
   private mutating func sag(_ e: Ereignis) { aus.ereignisse.append(e) }
   private var masse: Double { werte.weight + werte.bike }
 
@@ -112,7 +113,13 @@ public struct Fahrwerk: Sendable {
     guard phase == .ride, let rt else { return }
     let R = rec, n = R.n
     phase = .done; tritt.entschaerfen()
-    if n < 10 { aus.journal.append(.weg); ergebnis = nil; test = nil; phase = .lobby; return }
+    /* Unter zwei Minuten ist es keine Fahrt (kurz aufgestiegen, jemandem etwas gezeigt): nicht speichern, nichts zu Strava
+       (Wunsch von Lukas, 10.12.2026). Eine ganz gefahrene Runde zählt immer. */
+    if n < Fahrwerk.mindestens && !ganzeRunde {
+      aus.journal.append(.weg); ergebnis = nil; test = nil; phase = .lobby
+      if n >= 10 { sag(Ereignis(.hinweis, "Unter 2 Minuten: nicht gespeichert", ms: 4000)) }
+      return
+    }
     func falls(_ a: [Double]) -> [Double]? { a.contains { $0 > 0 } ? a : nil }
     var ganzGefahren = ganzeRunde
     let name = rt.name + (rt.rev ? " (umgekehrt)" : ""), ohneRunde = test != nil || frei   // gehört zu keiner Strecke

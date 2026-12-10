@@ -114,6 +114,7 @@ import WattbuchFunk
        (die stehende Zeit zählt ohnehin nicht), fünf Minuten später steht wieder die Lobby da und der nächste Tritt startet neu. */
     if neu.phase == .ride && neu.pause && neu.auto { if let s = stehtSeit { if jetzt - s > 600 { stehtSeit = nil; werk.befehl(.ende) } } else { stehtSeit = jetzt } } else { stehtSeit = nil }
     if neu.phase == .done { if let s = fertigSeit { if jetzt - s > 300 { fertigSeit = nil; werk.befehl(.lobby) } } else { fertigSeit = jetzt } } else { fertigSeit = nil }
+    if z.phase == .done && neu.phase == .lobby && !sim { strava.gibFrei() }   // Ergebnis weggedrückt: jetzt darf die Fahrt zu Strava
     if neu != z { z = neu }
     if namen != quelle.namen { namen = quelle.namen }
     if let g = geraete, funde != g.funde { funde = g.funde }
@@ -184,6 +185,17 @@ import WattbuchFunk
     if art == .runde { waehle(wahl) }
     werte = werk.werte
     if !Modell.faehrt { ladeBuch() }
+  }
+
+  /* Nach der Fahrt „Nicht speichern“ (zwei Klicks): Die eben gespeicherte Fahrt kommt wieder weg, hier, auf den
+     anderen Geräten und aus der Warteschlange für Strava. Dort war sie noch nicht. */
+  func verwirf() {
+    guard z.phase == .done, let id = z.ergebnis?.id else { return }
+    strava.vergiss(id)
+    let n = speicher.fahrtLoeschen(id)
+    if let a = abgleich { Task { await a.loesche(n); gleicheAb() } }
+    werk.befehl(.lobby); merkeVorwissen()
+    warteschlange.append(Ereignis(.hinweis, "Nicht gespeichert", ms: 3000))
   }
 
   /* ---------- Das Buch fürs iPhone: Fahrten, Werte, Strecken ---------- */

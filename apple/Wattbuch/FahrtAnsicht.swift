@@ -8,23 +8,29 @@ import WattbuchKern
 struct FahrtAnsicht: View {
   @Environment(Modell.self) private var m
   @State private var endeFrage = false
+  @State private var endWahl = 0          // nach der Fahrt: 0 = Weiter, 1 = Nicht speichern
+  @State private var endSicher = false    // „Nicht speichern“ einmal gedrückt
   @FocusState private var fokus: Bool
 
   var body: some View {
     GeometryReader { g in
       let h = mass(g.size), z = m.z
       ZStack {
-        if z.phase == .done { Ergebnisbild(h: h) } else { fahrt(h, z) }
+        if z.phase == .done { Ergebnisbild(h: h, wahl: endWahl, sicher: endSicher, weiter: { m.befehl(.lobby) }, weg: nichtSpeichern) } else { fahrt(h, z) }
         if z.phase == .count { Text(String(Int(z.count.rounded(.up)))).gross(h * 0.36).contentTransition(.numericText()).animation(.snappy, value: Int(z.count.rounded(.up))) }
       }
       .padding(.horizontal, g.size.width * 0.05).padding(.vertical, g.size.height * 0.05)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .focusable().focused($fokus).onAppear { fokus = true }
+    .onChange(of: m.z.phase) { _, _ in endWahl = 0; endSicher = false }
     #if os(tvOS)
     .onPlayPauseCommand { m.befehl(.pause()) }
-    .onTapGesture { if m.z.phase == .ride { m.befehl(.coach) } }
+    /* Der Fokus liegt auf der ganzen Ansicht, nicht auf einem Knopf: Der Klick gilt dem, was gerade gewählt ist.
+       (Vorher tat „Weiter“ beim Klick nichts, 10.12.2026.) */
+    .onTapGesture { if m.z.phase == .ride { m.befehl(.coach) } else if m.z.phase == .done { if endWahl == 0 { m.befehl(.lobby) } else { nichtSpeichern() } } }
     .onMoveCommand { r in
+      if m.z.phase == .done { if r == .right { endWahl = 1 } else if r == .left { endWahl = 0; endSicher = false }; return }
       switch r { case .left: m.befehl(.stufe(-10)); case .right: m.befehl(.stufe(10)); case .up: m.befehl(.stufe(10)); case .down: m.befehl(.stufe(-10)); default: break }
     }
     .onExitCommand { beenden() }
@@ -46,6 +52,7 @@ struct FahrtAnsicht: View {
     .padding(.horizontal, 20).padding(.vertical, 10).background(Farbe.glas, in: Capsule()).overlay(Capsule().stroke(Farbe.linie)).padding(.top, 8)
   }
   #endif
+  private func nichtSpeichern() { if endSicher { m.verwirf() } else { endSicher = true } }
   private func beenden() {
     if m.z.phase == .count { m.befehl(.abbruch) }
     else if m.z.phase == .done { m.befehl(.lobby) }
@@ -161,10 +168,23 @@ struct Wert: View {
   }
 }
 
+/* Die beiden Knöpfe nach der Fahrt. Am Apple TV wählt links/rechts, der Klick löst aus. */
+struct Endknopf: View {
+  let text: String, h: CGFloat, gewaehlt: Bool, rot: Bool
+  var body: some View {
+    Text(text).font(.manrope(h * 0.032, .bold)).lineLimit(1).fixedSize()
+      .padding(.horizontal, h * 0.06).padding(.vertical, h * 0.026)
+      .foregroundStyle(gewaehlt ? Farbe.tinte : rot ? Farbe.rot : Farbe.fg)
+      .background(gewaehlt ? (rot ? Farbe.rot : Farbe.bernstein) : Farbe.glas, in: Capsule())
+      .overlay(Capsule().stroke(gewaehlt ? .clear : Farbe.linie))
+      .scaleEffect(gewaehlt ? 1.05 : 1).animation(.easeOut(duration: 0.15), value: gewaehlt)
+  }
+}
+
 /* Vorläufig: nach der Fahrt das Ergebnis. Später geht es wie am Mac gleich in die Fahrten, mit ihr offen. */
 struct Ergebnisbild: View {
   @Environment(Modell.self) private var m
-  let h: CGFloat
+  let h: CGFloat, wahl: Int, sicher: Bool, weiter: () -> Void, weg: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: h * 0.022) {
       if let e = m.z.ergebnis {
@@ -177,7 +197,16 @@ struct Ergebnisbild: View {
         }
         .padding(.top, h * 0.01)
       }
-      Button("Weiter") { m.befehl(.lobby) }.buttonStyle(Knopf(h: h, haupt: true)).padding(.top, h * 0.02)
+      HStack(spacing: h * 0.03) {
+        #if os(tvOS)
+        Endknopf(text: "Weiter", h: h, gewaehlt: wahl == 0, rot: false)
+        Endknopf(text: sicher ? "Wirklich nicht speichern" : "Nicht speichern", h: h, gewaehlt: wahl == 1, rot: sicher)
+        #else
+        Button(action: weiter) { Endknopf(text: "Weiter", h: h, gewaehlt: true, rot: false) }.buttonStyle(.plain)
+        Button(action: weg) { Endknopf(text: sicher ? "Wirklich nicht speichern" : "Nicht speichern", h: h, gewaehlt: false, rot: sicher) }.buttonStyle(.plain)
+        #endif
+      }
+      .padding(.top, h * 0.02)
     }
     .padding(h * 0.06)
     .frame(minWidth: h * 0.8, alignment: .leading)

@@ -61,16 +61,20 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   #expect(f.zustand.phase == .lobby)
   fahre(&f, sek: 6.5, &lauf) { _ in 150 }
   #expect(f.zustand.phase == .ride && f.zustand.rev)
-  fahre(&f, sek: 5, &lauf) { _ in 150 }; f.befehl(.ende)   // unter 10 s: keine Fahrt
+  fahre(&f, sek: 5, &lauf) { _ in 150 }; f.befehl(.ende)   // unter 10 s: keine Fahrt, kein Wort dazu
   fahre(&f, sek: 0.1, &lauf) { _ in 0 }                    // was ein Befehl auslöst, kommt mit dem nächsten Takt heraus
-  #expect(f.zustand.phase == .lobby && lauf.journal.last == .weg)
+  #expect(f.zustand.phase == .lobby && lauf.journal.last == .weg && !lauf.ereignisse.contains { $0.text.contains("nicht gespeichert") })
+  /* unter zwei Minuten: auch keine Fahrt, aber mit Hinweis */
+  f.befehl(.start(streckeId: "test-kurz", rev: false, basis: 180, oben: 240)); fahre(&f, sek: 3.1, &lauf) { _ in 0 }
+  fahre(&f, sek: 100, &lauf) { _ in 180 }; f.befehl(.ende); fahre(&f, sek: 0.1, &lauf) { _ in 0 }
+  #expect(f.zustand.phase == .lobby && lauf.journal.last == .weg && lauf.ereignisse.last?.text == "Unter 2 Minuten: nicht gespeichert")
 
   f.befehl(.start(streckeId: "test-kurz", rev: false, basis: 180, oben: 240))
   fahre(&f, sek: 3.1, &lauf) { _ in 0 }                    // von Hand gestartet: Stillstand bricht nicht ab
-  fahre(&f, sek: 30, &lauf) { _ in 180 }
+  fahre(&f, sek: 130, &lauf) { _ in 180 }
   #expect(f.zustand.phase == .ride && f.zustand.basis == 180)
   fahre(&f, sek: 8, &lauf) { _ in 0 }
-  #expect(f.zustand.pause && f.zustand.auto && f.rec.n < 31 && lauf.journal.contains { if case .kuerze = $0 { true } else { false } })
+  #expect(f.zustand.pause && f.zustand.auto && f.rec.n < 131 && lauf.journal.contains { if case .kuerze = $0 { true } else { false } })
   let t = f.zustand.t
   fahre(&f, sek: 5, &lauf) { _ in 0 }; #expect(f.zustand.t == t)   // die Uhr steht
   fahre(&f, sek: 3, &lauf) { _ in 180 }; #expect(!f.zustand.pause)
@@ -179,7 +183,7 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   #expect(v.laeufe.count == 1 && v.rivale?.dauer == r.p.count && sp.vorwissen(st, rev: true).rivale == nil)
   /* Absturz ohne Fortsetzen: aus dem liegen gebliebenen Journal wird eine Fahrt */
   var g = Fahrwerk(werte: w, strecken: [st]); g.befehl(.start(streckeId: st.id, rev: true))
-  for _ in 0..<300 { sp.verarbeite(g.takt(dt: 0.1, eingang(180)).journal) }
+  for _ in 0..<1500 { sp.verarbeite(g.takt(dt: 0.1, eingang(180)).journal) }   // gut zwei Minuten: darunter wäre es keine Fahrt
   let rest = try #require(Speicher(ordner: dir).journalRetten())
   #expect(rest.gerettet == true && rest.rev == true && rest.p.count == g.rec.n && sp.journalLesen() == nil && sp.fahrten().count == 2)
   _ = lauf

@@ -105,7 +105,7 @@ public final class Speicher {
   @discardableResult public func journalRetten() -> Fahrt? {
     let j = journalLesen(); zu()
     defer { try? fm.removeItem(at: journal) }
-    guard let j, j.sek.count >= 10 else { return nil }
+    guard let j, j.sek.count >= Fahrwerk.mindestens else { return nil }   // unter zwei Minuten ist es keine Fahrt
     func falls(_ a: [Double]) -> [Double]? { a.contains { $0 > 0 } ? a : nil }
     let k = j.kopf, ms = Int(((datum(k.start) ?? Date()).timeIntervalSince1970 * 1000).rounded()), alt = j.sek.map(\.alt)
     let r = Fahrt(id: "r\(ms)neu", start: k.start, name: k.route.isEmpty ? "Rollentraining" : k.route, p: j.sek.map(\.p), hr: falls(j.sek.map(\.hr)), cad: falls(j.sek.map(\.cad)), spd: falls(j.sek.map(\.spd)), dist: falls(j.sek.map(\.dist)),

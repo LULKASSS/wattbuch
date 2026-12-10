@@ -61,10 +61,19 @@ struct StravaZugang: Codable {
   /* Eine eben gespeicherte Rollenfahrt vormerken (nie mit simulierter Rolle, nie ohne Watt) */
   func merke(_ r: Fahrt) {
     guard r.trainer, r.noW != true, r.p.contains(where: { $0 > 0 }) else { return }
-    offen[r.id] = Offen(versuche: 0, naechst: Date().timeIntervalSince1970 + 15)
+    /* Hochgeladen wird erst, wenn das Ergebnis weggedrückt ist („Weiter“, oder von selbst nach fünf Minuten): Bis
+       dahin lässt sich die Fahrt verwerfen. Die Frist hier greift nur, wenn die App vorher beendet wurde. */
+    offen[r.id] = Offen(versuche: 0, naechst: Date().timeIntervalSince1970 + 360)
     sichern()
-    Task { try? await Task.sleep(for: .seconds(16)); lauf() }
   }
+  /* Das Ergebnis ist weggedrückt: jetzt hochladen */
+  func gibFrei() {
+    let jetzt = Date().timeIntervalSince1970
+    for (id, o) in offen where o.versuche == 0 && o.naechst > jetzt { offen[id]?.naechst = jetzt }
+    sichern(); lauf()
+  }
+  /* Die Fahrt wurde verworfen: nicht hochladen */
+  func vergiss(_ id: String) { offen[id] = nil; sichern() }
   private func sichern() { if let d = try? JSONEncoder().encode(offen) { try? d.write(to: datei, options: .atomic) } }
 
   func lauf() {

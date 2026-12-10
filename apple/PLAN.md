@@ -198,3 +198,10 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Vermutung, nicht belegt: Nach langem Schlaf im Hintergrund reißt der Strom ab (Kodierer weg, Lauscher weg oder der Spieler gibt auf), und nichts setzte ihn neu auf.
 - Neu in `Ecke.swift`: `wache()` (drei Sekunden kein neues Stück → Sendung von vorn mit neuem Kodierer und Schreiber; Spieler gescheitert oder vier Sekunden ohne Fortschritt → Strom frisch abspielen; höchstens alle fünf Sekunden), der Lauscher kommt nach einem Ausfall wieder. Probe im Simulator: `-sendung -eckeoben -eckestoer` (von Sekunde 15 bis 40 kommt kein Bild; danach läuft die Ecke wieder).
 - Offen: am echten Apple TV bestätigen, dass das Schwarzbild damit weg ist.
+
+## Ende der Fahrt (Wunsch von Lukas, 10.12.2026)
+- „Weiter“ tat beim Klick nichts (der Fokus liegt auf der ganzen Ansicht, nicht auf dem Knopf). Jetzt: links/rechts wählt zwischen „Weiter“ und „Nicht speichern“, der Klick löst aus, Zurück geht weiter wie bisher.
+- „Nicht speichern“ in zwei Klicks (`Modell.verwirf`): Fahrt weg, über den Abgleich auch auf den anderen Geräten, nicht zu Strava.
+- Unter zwei Minuten ist es keine Fahrt (`Fahrwerk.mindestens`, auch beim Retten aus dem Journal): nicht gespeichert, Hinweis „Unter 2 Minuten: nicht gespeichert“. Eine ganz gefahrene Runde zählt immer. Die Mac-App hat weiter 10 s.
+- Strava bekommt eine Fahrt erst, wenn das Ergebnis weggedrückt ist (`Strava.gibFrei`), sonst nach sechs Minuten.
+- Im tvOS-Simulator geprüft: Kurzfahrt, beide Knöpfe, verwerfen. Am echten Apple TV noch nicht.
