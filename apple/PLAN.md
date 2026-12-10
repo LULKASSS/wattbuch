@@ -209,3 +209,8 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 ## Strava-Fahrten am iPhone (Wunsch von Lukas, 10.12.2026)
 - Neue Radfahrten aus Strava kommen als `sv<ID>` (`WattbuchKern/StravaFahrten.swift`, `Strava.fahrten`, `Modell.holeFahrten`): nur am iPhone, stündlich und beim Ziehen, höchstens 40 je Lauf, ab einem Tag vor der jüngsten schon gesehenen Aktivität. Was Wattbuch selbst hochgeladen hat (external_id `wattbuch-` oder Start höchstens zehn Minuten neben einer eigenen Fahrt), unter fünf Minuten Bewegung und Gelöschtes kommen nicht.
 - Am echten iPhone geprüft: 1 Fahrt geholt und an iCloud geschickt. Anders als am Mac auch über die gemeinsame Strava-App.
+
+## Weicher Start, Ziel an der Wattzahl, Ecke (Wunsch von Lukas, 10.12.2026)
+- Die Rolle war beim Lostreten sofort zu schwer. `Fahrwerk`: Mit „Watt halten“ verlangt sie nach Start und Pause erst die Hälfte und steigt in 15 s aufs Ziel (`anlaufS`); unter 60 Umdrehungen gibt sie im selben Maß nach (bis zur Hälfte). Nie unter 60 W, nicht im FTP-Test. Die Anzeige zeigt das volle Ziel. Nur in Swift, die Mac-App regelt wie bisher. Mit echter Rolle nicht geprüft.
+- Fahrt-Anzeige: Das Ziel steht im Tacho direkt unter der Wattzahl („Coach 185 W“, bernstein), oben rechts nur noch Uhr, Niveau und Schalter.
+- Ecke: links Watt, daran das Ziel, rechts ein Viereck aus km, km/h (aktuell), Ø W und Steigung.

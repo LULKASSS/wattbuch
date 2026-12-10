@@ -77,12 +77,8 @@ struct FahrtAnsicht: View {
           Text(zeit(z.t)).gross(h * 0.09)
           if let st = z.testStufe { Text("Stufe \(st)").schild(h * 0.024) }
           else { Text(z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : "Coach") : "Eigenes Ziel").schild(h * 0.022).foregroundStyle(z.coach ? Farbe.bernstein : Farbe.fg2) }
-          HStack(alignment: .firstTextBaseline, spacing: h * 0.006) {
-            if z.testStufe == nil { Text("−").font(.manrope(h * 0.04, .medium)).foregroundStyle(Farbe.fg2).padding(.trailing, h * 0.012) }
-            Text(fmt(z.ziel)).gross(h * 0.07).contentTransition(.numericText()).animation(.snappy, value: z.ziel); Text("W").font(.manrope(h * 0.028, .semibold)).foregroundStyle(Farbe.fg2)
-            if z.testStufe == nil { Text("+").font(.manrope(h * 0.04, .medium)).foregroundStyle(Farbe.fg2).padding(.leading, h * 0.012) }
-          }
-          if z.coach && z.testStufe == nil { Text("Niveau " + fmt(z.basis) + " W").font(.manrope(h * 0.022, .semibold)).foregroundStyle(Farbe.fg2).contentTransition(.numericText()).animation(.snappy, value: z.basis) }
+          /* Das Ziel selbst steht am Tacho unter der Wattzahl (Wunsch von Lukas, 10.12.2026); hier nur, woran − und + drehen */
+          if z.coach && z.testStufe == nil { Text("−  Niveau " + fmt(z.basis) + " W  +").font(.manrope(h * 0.022, .semibold)).foregroundStyle(Farbe.fg2).contentTransition(.numericText()).animation(.snappy, value: z.basis) }
           /* Schalter wie am Mac: Coach leuchtet bernstein, solange er führt (Klick auf die Fernbedienung schaltet) */
           HStack(spacing: h * 0.012) {
             if z.testStufe == nil { Pille(text: "Coach", punkt: z.coach ? Farbe.bernstein : Farbe.fg2, an: z.coach, h: h) }
@@ -105,20 +101,29 @@ struct FahrtAnsicht: View {
         .frame(maxWidth: .infinity)
         /* Tacho: der Bogen füllt sich bis zur Leistung, der Strich zeigt das Ziel */
         ZStack {
-          Circle().fill(RadialGradient(colors: [Farbe.grund.opacity(0.92), Farbe.grund.opacity(0.72)], center: .center, startRadius: 0, endRadius: h * 0.14))
-          Circle().fill(RadialGradient(colors: [farbe.opacity(0.16), .clear], center: .center, startRadius: 0, endRadius: h * 0.16)).animation(.easeOut(duration: 0.4), value: farbe)
+          Circle().fill(RadialGradient(colors: [Farbe.grund.opacity(0.92), Farbe.grund.opacity(0.72)], center: .center, startRadius: 0, endRadius: h * 0.16))
+          Circle().fill(RadialGradient(colors: [farbe.opacity(0.16), .clear], center: .center, startRadius: 0, endRadius: h * 0.18)).animation(.easeOut(duration: 0.4), value: farbe)
           Circle().trim(from: 0, to: 0.75).stroke(Farbe.linie, style: StrokeStyle(lineWidth: h * 0.006, lineCap: .round)).rotationEffect(.degrees(135))
           Circle().trim(from: 0, to: 0.75 * min(1, watt / max(z.ziel * 1.5, 1))).stroke(farbe, style: StrokeStyle(lineWidth: h * 0.006, lineCap: .round)).rotationEffect(.degrees(135))
             .shadow(color: farbe.opacity(0.8), radius: h * 0.012)
             .animation(.easeOut(duration: 0.4), value: watt)
-          Rectangle().fill(Farbe.fg).frame(width: h * 0.006, height: h * 0.03).offset(y: -h * 0.13).rotationEffect(.degrees(-135 + 270 / 1.5))
+          Rectangle().fill(Farbe.fg).frame(width: h * 0.006, height: h * 0.03).offset(y: -h * 0.15).rotationEffect(.degrees(-135 + 270 / 1.5))
           VStack(spacing: -h * 0.008) {
             Text(z.w == nil ? "Rolle wecken" : zone(watt, z.ftp)).font(.manrope(h * 0.015, .semibold)).tracking(h * 0.003).textCase(.uppercase).foregroundStyle(farbe)
             Text(z.w.map { fmt($0) } ?? "–").gross(h * 0.115).foregroundStyle(farbe).contentTransition(.numericText()).animation(.easeOut(duration: 0.25), value: farbe)
-            Text("Ø " + (z.mittel.w.map { fmt($0) } ?? "–") + " Watt").font(.manrope(h * 0.022, .bold))
+            /* Das Ziel gleich unter der Wattzahl: da müsste ich sein */
+            HStack(alignment: .firstTextBaseline, spacing: h * 0.008) {
+              Text(z.testStufe != nil ? "Stufe" : z.coach ? "Coach" : "Ziel").font(.manrope(h * 0.02, .bold)).textCase(.uppercase).tracking(h * 0.002)
+              Text(fmt(z.ziel)).font(.sora(h * 0.044)).contentTransition(.numericText()).animation(.snappy, value: z.ziel)
+              Text("W").font(.manrope(h * 0.02, .bold))
+            }
+            .foregroundStyle(z.coach || z.testStufe != nil ? Farbe.bernstein : Farbe.fg)
+            .padding(.horizontal, h * 0.02).overlay(alignment: .top) { Rectangle().fill(Farbe.linie).frame(height: 1.5) }
+            .padding(.top, h * 0.004)
+            Text("Ø " + (z.mittel.w.map { fmt($0) } ?? "–") + " Watt").font(.manrope(h * 0.018, .bold)).foregroundStyle(Farbe.fg2).padding(.top, h * 0.01)
           }
         }
-        .frame(width: h * 0.26, height: h * 0.26)
+        .frame(width: h * 0.3, height: h * 0.3)
         HStack(spacing: h * 0.03) {
           Wert(wert: fmt(z.grade, 1) + " %", einheit: z.grade >= 2.5 ? "bergauf" : z.grade <= -1 ? "bergab" : "flach", schnitt: nil,
                farbe: z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade <= -1 ? Farbe.kuehl : Farbe.fg, h: h)

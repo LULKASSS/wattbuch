@@ -218,3 +218,24 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   f.befehl(.coach); fahre(&f, sek: 0.1, &lauf) { _ in 150 }
   #expect(f.zustand.coach)
 }
+
+@Test func rolleFaehrtWeichAnUndGibtBeiNiedrigerKadenzNach() {
+  var f = Fahrwerk(strecken: [kurzeStrecke()]), lauf = Lauf_()
+  f.befehl(.start(streckeId: "test-kurz", rev: false, basis: 200, oben: 260, coach: false))      // eigenes Ziel: 200 W, ohne Einrollen
+  fahre(&f, sek: 3.1, &lauf) { _ in 150 }; lauf.erg = []
+  fahre(&f, sek: 0.2, &lauf) { _ in 150 }
+  #expect(f.zustand.phase == .ride && !f.zustand.coach && f.zustand.ziel == 200 && lauf.erg.first! <= 105)   // erst die Hälfte, die Anzeige zeigt das volle Ziel
+  fahre(&f, sek: 7.5, &lauf) { _ in 150 }; #expect(lauf.erg.last! >= 140 && lauf.erg.last! <= 160)
+  fahre(&f, sek: 9, &lauf) { _ in 150 }; #expect(lauf.erg.last == 200)
+  #expect(zip(lauf.erg, lauf.erg.dropFirst()).allSatisfy { $0 <= $1 })                             // nur aufwärts
+  /* niedrige Kadenz: die Rolle gibt nach, mit 85 hält sie wieder das Ziel */
+  for _ in 0..<5 { lauf.erg.append(f.takt(dt: 0.1, eingang(150, kadenz: 45)).erg ?? -1) }
+  #expect(lauf.erg.last == 150)
+  for _ in 0..<5 { lauf.erg.append(f.takt(dt: 0.1, eingang(150, kadenz: 20)).erg ?? -1) }
+  #expect(lauf.erg.last == 100)
+  fahre(&f, sek: 1, &lauf) { _ in 200 }; #expect(lauf.erg.last == 200)
+  /* nach einer Pause wieder weich */
+  f.befehl(.pause()); fahre(&f, sek: 2, &lauf) { _ in 0 }; let n = lauf.erg.count
+  f.befehl(.pause()); fahre(&f, sek: 0.2, &lauf) { _ in 150 }
+  #expect(lauf.erg.count > n && lauf.erg.last! <= 105)
+}

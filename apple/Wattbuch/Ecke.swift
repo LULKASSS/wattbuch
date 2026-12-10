@@ -424,7 +424,7 @@ struct EckeBild: View {
   var body: some View {
     let w = z.w ?? 0, lg = lage(w, z.ziel), faehrt = z.phase == .ride && !z.pause
     let farbe = !faehrt ? Farbe.fg : lg == .ok ? Farbe.gut : lg == .drunter ? Farbe.bernstein : Farbe.rot
-    HStack(alignment: .lastTextBaseline, spacing: 0) {
+    HStack(alignment: z.phase == .lobby || z.phase == .count ? .lastTextBaseline : .center, spacing: 0) {
       if z.phase == .lobby {
         Text("Tritt los").font(.sora(84)).tracking(-3)
         Spacer(minLength: 24)
@@ -438,20 +438,34 @@ struct EckeBild: View {
           Text("W").font(.manrope(34, .bold)).foregroundStyle(Farbe.fg2)
         }
         .fixedSize()
-        Spacer(minLength: 20)
-        wert(z.pause ? "Pause" : z.phase == .done ? "Fertig" : z.coach ? "Coach" : "Ziel", fmt(z.ziel), betont: true)
-        Spacer(minLength: 20)
-        wert("km", fmt(z.s / 1000, 1))
-        Spacer(minLength: 20)
-        wert("Ø km/h", z.mittel.kmh.map { fmt($0, 1) } ?? "–")
-        Spacer(minLength: 20)
-        wert("Ø W", z.mittel.w.map { fmt($0) } ?? "–")
+        /* Das Ziel hängt an der Wattzahl: da müsste ich sein (Wunsch von Lukas, 10.12.2026) */
+        VStack(alignment: .leading, spacing: -6) {
+          Text(z.pause ? "Pause" : z.phase == .done ? "Fertig" : z.coach ? "Coach" : "Ziel").font(.manrope(26, .bold))
+          HStack(alignment: .lastTextBaseline, spacing: 4) { Text(fmt(z.ziel)).font(.sora(64)).tracking(-2); Text("W").font(.manrope(24, .bold)) }
+        }
+        .foregroundStyle(Farbe.bernstein).fixedSize()
+        .padding(.leading, 22).overlay(alignment: .leading) { Rectangle().fill(Farbe.bernstein.opacity(0.6)).frame(width: 3).padding(.vertical, 6) }
+        .padding(.leading, 20)
+        Spacer(minLength: 16)
+        /* rechts ein Viereck: km und km/h, darunter Ø Watt und Steigung */
+        let steil = z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade <= -1 ? Farbe.kuehl : Farbe.fg
+        Grid(alignment: .leadingLastTextBaseline, horizontalSpacing: 34, verticalSpacing: 2) {
+          GridRow { klein(fmt(z.s / 1000, 1), "km"); klein(fmt(z.v * 3.6, 1), "km/h") }
+          GridRow { klein(z.mittel.w.map { fmt($0) } ?? "–", "Ø W"); klein(fmt(z.grade, 1), "%", farbe: steil) }
+        }
+        .fixedSize()
       }
     }
-    .padding(.horizontal, 30).padding(.bottom, 34)
-    .frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height, alignment: .bottom)
+    .padding(.horizontal, 30).padding(.bottom, z.phase == .lobby || z.phase == .count ? 34 : 0)
+    .frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height, alignment: z.phase == .lobby || z.phase == .count ? .bottom : .center)
     .background(Glas())
     .foregroundStyle(Farbe.fg).monospacedDigit()
+  }
+  private func klein(_ zahl: String, _ was: String, farbe: Color = Farbe.fg) -> some View {
+    HStack(alignment: .lastTextBaseline, spacing: 7) {
+      Text(zahl).font(.sora(52)).tracking(-2).foregroundStyle(farbe)
+      Text(was).font(.manrope(24, .bold)).foregroundStyle(Farbe.fg2)
+    }
   }
   private func wert(_ was: String, _ zahl: String, betont: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: -4) {

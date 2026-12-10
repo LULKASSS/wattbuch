@@ -63,6 +63,8 @@ public struct Fahrwerk: Sendable {
     basis = grundleistung(werte.ftp); hand = basis
   }
   public static func schluessel(_ id: String, _ rev: Bool) -> String { id + (rev ? ":r" : ":h") }
+  public static let anlaufS = 15.0     // so lange steigt die Rolle nach Start und Pause aufs Ziel
+  private var anlauf = 0.0
   public static let mindestens = 120   // so viele aufgenommene Sekunden braucht eine Fahrt
   private mutating func sag(_ e: Ereignis) { aus.ereignisse.append(e) }
   private var masse: Double { werte.weight + werte.bike }
@@ -263,7 +265,18 @@ public struct Fahrwerk: Sendable {
     }
     /* Steigung an die Rolle (mit Steigungsstärke), in der Lobby flach. Watt halten: die Rolle regelt auf das Ziel. */
     aus.grade = phase == .ride || phase == .count ? grade * werte.diff : 0
-    aus.erg = halten && phase == .ride && !rec.pause ? ziel() : nil
+    /* Weich anfahren (Wunsch von Lukas, 10.12.2026: beim Lostreten war die Rolle sofort viel zu schwer): Nach dem Start
+       und nach jeder Pause verlangt die Rolle erst die Hälfte und steigt in 15 s aufs Ziel. Unter 60 Umdrehungen gibt
+       sie im selben Maß nach, damit niedrige Kadenz nicht zum Festtreten wird. Nie unter 60 W, nicht im FTP-Test.
+       Die Anzeige zeigt weiter das volle Ziel. */
+    let regelt = halten && phase == .ride && !rec.pause
+    anlauf = regelt ? min(Fahrwerk.anlaufS, anlauf + dt) : 0
+    if regelt {
+      let z = ziel()
+      var teil = test != nil ? 1 : 0.5 + 0.5 * anlauf / Fahrwerk.anlaufS
+      if test == nil, let k = e.kadenz, k > 0, k < 60 { teil = min(teil, max(0.5, k / 60)) }
+      aus.erg = min(z, max(60, (z * teil / 5).rounded() * 5))
+    } else { aus.erg = nil }
     sende()
     defer { aus = Ausgang() }
     return aus
