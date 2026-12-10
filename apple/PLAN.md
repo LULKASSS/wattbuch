@@ -140,3 +140,9 @@ Lukas: Die Ecke hing 5 bis 6 Sekunden hinterher, sie soll weniger Platz nehmen u
 - **Alter Look:** Das Aufspielen schlug fehl, solange das Apple TV schlief, ohne dass es auffiel; die Fassung von heute ist jetzt nachweislich drauf. Bei jedem Aufspielen auf „App installed“ achten.
 - **App-Symbol und Top Shelf** (Wunsch von Lukas, 10.12.2026): Vorher gab es keinen Asset-Katalog, das Apple TV zeigte ein leeres Symbol. `apple/scripts/symbol.swift` zeichnet `Wattbuch/Assets.xcassets` neu (`swift apple/scripts/symbol.swift` aus dem Repo-Ordner): Apple-TV-Symbol als Bildstapel mit drei Ebenen für die Parallaxe (Abendhimmel mit Sternen, kantiges rotes Gelände mit Licht aus der Neigung jeder Fläche, Höhenprofil in Bernstein mit Fahrer-Punkt), Top Shelf normal und breit mit dem Schriftzug „Wattbuch“, iPhone-Symbol 1024 × 1024. Das Profil ist erfunden.
 
+
+## TestFlight: erster Upload (10.12.2026)
+- Kennung `de.rueckborn.wattbuch` und der Eintrag in App Store Connect (iOS, tvOS, macOS) sind von Lukas angelegt. Version 0.1.0 ist für Apple TV und iPhone hochgeladen (`apple/scripts/testflight.sh [tvos|ios]`, Build-Nummer aus Datum und Uhrzeit).
+- Stolperstein: Xcodes Signatur aus der Apple-Cloud schreibt das „ü“ im Namen des Zertifikats zerlegt (u + Pünktchen), das Zertifikat selbst nicht. Apple lehnt den Upload dann mit „Invalid Signature“ ab. Abhilfe: ein Zertifikat „Apple Distribution“ im Schlüsselbund dieses Macs (Xcode → Einstellungen → Accounts → Manage Certificates). Liegt es dort, nimmt der Export es von selbst. Auf einem neuen Mac muss es wieder angelegt werden.
+- „App Store Connect access is required“ beim Export heißt: in Xcode ab- und wieder anmelden.
+- Offen: ob die Builds in TestFlight verarbeitet sind und sich am Apple TV installieren lassen; Lukas als internen Tester eintragen kann nur er.
