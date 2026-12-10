@@ -356,6 +356,20 @@ struct EckeAnker: UIViewRepresentable {
 /* Was in der Ecke steht (Wunsch von Lukas, 10.12.2026): ein schmaler Streifen, nur Zahlen, nichts vom Spiel.
    Durchsichtig geht nicht, Bild-in-Bild ist immer ein Videobild; dunkel und flach verdeckt es am wenigsten.
    In der Fahrt: Watt in Signalfarbe, das Ziel (Coach), Kilometer, Schnitt km/h und Schnitt Watt. Davor: „Tritt los“. */
+/* Glas wie Liquid Glass von tvOS, so gut es in einem Videobild geht: Durchsicht kann Bild-in-Bild nicht, also ein
+   rauchiger, kühler Grund mit Lichtkante oben, weichem Schein und heller Fassung, der zur Systemoberfläche passt */
+struct Glas: View {
+  var body: some View {
+    ZStack {
+      LinearGradient(colors: [Color(red: 0.24, green: 0.22, blue: 0.30), Color(red: 0.12, green: 0.11, blue: 0.17), Color(red: 0.09, green: 0.08, blue: 0.13)], startPoint: .top, endPoint: .bottom)
+      RadialGradient(colors: [Color.white.opacity(0.16), .clear], center: UnitPoint(x: 0.22, y: -0.3), startRadius: 0, endRadius: 520)
+      RadialGradient(colors: [Color(red: 1, green: 0.55, blue: 0.4).opacity(0.10), .clear], center: UnitPoint(x: 0.95, y: 1.3), startRadius: 0, endRadius: 520)
+      LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
+      RoundedRectangle(cornerRadius: 0).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.06), Color.white.opacity(0.18)], startPoint: .top, endPoint: .bottom), lineWidth: 3)
+    }
+  }
+}
+
 struct EckeBild: View {
   static let groesse = CGSize(width: 960, height: 200)
   let z: Zustand, name: String, bahn: Bahn?
@@ -388,7 +402,7 @@ struct EckeBild: View {
     }
     .padding(.horizontal, 30).padding(.bottom, 34)
     .frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height, alignment: .bottom)
-    .background(Color(red: 0.05, green: 0.04, blue: 0.08))
+    .background(Glas())
     .foregroundStyle(Farbe.fg).monospacedDigit()
   }
   private func wert(_ was: String, _ zahl: String, betont: Bool = false) -> some View {
