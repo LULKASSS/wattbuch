@@ -4,7 +4,7 @@ import Foundation
 import WattbuchKern
 
 @MainActor public final class SimGeraete: Geraetequelle {
-  public var stand: [GeraetArt: GeraetStand] = [.rolle: .an, .puls: .an, .kadenz: .an]
+  public var stand: [GeraetArt: GeraetStand] = [.rolle: .an, .leistung: .aus, .puls: .an, .kadenz: .an]
   public var namen: [GeraetArt: String] = [.rolle: "Sim D100", .puls: "Sim Gurt", .kadenz: "Sim Kadenz"]
   public var ziel = 150.0          // was der Fahrer treten soll (setzt die App aus dem Zustand)
   public var tritt = true

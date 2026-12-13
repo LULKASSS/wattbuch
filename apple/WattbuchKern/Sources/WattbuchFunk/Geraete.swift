@@ -1,5 +1,6 @@
-/* Bluetooth über CoreBluetooth: Rolle (FTMS 0x1826, sonst Leistungsmesser 0x1818), Pulsgurt (0x180D),
-   Trittfrequenzsensor (0x1816). Pakete und Steuerung rechnet WattbuchKern (Funk.swift).
+/* Bluetooth über CoreBluetooth: Rolle (FTMS 0x1826, sonst Leistungsmesser 0x1818), Powermeter (0x1818),
+   Pulsgurt (0x180D), Trittfrequenzsensor (0x1816). Mit Powermeter misst es Leistung und Trittfrequenz, die Rolle
+   wird nur noch gesteuert. Pakete und Steuerung rechnet WattbuchKern (Funk.swift).
 
    Wiederverbinden ist hier Sache des Systems, nicht einer eigenen Schleife: Für jedes gemerkte Gerät steht dauerhaft
    ein Verbindungswunsch. CoreBluetooth kennt dafür keine Frist: Schläft ein Sensor (Trittfrequenz nach einer Pause),
@@ -23,12 +24,12 @@ public struct Gemerkt: Codable, Sendable, Equatable { public var id: UUID; publi
 private enum U {
   static let ftms = CBUUID(string: "1826"), cps = CBUUID(string: "1818"), csc = CBUUID(string: "1816"), hrs = CBUUID(string: "180D")
   static let ibd = CBUUID(string: "2AD2"), cp = CBUUID(string: "2AD9"), cpm = CBUUID(string: "2A63"), cscm = CBUUID(string: "2A5B"), hrm = CBUUID(string: "2A37")
-  static func dienste(_ a: GeraetArt) -> [CBUUID] { switch a { case .rolle: [ftms, cps, csc]; case .puls: [hrs]; case .kadenz: [csc, cps] } }
+  static func dienste(_ a: GeraetArt) -> [CBUUID] { switch a { case .rolle: [ftms, cps, csc]; case .leistung: [cps, csc]; case .puls: [hrs]; case .kadenz: [csc, cps] } }
   static let alle = [ftms, cps, csc, hrs]
 }
 
 @MainActor public final class Geraete: NSObject, Geraetequelle {
-  public private(set) var stand: [GeraetArt: GeraetStand] = [.rolle: .aus, .puls: .aus, .kadenz: .aus]
+  public private(set) var stand: [GeraetArt: GeraetStand] = [.rolle: .aus, .leistung: .aus, .puls: .aus, .kadenz: .aus]
   public private(set) var namen: [GeraetArt: String] = [:]
   public private(set) var gemerkt: [GeraetArt: Gemerkt] = [:]
   public private(set) var funde: [Fund] = []            // nur während der Erstwahl gefüllt
@@ -106,14 +107,14 @@ private enum U {
   /* ---------- Werte ---------- */
   public func eingang() -> Eingang {
     let t = uhr; wachhund(t)
-    var e = Eingang(); let an = stand[.rolle] == .an
+    var e = Eingang(); let an = stand[.rolle] == .an || stand[.leistung] == .an
     e.stand = stand; e.watt = puffer.watt(rolleAn: an, t); e.wattJetzt = puffer.wattJetzt(rolleAn: an, t); e.wattSekunde = puffer.wattSekunde(t)
     e.puls = puffer.puls(t); e.kadenz = puffer.kadenz(t)
     return e
   }
-  /* Verbunden, aber stumm: 12 s ohne Paket von Rolle oder Gurt → trennen, der Wunsch verbindet neu */
+  /* Verbunden, aber stumm: 12 s ohne Paket von Rolle, Powermeter oder Gurt → trennen, der Wunsch verbindet neu */
   private func wachhund(_ t: Double) {
-    for a in [GeraetArt.rolle, .puls] where stand[a] == .an {
+    for a in [GeraetArt.rolle, .leistung, .puls] where stand[a] == .an {
       if let l = letztes[a], t - l > 12, let p = per[a] { letztes[a] = t; central?.cancelPeripheralConnection(p) }
     }
   }
@@ -125,7 +126,8 @@ private enum U {
   /* ---------- Steuerung (FTMS Control Point) ---------- */
   public func steuere(grade: Double, erg: Double?) {
     guard stand[.rolle] == .an, cp != nil, schlange.isEmpty, !schreibt else { return }
-    schlange = steuerung.befehle(grade: grade, erg: erg, jetzt: uhr)
+    let pm = stand[.leistung] == .an
+    schlange = steuerung.befehle(grade: grade, erg: erg.map { puffer.ergFuer($0, powermeter: pm) }, jetzt: uhr)
     pumpe()
   }
   private func pumpe() {
@@ -147,6 +149,7 @@ extension Geraete: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBP
     let d = Set((ad[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? [])
     var arten = Set<GeraetArt>()
     if d.contains(U.ftms) || d.contains(U.cps) { arten.insert(.rolle) }
+    if d.contains(U.cps) && !d.contains(U.ftms) { arten.insert(.leistung) }
     if d.contains(U.hrs) { arten.insert(.puls) }
     if d.contains(U.csc) || d.contains(U.cps) { arten.insert(.kadenz) }
     let name = p.name ?? (ad[CBAdvertisementDataLocalNameKey] as? String) ?? "Unbekanntes Gerät"
@@ -184,8 +187,8 @@ extension Geraete: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBP
     case U.ibd: if let r = Paket.indoorBike(b) { puffer.feed(r, von: .rolle, stand: stand, jetzt: uhr) }
     case U.cpm:
       guard let l = Paket.leistung(b) else { return }
-      /* Leistung von hier nur ohne FTMS; Trittfrequenz von hier nur, wenn es keinen eigenen Kadenzdienst gibt */
-      if a == .rolle && !m.contains(U.ibd) { puffer.feed(Messwert(pow: l.pow), von: .rolle, stand: stand, jetzt: uhr) }
+      /* Leistung vom Powermeter immer, von der Rolle nur ohne FTMS; Trittfrequenz nur ohne eigenen Kadenzdienst */
+      if a == .leistung || (a == .rolle && !m.contains(U.ibd)) { puffer.feed(Messwert(pow: l.pow), von: a, stand: stand, jetzt: uhr) }
       if !m.contains(U.cscm) { kadenzAus(l.kurbel, a.rawValue + "p", a) }
     case U.cscm: kadenzAus(Paket.kurbel(b), a.rawValue + "c", a)
     case U.hrm: if let h = Paket.puls(b) { puffer.feed(Messwert(hr: h), von: .puls, stand: stand, jetzt: uhr) }

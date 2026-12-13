@@ -82,7 +82,7 @@ public struct Werte: Codable, Sendable, Equatable {
 
 public enum Phase: String, Codable, Sendable { case lobby, count, ride, done }
 public enum GeraetStand: String, Codable, Sendable { case aus, sucht, an }
-public enum GeraetArt: String, Codable, Sendable, CaseIterable { case rolle, puls, kadenz }
+public enum GeraetArt: String, Codable, Sendable, CaseIterable { case rolle, leistung, puls, kadenz }   // leistung = Powermeter am Rad
 
 public struct Ergebnis: Sendable, Equatable {
   public struct Test: Sendable, Equatable { public var ftp: Double; public var best: Double; public var vorher: Double }

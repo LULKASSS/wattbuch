@@ -219,3 +219,10 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Der Videostrom der Ecke ist jetzt HEVC mit Alphakanal (`Sendung.durchsichtig`), das Bild hat runde Ecken und einen halb durchsichtigen Hintergrund. Scheitert Kodierer, Schreiber oder Spieler daran, geht es von selbst deckend mit H.264 weiter wie zuvor; `-eckedeckend` erzwingt das.
 - Simulator (`-sendung -eckeoben`): die Welt scheint durch, Ecken rund. Echtes Apple TV: Kodierer, Strom und Spieler laufen damit, Verzug wie vorher (2,2 s).
 - Offen, sieht nur Lukas: ob das Bild-in-Bild-Fenster des Systems die Durchsicht zeigt oder schwarz hinterlegt. Bei Schwarz zurück auf deckend.
+
+## Powermeter am Apple TV (Wunsch von Lukas, 13.12.2026)
+- Lukas hat ein Powermeter und will die Watt ab jetzt darüber messen. Das Apple TV hält zwei Geräte: Rolle + Powermeter, der Pulsgurt fällt dann weg (für Lukas in Ordnung).
+- Neue Geräteart `leistung` („Powermeter“, Cycling Power 0x1818 ohne FTMS). Im Geräte-Blatt eine eigene Zeile, in der Lobby erst, wenn eins gemerkt ist. Ein Gerät, das schon für etwas anderes gemerkt ist, steht nicht noch einmal zur Wahl.
+- `Messpuffer`: Ist das Powermeter verbunden, zählen seine Watt (Anzeige, Aufnahme, Start); die der Rolle nur noch für den Abgleich. Kadenz: eigener Sensor vor Powermeter vor Rolle, je nachdem, wer in den letzten 3 s geliefert hat. Fällt das Powermeter weg, zählt wieder die Rolle. Wachhund auch fürs Powermeter.
+- Abgleich bei „Watt halten“: Die Rolle regelt nach ihrer eigenen Messung. Das Verhältnis Rolle/Powermeter (nur wenn beide ≥ 80 W, über etwa eine halbe Minute, höchstens ±15 %) verschiebt das Ziel, das sie bekommt, damit das Powermeter das Ziel zeigt (`ergFuer`). Test `powermeterVorRolle`.
+- Nur in Swift; die Mac-App kennt kein Powermeter. Mit echtem Powermeter nicht geprüft.

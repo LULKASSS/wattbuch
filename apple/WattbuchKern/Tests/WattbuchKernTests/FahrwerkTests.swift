@@ -161,6 +161,32 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   s.neu(); #expect(s.befehle(grade: 5, erg: nil, jetzt: 15).count == 3)
 }
 
+@Test func powermeterVorRolle() {
+  /* Mit Powermeter zählen seine Watt und seine Kadenz; die Rolle misst 10 % mehr, also bekommt sie mehr Ziel geschickt */
+  var m = Messpuffer(); let an: [GeraetArt: GeraetStand] = [.rolle: .an, .leistung: .an, .puls: .aus, .kadenz: .aus]
+  #expect(m.ergFuer(200, powermeter: true) == 200)
+  for i in 0..<1200 {
+    let t = Double(i) * 0.25
+    m.feed(Messwert(pow: 220, cad: 70), von: .rolle, stand: an, jetzt: t)
+    m.feed(Messwert(pow: 200, cad: 90), von: .leistung, stand: an, jetzt: t + 0.1)
+  }
+  #expect(m.watt(rolleAn: true, 300) == 200 && m.wattSekunde(300) == 200 && m.kadenz(300) == 90)
+  #expect(abs(m.faktor - 1.1) < 0.01 && m.ergFuer(200, powermeter: true) == 220 && m.ergFuer(200, powermeter: false) == 200)
+  /* Powermeter schweigt: Kadenz kommt wieder von der Rolle; ist es weg, zählen auch die Watt der Rolle wieder */
+  m.feed(Messwert(pow: 220, cad: 70), von: .rolle, stand: an, jetzt: 303.5)
+  #expect(m.kadenz(303.6) == 70)
+  var weg = an; weg[.leistung] = .sucht
+  for i in 0..<12 { m.feed(Messwert(pow: 220), von: .rolle, stand: weg, jetzt: 304 + Double(i) * 0.25) }
+  #expect(m.watt(rolleAn: true, 307) == 220)
+  /* Abgleich nur im Tritt und höchstens ±15 % */
+  var n = Messpuffer()
+  for i in 0..<2000 { let t = Double(i) * 0.25; n.feed(Messwert(pow: 400), von: .rolle, stand: an, jetzt: t); n.feed(Messwert(pow: 200), von: .leistung, stand: an, jetzt: t) }
+  #expect(n.faktor == 1.15)
+  var k = Messpuffer()
+  for i in 0..<400 { let t = Double(i) * 0.25; k.feed(Messwert(pow: 60), von: .rolle, stand: an, jetzt: t); k.feed(Messwert(pow: 40), von: .leistung, stand: an, jetzt: t) }
+  #expect(k.faktor == 1)
+}
+
 @Test func speicherJournalUndRivale() throws {
   let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wattbuch-swift-test-\(UUID().uuidString)")
   defer { try? FileManager.default.removeItem(at: dir) }

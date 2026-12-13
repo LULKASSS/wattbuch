@@ -1,4 +1,4 @@
-/* Bluetooth ohne Bluetooth: Pakete von Rolle (FTMS 0x1826, sonst Leistungsmesser 0x1818), Pulsgurt (0x180D) und
+/* Bluetooth ohne Bluetooth: Pakete von Rolle (FTMS 0x1826, sonst Leistungsmesser 0x1818), Powermeter (0x1818), Pulsgurt (0x180D) und
    Trittfrequenzsensor (0x1816) lesen, Werte glätten, Befehle an die Rolle bilden. Auswertung wie in der alten App.
    Alles hier ist reine Rechnung mit hereingereichter Uhr (Sekunden), damit es sich ohne Geräte testen lässt. */
 
@@ -68,25 +68,44 @@ public struct Kurbel: Sendable {
   }
 }
 
-/* Die letzten Werte der Geräte: Leistung über 5 s, Puls, Trittfrequenz */
+/* Die letzten Werte der Geräte: Leistung über 5 s, Puls, Trittfrequenz.
+   Ist ein Powermeter verbunden, zählt seine Leistung; die der Rolle dient dann nur noch dem Abgleich (unten).
+   Trittfrequenz: eigener Sensor vor Powermeter vor Rolle, je nachdem, wer in den letzten 3 s etwas geliefert hat. */
 public struct Messpuffer: Sendable {
-  private var raw: [(t: Double, v: Double)] = []
-  private var hr = 0.0, tH = 0.0, cad = 0.0, tC = 0.0, cadGesehen = false
+  private var raw: [(t: Double, v: Double)] = [], rolle: [(t: Double, v: Double)] = []
+  private var hr = 0.0, tH = 0.0, cadGesehen = false
+  private var cad: [GeraetArt: (v: Double, t: Double)] = [:]
+  public private(set) var faktor = 1.0      // Rolle durch Powermeter, langsam geglättet
   public init() {}
-  /* Trittfrequenz und Puls der Rolle zählen nur, solange kein eigener Sensor verbunden ist */
+  /* Puls der Rolle zählt nur, solange kein Gurt verbunden ist */
   public mutating func feed(_ r: Messwert, von: GeraetArt, stand: [GeraetArt: GeraetStand], jetzt: Double) {
-    if let p = r.pow, p.isFinite { raw.append((jetzt, max(0, p))) }
-    if let c = r.cad, c.isFinite, von == .kadenz || stand[.kadenz] != .an { cad = c; tC = jetzt; if c > 0 { cadGesehen = true } }
+    let pm = stand[.leistung] == .an
+    if let p = r.pow, p.isFinite {
+      if von == .leistung || !pm { raw.append((jetzt, max(0, p))) } else { rolle.append((jetzt, max(0, p))) }
+      if von == .leistung && pm { gleicheAb(jetzt) }
+    }
+    if let c = r.cad, c.isFinite { cad[von] = (c, jetzt); if c > 0 { cadGesehen = true } }
     if let h = r.hr, h.isFinite, h > 0, von == .puls || stand[.puls] != .an { hr = h; tH = jetzt }
     while let e = raw.first, jetzt - e.t > 5 { raw.removeFirst() }
+    while let e = rolle.first, jetzt - e.t > 5 { rolle.removeFirst() }
   }
-  public mutating func leereWatt() { raw = [] }
-  private func seit(_ s: Double, _ jetzt: Double) -> Double? {
+  public mutating func leereWatt() { raw = []; rolle = [] }
+  private static func seit(_ l: [(t: Double, v: Double)], _ s: Double, _ jetzt: Double) -> Double? {
     var sum = 0.0, n = 0.0
-    for x in raw where jetzt - x.t <= s { sum += x.v; n += 1 }
+    for x in l where jetzt - x.t <= s { sum += x.v; n += 1 }
     return n > 0 ? sum / n : nil
   }
-  /* Sekunden seit dem letzten Wert der Rolle (für den Wachhund) */
+  private func seit(_ s: Double, _ jetzt: Double) -> Double? { Self.seit(raw, s, jetzt) }
+  /* Abgleich: Die Rolle regelt „Watt halten“ nach ihrer eigenen Messung. Misst sie anders als das Powermeter, wird
+     ihr Ziel um das Verhältnis beider verschoben, damit das Powermeter das Ziel zeigt. Nur im Tritt (beide ≥ 80 W),
+     über etwa eine halbe Minute geglättet, höchstens ±15 %. */
+  private mutating func gleicheAb(_ jetzt: Double) {
+    guard let r = Self.seit(rolle, 3, jetzt), let p = seit(3, jetzt), r >= 80, p >= 80 else { return }
+    faktor = min(1.15, max(0.85, faktor + (r / p - faktor) * 0.02))
+  }
+  /* Was der Rolle als Zielleistung geschickt wird, damit das Powermeter `ziel` zeigt */
+  public func ergFuer(_ ziel: Double, powermeter: Bool) -> Double { powermeter ? runde(ziel * faktor) : ziel }
+  /* Sekunden seit dem letzten Wert der Leistung (für den Wachhund) */
   public func stilleWatt(_ jetzt: Double) -> Double? { raw.last.map { jetzt - $0.t } }
   /* Angezeigte Leistung: Schnitt der letzten 2 s */
   public func watt(rolleAn: Bool, _ jetzt: Double) -> Double? { rolleAn ? seit(2, jetzt) ?? 0 : nil }
@@ -99,7 +118,11 @@ public struct Messpuffer: Sendable {
   /* Leistung für die Aufnahme: letzte gute Sekunde */
   public func wattSekunde(_ jetzt: Double) -> Double { (seit(1.1, jetzt) ?? seit(3, jetzt)).map(runde) ?? 0 }
   public func puls(_ jetzt: Double) -> Double? { hr > 0 && jetzt - tH <= 5 ? hr : nil }
-  public func kadenz(_ jetzt: Double) -> Double? { cadGesehen && jetzt - tC <= 3 ? cad : nil }
+  public func kadenz(_ jetzt: Double) -> Double? {
+    guard cadGesehen else { return nil }
+    for a in [GeraetArt.kadenz, .leistung, .rolle] { if let c = cad[a], jetzt - c.t <= 3 { return c.v } }
+    return nil
+  }
 }
 
 /* Steuerung der Rolle (FTMS Control Point): Steigung der Strecke (Prozent, schon mit Steigungsstärke) oder feste
