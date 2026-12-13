@@ -51,6 +51,7 @@ public struct Fahrwerk: Sendable {
   private var coach = true, basis = 140.0, hand = 140.0, obenMal = 1.3, co: Coach?
   private var halten = false, test: Rampe?, stufe = 0, frei = false
   private var wechsel: Wechsel?, wechselAn = Set<Int>(), dauer = 0.0
+  private var abstieg: (von: Double, seit: Double)?, zuletzt = 0.0   // stückweise zurück nach dem Harten
   public var wurf: UInt64?            // fester Würfel für die Wechsel (Tests); sonst jede Fahrt neu
   private var rivale: Rivale?, vorn = false
   private var segs: [(seg: Segment, best: Double?, n: Int)] = [], bestzeiten = 0
@@ -73,14 +74,30 @@ public struct Fahrwerk: Sendable {
 
   /* Zielleistung: im FTP-Test die Stufe, mit Coach seine Rechnung (um das Niveau verschoben), sonst von Hand */
   private mutating func ziel() -> Double {
-    if let test { return test.ziel(t) }
-    if !coach { return hand }
+    if let test { abstieg = nil; return test.ziel(t) }
+    if !coach { abstieg = nil; zuletzt = 0; return hand }
     guard co != nil, phase != .lobby else { return basis }
     co!.basis = basis; co!.oben = basis * obenMal
     let z = co!.ziel(ort, t)
-    guard let w = wechselJetzt() else { return z }
-    return w5(min(z * w.faktor, max(z, werte.ftp * 1.25)))
+    guard let w = wechselJetzt() else { return phase == .ride ? stufig(z) : z }
+    let roh = w5(min(z * w.faktor, max(z, werte.ftp * 1.25)))
+    return phase == .ride ? stufig(roh) : roh
   }
+  /* Nach dem Harten stückweise zurück (Wunsch von Lukas, 13.12.2026, nur Apple): Fällt das Ziel des Coachs auf einmal
+     um mehr als 8 % der Grundleistung (Ende eines Antritts, einer Treppe, hinter der Kuppe), geht es in drei Stufen zu
+     je 8 s hinunter. Nach oben und bei kleinen Änderungen sofort. Wird mehrmals je Takt gerufen, rechnet nur mit t. */
+  private mutating func stufig(_ roh: Double) -> Double {
+    if let a = abstieg {
+      let k = Int(((t - a.seit) / Fahrwerk.abstiegStufe).rounded(.down)) + 1
+      if k >= 3 || roh >= zuletzt { abstieg = nil }
+      else { zuletzt = max(roh, w5(a.von - (a.von - roh) * Double(k) / 3)); return zuletzt }
+    }
+    if zuletzt > 0 && roh < zuletzt - max(15, basis * 0.08) {
+      abstieg = (zuletzt, t); zuletzt = max(roh, w5(zuletzt - (zuletzt - roh) / 3)); return zuletzt
+    }
+    zuletzt = roh; return roh
+  }
+  public static let abstiegStufe = 8.0
 
   /* ---------- Wechsel des Coachs ---------- */
   /* Was gerade läuft: ein Stück, das angesagt wurde, oder der Endspurt der letzten Minute einer Runde. Nicht beim
@@ -150,7 +167,7 @@ public struct Fahrwerk: Sendable {
   private mutating func wuerfle() {
     guard let rt, let co else { return }
     dauer = frei ? 0 : co.zeit(0, rt.dist, basis)
-    wechsel = werte.wechsel == 0 ? nil : Wechsel(wurf: wurf ?? UInt64.random(in: 0...UInt64.max), ab: co.warm, dauer: frei ? nil : dauer, oft: werte.wechsel == 2, ohne: Set(werte.wechselOhne ?? [])); wechselAn = []
+    wechsel = werte.wechsel == 0 ? nil : Wechsel(wurf: wurf ?? UInt64.random(in: 0...UInt64.max), ab: co.warm, dauer: frei ? nil : dauer, oft: werte.wechsel == 2, ohne: Set(werte.wechselOhne ?? [])); wechselAn = []; abstieg = nil; zuletzt = 0
   }
   /* FTP-Test: flache Bahn, die Rolle hält die Stufe, jede Minute 20 W mehr */
   private mutating func starteTest(durchTritt: Bool = false) {

@@ -291,6 +291,10 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   }
   let basis = f.zustand.basis
   #expect(ziele.max()! >= basis * 1.1 && ziele.min()! <= basis * 0.85)
+  /* nach dem Harten stückweise zurück: kein Sturz von Antritt auf Locker in einer Sekunde, aber Stufen dazwischen */
+  let faelle = zip(ziele, ziele.dropFirst()).map { $0 - $1 }
+  #expect(faelle.max()! <= basis * 0.18 + 5)
+  #expect(faelle.filter { $0 > max(15, basis * 0.08) }.count >= 3)
   #expect(namen.contains("Locker") && namen.count >= 3 && gleich)
   #expect(lauf.ereignisse.contains { $0.kopf?.hasPrefix("Gleich · ") == true })
   #expect(lauf.ereignisse.contains { $0.art == .gross && ["Antritt", "Tempo", "Treppe"].contains($0.text) })

@@ -264,3 +264,7 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Gezählt wird, was gefahren wurde: Wer mit „Watt halten“ nie voll fährt, sieht dort eine Lücke, die vielleicht keine ist.
 - Geprüft: Swift-Tests (`LeistungTests.swift`), im iPhone-Simulator mit erfundenen Fahrten (`-sim -beispiel`), Apple TV baut. **Nicht geprüft:** mit echten Fahrten von Lukas.
 - Nächster Schritt, falls gewollt: Der Coach am Apple TV würfelt die Wechsel öfter in den Bereich „Luft nach oben“.
+
+## Coach geht stückweise zurück (Rückmeldung von Lukas nach seinen ersten Fahrten, 13.12.2026)
+- Lukas mag den Coach, nach dem harten Treten fiel ihm das Ziel aber zu abrupt. Jetzt: Fällt das Ziel auf einmal um mehr als 8 % der Grundleistung (Ende von Antritt, Tempo, Treppe, Endspurt, hinter der Kuppe eines Anstiegs), geht es in drei Stufen zu je 8 s hinunter (`Fahrwerk.stufig`, nur Apple). Nach oben und bei kleinen Änderungen sofort.
+- Geprüft: Swift-Tests (größter Fall in einer Sekunde höchstens 18 % der Grundleistung, Stufen dazwischen), Apple TV baut. **Nicht gefahren**, und noch nicht aufs Apple TV gespielt.
