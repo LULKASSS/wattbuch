@@ -19,6 +19,7 @@ struct VerlaufSeite: View {
         fitness(heute)
         kilometer(heute)
         ftp
+        LeistungKarte(heute: heute)
         let beste = bestwerte(m.fahrten)
         if !beste.isEmpty {
           Karte {
@@ -87,6 +88,64 @@ struct VerlaufSeite: View {
         }
         if v.count > 1 { Treppe(punkte: v).frame(height: 90) }
       }
+    }
+  }
+}
+/* Leistungskurve: das Beste je Dauer der letzten 90 Tage gegen das Beste überhaupt, darüber der Fahrertyp.
+   Antippen wählt eine Dauer. */
+struct LeistungKarte: View {
+  @Environment(Modell.self) private var m
+  let heute: Int
+  @State private var wahl = 4
+  var body: some View {
+    let jung = leistungskurve(m.fahrten, ab: heute - 90), alle = leistungskurve(m.fahrten)
+    if alle.compactMap({ $0 }).count >= 3 {
+      let typ = fahrertyp(jung, ftp: m.werte.ftp) ?? fahrertyp(alle, ftp: m.werte.ftp), i = min(max(wahl, 0), DAUERN.count - 1)
+      Karte {
+        VStack(alignment: .leading, spacing: 14) {
+          Kopf(text: "Leistungskurve", rechts: "90 Tage", farbe: Farbe.bernstein)
+          if let typ {
+            Text(typ.name).gross(32)
+            HStack(alignment: .top) {
+              if let s = typ.staerke { Kennwert(zahl: s.name, einheit: s.spanne, schild: "Stärke", farbe: Farbe.gut, pt: 22) }
+              if let l = typ.luecke { Kennwert(zahl: l.name, einheit: l.spanne, schild: "Luft nach oben", farbe: Farbe.bernstein, pt: 22) }
+            }
+          }
+          LeistungBild(jung: jung, alle: alle, wahl: $wahl).frame(height: 150)
+          HStack(alignment: .top) {
+            Kennwert(zahl: jung[i].map { fmt($0) } ?? "–", einheit: "W", schild: dauerText(DAUERN[i]), farbe: jung[i] != nil && jung[i] == alle[i] ? Farbe.gut : Farbe.fg, pt: 26)
+            Kennwert(zahl: jung[i].map { fmt($0 / max(m.werte.weight, 1), 1) } ?? "–", einheit: "W/kg", schild: "Je Kilo", pt: 22)
+            Kennwert(zahl: alle[i].map { fmt($0) } ?? "–", einheit: "W", schild: "Bestwert", farbe: Farbe.fg2, pt: 22)
+          }
+        }
+      }
+    }
+  }
+}
+/* Die Kurve über der Dauer (logarithmisch): hell die 90 Tage, blass das Beste überhaupt, Punkte, wo beide gleich sind */
+struct LeistungBild: View {
+  let jung: [Double?], alle: [Double?]; @Binding var wahl: Int
+  var body: some View {
+    GeometryReader { g in
+      let w = g.size.width, h = g.size.height - 18, lo0 = log(Double(DAUERN.first!)), sp = log(Double(DAUERN.last!)) - lo0
+      let da = (alle + jung).compactMap { $0 }, hi = (da.max() ?? 1) * 1.06, lo = (da.min() ?? 0) * 0.8
+      let x = { (i: Int) -> CGFloat in 8 + (w - 16) * CGFloat((log(Double(DAUERN[i])) - lo0) / sp) }
+      let y = { (v: Double) -> CGFloat in h * (1 - CGFloat((v - lo) / max(hi - lo, 1))) }
+      ZStack(alignment: .topLeading) {
+        Canvas { c, _ in
+          func linie(_ k: [Double?]) -> Path { var l = Path(), an = false; for i in k.indices { guard let v = k[i] else { an = false; continue }; let q = CGPoint(x: x(i), y: y(v)); if an { l.addLine(to: q) } else { l.move(to: q); an = true } }; return l }
+          var senk = Path(); senk.move(to: CGPoint(x: x(wahl), y: 0)); senk.addLine(to: CGPoint(x: x(wahl), y: h))
+          c.stroke(senk, with: .color(Farbe.fg.opacity(0.18)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+          c.stroke(linie(alle), with: .color(Farbe.hell.opacity(0.35)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round, dash: [5, 4]))
+          c.stroke(linie(jung), with: .color(Farbe.bernstein), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+          for i in jung.indices { if let v = jung[i] { let gleich = v == alle[i], r: CGFloat = i == wahl ? 5 : 3.2; c.fill(Path(ellipseIn: CGRect(x: x(i) - r, y: y(v) - r, width: 2 * r, height: 2 * r)), with: .color(gleich ? Farbe.gut : Farbe.bernstein)) } }
+        }
+        ForEach([0, 2, 4, 6, 7], id: \.self) { i in
+          Text(dauerText(DAUERN[i])).font(.manrope(9.5, .semibold)).foregroundStyle(i == wahl ? Farbe.fg : Farbe.fg2.opacity(0.7)).fixedSize().position(x: min(max(x(i), 14), w - 12), y: h + 11)
+        }
+      }
+      .contentShape(Rectangle())
+      .onTapGesture { p in withAnimation(.easeOut(duration: 0.15)) { wahl = DAUERN.indices.min { abs(x($0) - p.x) < abs(x($1) - p.x) } ?? wahl } }
     }
   }
 }

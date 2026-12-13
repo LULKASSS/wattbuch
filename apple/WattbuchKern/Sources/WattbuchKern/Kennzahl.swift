@@ -35,6 +35,7 @@ public struct FahrtKurz: Sendable, Equatable, Identifiable {
   public var rev = false
   public var tag: Int?               // Kalendertag in Ortszeit, einmal ausgerechnet (das Datum zu lesen ist teuer)
   public var spur: [Double] = []     // Leistung in 32 Stücken, für die kleine Kurve in Listen
+  public var bestes: [Double?] = []  // bester Schnitt je Dauer aus DAUERN (nur Apple), nil wo die Fahrt zu kurz war
   public init(id: String, start: String, name: String, zeit: Double, km: Double, hm: Double, avgW: Double? = nil, tss: Double, b20: Double? = nil, ftpTest: Double? = nil, ftp: Double = 200, rolle: Bool = true) {
     self.id = id; self.start = start; self.name = name; self.zeit = zeit; self.km = km; self.hm = hm; self.avgW = avgW; self.tss = tss; self.b20 = b20; self.ftpTest = ftpTest; self.ftp = ftp; self.rolle = rolle
   }
@@ -45,6 +46,7 @@ public func kurz(_ r: Fahrt, ftpJetzt: Double = 200) -> FahrtKurz {
                    avgW: n > 0 ? runde(p.reduce(0, +) / Double(n)) : r.estW, tss: runde(punkte(r, ftpJetzt: ftpJetzt)), b20: besterSchnitt(p, 1200).map(runde),
                    ftpTest: r.ftpTest?.ftp, ftp: r.ftp > 0 ? r.ftp : ftpJetzt, rolle: r.trainer)
   k.routeId = r.routeId; k.rev = r.rev ?? false; k.tag = tagNr(r.start)
+  if n > 0 { k.bestes = bestesJe(p) }
   if n >= 64 { let st = n / 32; k.spur = (0..<32).map { i in runde(p[(i * st)..<((i + 1) * st)].reduce(0, +) / Double(st)) } }
   return k
 }
@@ -153,4 +155,51 @@ public func ueberStrecke(_ p: [Double], _ dist: [Double], laenge: Double, n: Int
   /* sehr schnelle Stücke können leer bleiben: zwischen zwei gefahrenen den Nachbarn nehmen */
   if n > 2 { for k in 1..<(n - 1) where out[k] == nil { if let a = out[k - 1], out[(k + 1)...].contains(where: { $0 != nil }) { out[k] = a } } }
   return out
+}
+
+/* ---------- Leistungskurve und Fahrertyp (nur Apple) ----------
+   Bester Schnitt je Dauer über viele Fahrten. Ab 15 s: Kürzeres misst eine Rolle ohne Powermeter zu träge.
+   Der Typ vergleicht die eigene Kurve mit einer üblichen Form (Vielfaches der FTP je Dauer, Faustwerte für
+   Hobbyfahrer): Wo man am weitesten über dieser Form liegt, ist die Stärke, wo am weitesten darunter, die Lücke.
+   Gezählt wird, was gefahren wurde, nicht was möglich wäre: Wer nie fünf Minuten voll fährt, hat dort eine Lücke. */
+public let DAUERN = [15, 30, 60, 120, 300, 600, 1200, 3600]
+public func bestesJe(_ p: [Double]) -> [Double?] { DAUERN.map { besterSchnitt(p, $0).map(runde) } }
+public func dauerText(_ d: Int) -> String { d < 60 ? "\(d) s" : d < 3600 ? "\(d / 60) min" : "\(d / 3600) h" }
+
+/* Je Dauer das Beste aller Fahrten ab dem Tag `ab` (nil = alle) */
+public func leistungskurve(_ fahrten: [FahrtKurz], ab: Int? = nil, _ kal: Calendar = .current) -> [Double?] {
+  var out = [Double?](repeating: nil, count: DAUERN.count)
+  for f in fahrten where f.bestes.count == DAUERN.count {
+    if let ab, tagVon(f, kal) < ab { continue }
+    for i in DAUERN.indices { if let w = f.bestes[i], w > (out[i] ?? 0) { out[i] = w } }
+  }
+  return out
+}
+
+public struct Fahrertyp: Sendable, Equatable {
+  public enum Bereich: Int, Sendable, CaseIterable { case sprint, antritt, berg, ausdauer
+    public var name: String { ["Sprint", "Antritt", "Berg", "Ausdauer"][rawValue] }
+    public var spanne: String { ["15–30 s", "1–2 min", "5–10 min", "20–60 min"][rawValue] }
+    public var typ: String { ["Sprinter", "Puncheur", "Kletterer", "Zeitfahrer"][rawValue] }
+  }
+  public var name: String            // „Puncheur“ oder „Allrounder“
+  public var staerke: Bereich?, luecke: Bereich?
+  public var werte: [Double?]        // je Bereich: eigene Kurve durch die übliche Form (1 = wie üblich)
+}
+/* Übliche Form als Vielfaches der FTP, je Dauer aus DAUERN */
+public let FORM: [Double] = [2.2, 1.8, 1.5, 1.3, 1.15, 1.08, 1.03, 0.95]
+private let BEREICHE: [[Int]] = [[0, 1], [2, 3], [4, 5], [6, 7]]
+
+/* nil, solange zu wenig da ist: mindestens drei Bereiche mit Werten */
+public func fahrertyp(_ kurve: [Double?], ftp: Double) -> Fahrertyp? {
+  guard ftp > 0, kurve.count == DAUERN.count else { return nil }
+  let werte: [Double?] = BEREICHE.map { idx in
+    let v = idx.compactMap { i in kurve[i].map { $0 / ftp / FORM[i] } }
+    return v.isEmpty ? nil : v.reduce(0, +) / Double(v.count)
+  }
+  let da = Fahrertyp.Bereich.allCases.compactMap { b in werte[b.rawValue].map { (b, $0) } }
+  guard da.count >= 3, let hi = da.max(by: { $0.1 < $1.1 }), let lo = da.min(by: { $0.1 < $1.1 }) else { return nil }
+  /* liegt alles nah beieinander, ist man Allrounder; eine Lücke nennt die Kurve trotzdem, sobald es eine gibt */
+  let breit = hi.1 - lo.1 < 0.08
+  return Fahrertyp(name: breit ? "Allrounder" : hi.0.typ, staerke: breit ? nil : hi.0, luecke: lo.1 < hi.1 - 0.04 ? lo.0 : nil, werte: werte)
 }
