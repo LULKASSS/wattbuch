@@ -144,7 +144,15 @@ extension Geraete: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBP
   }
   public func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData ad: [String: Any], rssi: NSNumber) {
     gesehen[p.identifier] = p
-    if let a = gemerkt.first(where: { $0.value.id == p.identifier && per[$0.key] == nil })?.key { wuensche(a, p); suche() }
+    let name = p.name ?? (ad[CBAdvertisementDataLocalNameKey] as? String) ?? "Unbekanntes Gerät"
+    /* Gemerktes Gerät wiedererkennen: an seiner Kennung, sonst am Namen. Die Kennung vergibt das System, nach einer
+       neuen Installation (TestFlight statt Xcode) kann sie eine andere sein; dann wird die neue gemerkt. */
+    let frei = !per.values.contains { $0.identifier == p.identifier }
+    if frei, let a = gemerkt.first(where: { $0.value.id == p.identifier && per[$0.key] == nil })?.key
+        ?? gemerkt.first(where: { $0.value.name == name && name != "Unbekanntes Gerät" && per[$0.key] == nil })?.key {
+      if gemerkt[a]?.id != p.identifier { gemerkt[a]?.id = p.identifier; merke() }
+      wuensche(a, p); suche()
+    }
     guard wahlOffen else { return }
     let d = Set((ad[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? [])
     var arten = Set<GeraetArt>()
@@ -152,7 +160,6 @@ extension Geraete: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBP
     if d.contains(U.cps) && !d.contains(U.ftms) { arten.insert(.leistung) }
     if d.contains(U.hrs) { arten.insert(.puls) }
     if d.contains(U.csc) || d.contains(U.cps) { arten.insert(.kadenz) }
-    let name = p.name ?? (ad[CBAdvertisementDataLocalNameKey] as? String) ?? "Unbekanntes Gerät"
     let f = Fund(id: p.identifier, name: name, arten: arten)
     if let i = funde.firstIndex(where: { $0.id == f.id }) { funde[i] = f } else { funde.append(f) }
   }

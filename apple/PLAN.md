@@ -236,3 +236,8 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 
 ## Ecke wieder deckend (13.12.2026)
 - Lukas: Bild-in-Bild geht nicht an. Mit der Durchsicht (HEVC mit Alphakanal) kam die Ecke seitdem nicht mehr; deckend mit H.264 lief sie vorher. Deckend ist wieder die Vorgabe, `-eckedurchsicht` probiert die Durchsicht. Ob das die Ursache war, zeigt erst das Apple TV.
+
+## Geräte nach dem Update nicht erkannt (13.12.2026)
+- Lukas: Nach dem TestFlight-Update erkannte das Apple TV weder Rolle noch Powermeter, und ein Weg zu den Geräten war nicht zu sehen (er lag oben rechts in der Geräte-Leiste und ganz hinten in der Rundenreihe).
+- Vermutete Ursache: Die Kennung eines Bluetooth-Geräts vergibt das System; nach der Installation über TestFlight statt Xcode kann sie eine andere sein. Die App suchte dann die alte Kennung, und weil die Rolle als gemerkt galt, ging das Blatt nicht von selbst auf. Jetzt wird ein gemerktes Gerät auch an seinem Namen wiedererkannt und die neue Kennung gemerkt.
+- Lobby: Ist die Rolle nicht verbunden, steht neben „Losfahren“ „Rolle verbinden“ statt „oder einfach lostreten“.

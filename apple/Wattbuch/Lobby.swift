@@ -37,7 +37,9 @@ struct Lobby: View {
         }
         HStack(spacing: h * 0.03) {
           Button("Losfahren") { m.losfahren() }.buttonStyle(Knopf(h: h, haupt: true))
-          Text("oder einfach lostreten").font(.manrope(h * 0.024, .medium)).foregroundStyle(Farbe.fg2)
+          /* Ohne verbundene Rolle gleich daneben der Weg zu den Geräten (am Fernseher war er zu versteckt) */
+          if !m.sim && m.z.geraete[.rolle] != .an { Button("Rolle verbinden") { blatt = true }.buttonStyle(Knopf(h: h)) }
+          else { Text("oder einfach lostreten").font(.manrope(h * 0.024, .medium)).foregroundStyle(Farbe.fg2) }
         }
         .padding(.top, h * 0.045)
         Spacer(minLength: 0)
