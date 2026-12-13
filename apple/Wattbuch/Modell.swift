@@ -16,6 +16,8 @@ import WattbuchFunk
   /* fürs iPhone: alle Fahrten kurz (neueste zuerst), die Werte, je Runde Zahl der Fahrten und Bestzeit */
   private(set) var fahrten: [FahrtKurz] = []
   private(set) var werte = Werte()
+  private(set) var saison: Saison?         // das Ziel; am Apple TV gibt es dem Coach die Leistung des Tages vor
+  private(set) var plan: Tagesplan?        // was die Saison heute vorsieht
   private(set) var rundenStand: [String: (n: Int, best: Int?)] = [:]
   private(set) var abgleichAm: Date?
   private(set) var wolke: Bool?
@@ -81,7 +83,10 @@ import WattbuchFunk
     frei = strecken.first { $0.frei == true }!; test = strecken.first { $0.test == true }!
     werk = Fahrwerk(werte: speicher.werte(), strecken: strecken)
     if !Modell.faehrt { quelle = Stumm(); geraete = nil } else if sim { quelle = SimGeraete(); geraete = nil } else { let g = Geraete(); quelle = g; geraete = g }
-    werte = speicher.werte()
+    werte = speicher.werte(); saison = speicher.saison()
+    #if DEBUG
+    if ProcessInfo.processInfo.arguments.contains("-ohnesaison") { saison = nil }   // zum Ansehen ohne Ziel
+    #endif
     runden = strecken.filter { $0.test != true && $0.frei != true }.sorted { $0.dist < $1.dist }
     /* Lag ein Journal herum: war es eben erst (Absturz mitten in der Fahrt), läuft die Fahrt weiter, sonst wird sie gerettet */
     if let j = speicher.journalLesen() {
@@ -93,11 +98,11 @@ import WattbuchFunk
     let letzte = speicher.fahrten().last { f in runden.contains { $0.id == f.routeId } }
     wahl = runden.firstIndex { $0.id == letzte?.routeId } ?? 0; rev = letzte?.rev ?? false
     profile = runden.map { WattbuchKern.bahn($0, rev: false) }
-    waehleFrei()
     #if DEBUG && os(iOS)
-    if sim && ProcessInfo.processInfo.arguments.contains("-beispiel") { beispielFahrten(speicher, runden: runden) }
+    if sim && ProcessInfo.processInfo.arguments.contains("-beispiel") { beispielFahrten(speicher, runden: runden); if saison == nil && !ProcessInfo.processInfo.arguments.contains("-ohnesaison") { saison = beispielSaison(); speicher.saisonSpeichern(saison) } }
     #endif
-    if !Modell.faehrt { ladeBuch() }
+    ladeBuch()
+    waehleFrei()
     geraete?.starte()
     starteAbgleich()
     Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takt() } }
@@ -107,7 +112,7 @@ import WattbuchFunk
     let jetzt = ProcessInfo.processInfo.systemUptime, dt = jetzt - zuletzt; zuletzt = jetzt
     if let s = quelle as? SimGeraete { s.ziel = z.phase == .lobby ? (ruhe ? 0 : 150) : max(80, z.ziel) }
     let aus = werk.takt(dt: dt, quelle.eingang())
-    if let r = speicher.verarbeite(aus.journal) { merkeVorwissen(); if !sim { strava.merke(r) }; gleicheAb() }   // mit simulierter Rolle nie zu Strava
+    if let r = speicher.verarbeite(aus.journal) { merkeVorwissen(); ladeBuch(); if !sim { strava.merke(r) }; gleicheAb() }   // mit simulierter Rolle nie zu Strava
     if let e = strava.meldet { warteschlange.append(e); strava.gezeigt() }
     quelle.steuere(grade: aus.grade, erg: aus.erg)
     let neu = werk.zustand
@@ -121,7 +126,7 @@ import WattbuchFunk
     if namen != quelle.namen { namen = quelle.namen }
     if let g = geraete, funde != g.funde { funde = g.funde }
     zeige(aus.ereignisse, jetzt)
-    if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; gleicheAb(); holeRouten() } }   // in der Lobby alle fünf Minuten nachsehen
+    if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; rechnePlan(); gleicheAb(); holeRouten() } }   // in der Lobby alle fünf Minuten nachsehen
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
     if Modell.faehrt && ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
@@ -185,8 +190,9 @@ import WattbuchFunk
     profile = runden.map { WattbuchKern.bahn($0, rev: false) }
     wahl = runden.firstIndex { $0.id == vorher } ?? 0
     if art == .runde { waehle(wahl) }
-    werte = werk.werte
-    if !Modell.faehrt { ladeBuch() }
+    werte = werk.werte; saison = speicher.saison()
+    ladeBuch()
+    if Modell.faehrt && art == .frei { waehleFrei() }   // die Saison kann sich geändert haben: der Coach bekommt die Leistung des Tages
   }
 
   /* Nach der Fahrt „Nicht speichern“ (zwei Klicks): Die eben gespeicherte Fahrt kommt wieder weg, hier, auf den
@@ -204,9 +210,62 @@ import WattbuchFunk
   private func ladeBuch() {
     let alle = speicher.fahrten()
     fahrten = alle.reversed().map { kurz($0, ftpJetzt: werte.ftp) }
+    rechnePlan()
+    guard !Modell.faehrt else { return }
     var st: [String: (n: Int, best: Int?)] = [:]
     for r in runden { st[r.id] = (alle.filter { $0.routeId == r.id }.count, speicher.vorwissen(r, rev: false).rivale?.dauer) }
     rundenStand = st
+    /* FTP von selbst (wie am Mac): Sprechen die besten 20 Minuten der letzten sechs Wochen für mehr, gilt das */
+    if !sim, let neu = ftpHinweis(fahrten, heute: tagNr(Date()), ftp: werte.ftp, seit: werte.ftpAm) {
+      setze(ftp: neu); warteschlange.append(Ereignis(.hinweis, kopf: "FTP", "\(fmt(neu)) W", ms: 5000))
+    }
+  }
+  func rechnePlan() {
+    plan = saison.flatMap { s in let p = tagesplan(s, fahrten, heute: tagNr(Date()), ftp: werte.ftp, mitTest: true); return p.vorbei ? nil : p }
+  }
+  /* Was der Coach heute als Niveau nimmt: mit Saison die Leistung des Tages (wie am Mac), sonst rechnet das Fahrwerk selbst */
+  private var tagBasis: Double? { plan.flatMap { $0.art == .test ? nil : $0.watt } }
+  private var tagOben: Double? { plan.flatMap { $0.art == .test ? nil : runde(werte.ftp * $0.art.oben) } }
+
+  /* Saison setzen oder beenden (nil); geht über den Abgleich zum Apple TV */
+  func setze(saison neu: Saison?) {
+    saison = neu; speicher.saisonSpeichern(neu); rechnePlan(); gleicheAb()
+  }
+  /* Coach und Rolle nach eigenem Geschmack: alles in den Werten, damit es am Apple TV ankommt */
+  func aendere(_ f: (inout Werte) -> Void) {
+    var w = werte; f(&w); guard w != werte else { return }
+    werte = w; werk.werte = w; speicher.werteSpeichern(w); gleicheAb()
+  }
+
+  /* Eine Fahrt zum Ansehen: Kennzahlen, Zeit in den Zonen und, wenn sie auf einer Strecke lief, die Leistung über dem Profil */
+  struct FahrtBlick { var d: FahrtDetail; var zonen: [Double]; var bahn: Bahn?; var ueber: [Double?]; var rolle: Bool; var strava: Bool }
+  func fahrtBlick(_ id: String) -> FahrtBlick? {
+    guard let r = speicher.fahrt(id) else { return nil }
+    let d = detail(r, ftpJetzt: werte.ftp), p = r.noW == true ? [] : r.p
+    var b: Bahn?, ueber: [Double?] = []
+    if let st = runden.first(where: { $0.id == r.routeId }), let dist = r.dist, !p.isEmpty { let x = WattbuchKern.bahn(st, rev: r.rev ?? false); b = x; ueber = ueberStrecke(p, dist, laenge: x.dist) }
+    return FahrtBlick(d: d, zonen: zonen(p, ftp: d.ftp), bahn: b, ueber: ueber, rolle: r.trainer, strava: r.src == "strava" || id.hasPrefix("sv"))
+  }
+  /* Eine Strecke zum Ansehen: alle Versuche (schnellster zuerst), die Anstiege mit Bestzeit und die Leistung der
+     besten und der letzten Fahrt über dem Profil */
+  struct StreckeBlick {
+    struct Lauf: Identifiable { var id: String, start: String, zeit: Double?, watt: Double?, km: Double }
+    var bahn: Bahn; var laeufe: [Lauf]; var anstiege: [(seg: Segment, best: Double?, n: Int)]; var beste: [Double?]; var letzte: [Double?]; var minuten: Double
+  }
+  func streckeBlick(_ id: String) -> StreckeBlick? {
+    guard let st = runden.first(where: { $0.id == id }) else { return nil }
+    let b = WattbuchKern.bahn(st), vw = speicher.vorwissen(st, rev: false), segs = segmente(b)
+    let alle = speicher.fahrten().filter { $0.routeId == id && $0.rev != true && $0.noW != true && !$0.p.isEmpty }
+    var laeufe = alle.map { r -> StreckeBlick.Lauf in
+      let rz = vw.laeufe.first { $0.id == r.id }.flatMap { zeitAuf(segs[0], $0.dist) }
+      return .init(id: r.id, start: r.start, zeit: rz, watt: runde(r.p.reduce(0, +) / Double(r.p.count)), km: (r.dist?.last ?? 0) / 1000)
+    }
+    laeufe.sort { ($0.zeit ?? .infinity, $1.start) < ($1.zeit ?? .infinity, $0.start) }
+    func ueber(_ i: String?) -> [Double?] { alle.first { $0.id == i }.flatMap { r in r.dist.map { ueberStrecke(r.p, $0, laenge: b.dist) } } ?? [] }
+    let bester = laeufe.first { $0.zeit != nil }?.id ?? alle.last?.id, letzter = alle.last { $0.id != bester }?.id
+    let masse = werte.weight + werte.bike
+    return StreckeBlick(bahn: b, laeufe: laeufe, anstiege: segs.filter { $0.art == .anstieg }.map { s in let v = versuche(s, vw.laeufe); return (s, v.first?.zeit, v.count) },
+                        beste: ueber(bester), letzte: ueber(letzter), minuten: fahrzeit(b, 0, b.dist, grundFuer(werte.ftp, minuten: 60), masse) / 60)
   }
   func fahrtDetail(_ id: String) -> FahrtDetail? { speicher.fahrt(id).map { detail($0, ftpJetzt: werte.ftp) } }
   /* Löschen (in der Oberfläche zwei Tipps): hier weg, für die anderen Geräte als gelöscht markiert; bei Strava bleibt die Fahrt */
@@ -312,7 +371,7 @@ import WattbuchFunk
       w.ftp = min(600, max(60, f)); w.ftpAm = isoText(Date())
     }
     if let g = gewicht { w.weight = min(200, max(30, g)) }
-    werte = w; werk.werte = w; speicher.werteSpeichern(w); gleicheAb()
+    werte = w; werk.werte = w; speicher.werteSpeichern(w); rechnePlan(); gleicheAb()
   }
 
   /* ---------- Was die Oberfläche auslöst ---------- */
@@ -328,12 +387,12 @@ import WattbuchFunk
       minuten = Int(runde(min / 5) * 5)
     }
     merkeVorwissen()
-    werk.befehl(.wahl(streckeId: runden[wahl].id, rev: rev, coach: false))   // eine gewählte Strecke fährt man ohne Coach, er lässt sich in der Fahrt zuschalten
+    werk.befehl(.wahl(streckeId: runden[wahl].id, rev: rev, basis: tagBasis, oben: tagOben, coach: false))   // eine gewählte Strecke fährt man ohne Coach, er lässt sich in der Fahrt zuschalten
   }
   func waehleFrei() {
     guard z.phase == .lobby else { return }
     art = .frei; bahn = WattbuchKern.bahn(frei); minuten = nil; rivaleDauer = nil
-    werk.befehl(.wahl(streckeId: frei.id, rev: false))
+    werk.befehl(.wahl(streckeId: frei.id, rev: false, basis: tagBasis, oben: tagOben))
   }
   func waehleTest() {
     guard z.phase == .lobby else { return }
@@ -342,9 +401,9 @@ import WattbuchFunk
   }
   func losfahren() {
     switch art {
-    case .frei: befehl(.start(streckeId: frei.id, rev: false))
+    case .frei: befehl(.start(streckeId: frei.id, rev: false, basis: tagBasis, oben: tagOben))
     case .test: befehl(.test)
-    case .runde: if runden.indices.contains(wahl) { befehl(.start(streckeId: runden[wahl].id, rev: rev, coach: false)) }
+    case .runde: if runden.indices.contains(wahl) { befehl(.start(streckeId: runden[wahl].id, rev: rev, basis: tagBasis, oben: tagOben, coach: false)) }
     }
   }
   private func merkeVorwissen() {

@@ -182,12 +182,60 @@ func alleStrecken() -> [Strecke] {
   let heute = tagNr("2027-02-18T12:00:00.000Z", utc)
   let fahrten = (0..<60).map { i -> FahrtKurz in
     let tag = heute - 150 + i * 2 + (i % 5 == 0 ? 1 : 0) + (i > 40 ? 30 : 0), iso = String(isoText(Date(timeIntervalSince1970: Double(tag) * 86400)).prefix(10)) + "T12:00:00.000Z"
-    return FahrtKurz(id: "f\(i)", start: iso, name: "F\(i)", zeit: Double(1800 + i * 40), km: Double(12 + (i * 7) % 31), hm: Double((i * 37) % 400), avgW: Double(150 + i), tss: Double(30 + (i * 11) % 70), b20: i % 3 == 0 ? Double(180 + (i * 5) % 60) : nil)
+    return FahrtKurz(id: "f\(i)", start: iso, name: "F\(i)", zeit: Double(1800 + i * 40), km: Double(12 + (i * 7) % 31), hm: Double((i * 37) % 400), avgW: Double(150 + i), tss: Double(30 + (i * 11) % 70), b20: i % 3 == 0 ? Double(180 + (i * 5) % 60) : nil, ftpTest: i == 30 ? 205 : nil, ftp: Double(195 + i / 20 * 5))
   }
   let f = form(fahrten, heute: heute, tage: 30, utc)
-  let wochen: [[Double]] = [0, 7, 21, 63].map { w -> [Double] in let x = wocheIst(fahrten, mo: montag(heute) - w, utc); return [x.punkte, x.km, Double(x.tage)] }
+  let wochenIst: [[Double]] = [0, 7, 21, 63].map { w -> [Double] in let x = wocheIst(fahrten, mo: montag(heute) - w, utc); return [x.punkte, x.km, Double(x.tage)] }
   let bw: [[Any]] = bestwerte(fahrten).map { b -> [Any] in [b.name, b.wert, b.art.rawValue, b.start] }
   let worte: [String] = [8.0, 0, -12, -40].map { formWort($0) }
-  let fo: [String: Any] = ["form": [f.fitness, f.ermuedung, f.form], "verlauf": f.verlauf, "wort": worte, "serie": [serie(fahrten, heute: heute, utc), serie(fahrten, heute: heute - 60, utc)], "woche": wochen, "beste": bw]
+  let fo: [String: Any] = ["form": [f.fitness, f.ermuedung, f.form], "verlauf": f.verlauf, "wort": worte, "serie": [serie(fahrten, heute: heute, utc), serie(fahrten, heute: heute - 60, utc)], "woche": wochenIst, "beste": bw]
   pruefe("form", fo)
+
+  /* Saison: dieselben Fahrten, dieselben Ziele wie in scripts/vorgaben.ts */
+  let F = fahrten, von = "2027-02-01"
+  let basis = Saison(art: .ftp, ziel: 230, bis: "2027-04-11", von: von, ftp0: 200, last0: gewohnt(F, heute: tagAus(von), utc))
+  var eigen = basis; eigen.tage = 4; eigen.minuten = 50
+  var tour = basis; tour.art = .tour; tour.ziel = 120; tour.bis = "2027-03-07"
+  var kurz = basis; kurz.bis = "2027-02-20"; kurz.tage = 6; kurz.minuten = 30
+  var leicht = basis; leicht.ziel = 190
+  let alle = [basis, eigen, tour, kurz], tage = [-9, -3, 0, 1, 2, 3, 5, 9, 16, 30, 52, 60]
+  var sa: [String: Any] = ["gewohnt": basis.last0]
+  sa["wochen"] = alle.map { s -> [[Any]] in wochen(s).map { w -> [Any] in [w.nr, w.mo, w.soll, w.art.rawValue] } }
+  sa["plan"] = alle.map { s -> [[Any]] in tage.map { d -> [Any] in
+    let p = tagesplan(s, F, heute: heute + d, ftp: 205, mitTest: true, utc)
+    return [p.art.rawValue, p.watt, p.minuten, p.soll, p.ist, p.fahrtenSoll, p.fahrtenIst, p.erledigt, p.vorbei, p.woche.nr, p.wochen]
+  } }
+  sa["tage"] = alle.map { s -> [[Any]] in planTage(s, F, heute: heute, ftp: 205, von: montag(heute) - 7, bis: montag(heute) + 27, mitTest: true, utc).map { t -> [Any] in [t.tag, t.heute, t.gefahren, t.art.rawValue, t.minuten, t.watt, t.km] } }
+  let sch: [[Double]] = [[200, 30, 4, 60, 8], [200, 60, 2, 30, 8], [250, 10, 6, 90, 30], [200, 40, 3, 45, 0]]
+  sa["schaetzung"] = sch.map { x -> Double in schaetzeFtp(x[0], fitness: x[1], tage: x[2], minuten: x[3], wochenBis: x[4]) }
+  let stu: [[Double]] = [[200, 30, 210, 8], [200, 30, 200, 8], [200, 30, 300, 8], [220, 55, 228, 12]]
+  sa["stunden"] = stu.map { x -> Any in n(stundenFuer(x[0], fitness: x[1], zielFtp: x[2], wochenBis: x[3])) }
+  let fs = [fortschritt(basis, F, ftp: 212, utc), fortschritt(tour, F, ftp: 205, utc), fortschritt(leicht, F, ftp: 205, utc)]
+  sa["fortschritt"] = fs.map { x -> [Double] in [x.anteil, x.jetzt] }
+  sa["meilensteine"] = meilensteine(F, hoechstens: 40).map { m -> [String] in [m.start, m.text] }
+  sa["hinweis"] = [n(ftpHinweis(F, heute: heute, ftp: 205, utc)), n(ftpHinweis(F, heute: heute, ftp: 240, utc)), n(ftpHinweis(F, heute: heute, ftp: 150, seit: "2027-02-10T00:00:00.000Z", utc)), n(ftpHinweis(F, heute: heute - 50, ftp: 190, utc))]
+  sa["ftp"] = ftpVerlauf(F, ftpJetzt: 210, jetzt: "2027-02-18T12:00:00.000Z").map { x -> [Any] in [x.start, x.ftp] }
+  sa["zeit"] = ZeitArt.allCases.map { a -> [[Any]] in zeitraeume(F, a, heute: heute, n: a == .jahr ? 3 : 15, utc).map { z -> [Any] in [z.name, z.kurz, z.von, z.bis, z.km, z.sek, z.hm, z.n] } }
+  pruefe("saison", sa)
+}
+
+@Test func zonenUndLeistungUeberDerStrecke() {
+  #expect(zonen([100, 100, 150, 170, 200, 230, 300], ftp: 200) == [2, 0, 2, 1, 1, 1])
+  /* 10 m je Sekunde über 1 km, die zweite Hälfte doppelt so stark; danach kam die Fahrt nicht mehr */
+  let p: [Double] = (0..<100).map { $0 < 50 ? 100 : 200 }, dist: [Double] = (0..<100).map { Double($0) * 10 }
+  let u = ueberStrecke(p, dist, laenge: 2000, n: 20)
+  #expect(u.count == 20); #expect(u[0] == 100); #expect(u[4] == 100); #expect(u[5] == 200); #expect(u[9] == 200); #expect(u[10] == nil); #expect(u[19] == nil)
+}
+
+@Test func coachNachGeschmack() {
+  /* keine Wechsel, wenn alle Arten abgewählt sind; nur Antritte, wenn nur die bleiben; „oft“ bringt mehr Stücke */
+  #expect(Wechsel(wurf: 7, ab: 120, dauer: 3600, ohne: ["antritt", "tempo", "treppe"]).stuecke.isEmpty)
+  let nur = Wechsel(wurf: 7, ab: 120, dauer: 3600, ohne: ["tempo", "treppe"]).stuecke
+  #expect(!nur.isEmpty); #expect(nur.allSatisfy { $0.art == .antritt || $0.art == .locker })
+  #expect(Wechsel(wurf: 7, ab: 120, dauer: 3600, oft: true).stuecke.count > Wechsel(wurf: 7, ab: 120, dauer: 3600).stuecke.count)
+  /* Werte mit den neuen Feldern kommen heil durch die Datei, alte Dateien ohne sie auch */
+  var w = Werte(); w.coachMal = 1.1; w.wechsel = 2; w.wechselOhne = ["treppe"]; w.endspurt = false
+  let zurueck = try! JSONDecoder().decode(Werte.self, from: JSONEncoder().encode(w))
+  #expect(zurueck == w)
+  #expect(try! JSONDecoder().decode(Werte.self, from: Data("{\"ftp\":210}".utf8)).wechsel == nil)
 }

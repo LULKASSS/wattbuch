@@ -16,7 +16,7 @@ struct Lobby: View {
         }
         Spacer(minLength: 0)
         if m.art == .frei {
-          Text("Coach").schild(h * 0.02)
+          Text(m.plan.map { "Coach · heute \($0.art == .frei ? "locker" : $0.art.name)" } ?? "Coach").schild(h * 0.02)
           Text(m.titel).gross(h * 0.15).lineLimit(1).minimumScaleFactor(0.5).shadow(color: .black.opacity(0.35), radius: h * 0.02)
           HStack(alignment: .top, spacing: h * 0.05) { Stapel(wert: fmt(m.z.ziel), einheit: "Watt Niveau", h: h); Stapel(wert: fmt(m.z.ftp), einheit: "FTP", h: h) }.padding(.top, h * 0.01)
         } else if m.art == .test {

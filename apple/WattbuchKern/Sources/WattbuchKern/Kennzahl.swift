@@ -32,6 +32,9 @@ public struct FahrtKurz: Sendable, Equatable, Identifiable {
   public var avgW: Double?, tss: Double, b20: Double?, ftpTest: Double?, ftp: Double
   public var rolle: Bool
   public var routeId: String?
+  public var rev = false
+  public var tag: Int?               // Kalendertag in Ortszeit, einmal ausgerechnet (das Datum zu lesen ist teuer)
+  public var spur: [Double] = []     // Leistung in 32 Stücken, für die kleine Kurve in Listen
   public init(id: String, start: String, name: String, zeit: Double, km: Double, hm: Double, avgW: Double? = nil, tss: Double, b20: Double? = nil, ftpTest: Double? = nil, ftp: Double = 200, rolle: Bool = true) {
     self.id = id; self.start = start; self.name = name; self.zeit = zeit; self.km = km; self.hm = hm; self.avgW = avgW; self.tss = tss; self.b20 = b20; self.ftpTest = ftpTest; self.ftp = ftp; self.rolle = rolle
   }
@@ -41,7 +44,9 @@ public func kurz(_ r: Fahrt, ftpJetzt: Double = 200) -> FahrtKurz {
   var k = FahrtKurz(id: r.id, start: r.start, name: r.name, zeit: n > 0 ? Double(n) : r.dur ?? 0, km: (r.dist?.last ?? 0) / 1000, hm: runde(r.gain),
                    avgW: n > 0 ? runde(p.reduce(0, +) / Double(n)) : r.estW, tss: runde(punkte(r, ftpJetzt: ftpJetzt)), b20: besterSchnitt(p, 1200).map(runde),
                    ftpTest: r.ftpTest?.ftp, ftp: r.ftp > 0 ? r.ftp : ftpJetzt, rolle: r.trainer)
-  k.routeId = r.routeId; return k
+  k.routeId = r.routeId; k.rev = r.rev ?? false; k.tag = tagNr(r.start)
+  if n >= 64 { let st = n / 32; k.spur = (0..<32).map { i in runde(p[(i * st)..<((i + 1) * st)].reduce(0, +) / Double(st)) } }
+  return k
 }
 
 /* Alles, was die Ansicht einer einzelnen Fahrt zeigt: Kennzahlen, die Leistung als Kurve (höchstens 240 Punkte)
@@ -82,12 +87,13 @@ public func tagNr(_ iso: String, _ kal: Calendar = .current) -> Int { tagNr(datu
 public func wocheNr(_ tag: Int) -> Int { Int((Double(tag + 3) / 7).rounded(.down)) }
 public func wochentag(_ tag: Int) -> Int { ((tag + 3) % 7 + 7) % 7 }   // 0 = Montag
 public func montag(_ tag: Int) -> Int { tag - wochentag(tag) }
+@inlinable public func tagVon(_ f: FahrtKurz, _ kal: Calendar = .current) -> Int { f.tag ?? tagNr(f.start, kal) }
 
 public struct Form: Sendable, Equatable { public var fitness: Double, ermuedung: Double, form: Double, verlauf: [Double] }
 /* verlauf: Fitness der letzten `tage` Tage bis heute */
 public func form(_ fahrten: [FahrtKurz], heute: Int, tage: Int = 84, _ kal: Calendar = .current) -> Form {
   var je: [Int: Double] = [:], erster = heute
-  for f in fahrten { let t = tagNr(f.start, kal); if t > heute { continue }; je[t, default: 0] += f.tss; erster = min(erster, t) }
+  for f in fahrten { let t = tagVon(f, kal); if t > heute { continue }; je[t, default: 0] += f.tss; erster = min(erster, t) }
   var c = 0.0, a = 0.0, verlauf: [Double] = []
   for t in max(erster, heute - 400)...heute { let x = je[t] ?? 0; c += (x - c) / 42; a += (x - a) / 7; if t > heute - tage { verlauf.append(c) } }
   while verlauf.count < tage { verlauf.insert(0, at: 0) }
@@ -96,15 +102,15 @@ public func form(_ fahrten: [FahrtKurz], heute: Int, tage: Int = 84, _ kal: Cale
 public func formWort(_ f: Double) -> String { f > 5 ? "frisch" : f >= -10 ? "ausgeglichen" : f >= -25 ? "im Aufbau" : "müde" }
 
 /* Punkte, km und Fahrtage einer Woche (Montag bis Sonntag) */
-public func wocheIst(_ fahrten: [FahrtKurz], mo: Int, _ kal: Calendar = .current) -> (punkte: Double, km: Double, tage: Int) {
+public func wocheIst(_ fahrten: [FahrtKurz], mo: Int, bis: Int? = nil, _ kal: Calendar = .current) -> (punkte: Double, km: Double, tage: Int) {
   var punkte = 0.0, km = 0.0, tage = Set<Int>()
-  for f in fahrten { let t = tagNr(f.start, kal); if t < mo || t > mo + 6 { continue }; punkte += f.tss; km += f.km; tage.insert(t) }
+  for f in fahrten { let t = tagVon(f, kal); if t < mo || t > min(bis ?? mo + 6, mo + 6) { continue }; punkte += f.tss; km += f.km; tage.insert(t) }
   return (punkte, km, tage.count)
 }
 /* Wochen in Folge mit mindestens zwei Fahrtagen; die laufende Woche zählt mit, sobald sie so weit ist */
 public func serie(_ fahrten: [FahrtKurz], heute: Int, _ kal: Calendar = .current) -> Int {
   var je: [Int: Set<Int>] = [:]
-  for f in fahrten { let t = tagNr(f.start, kal); je[wocheNr(t), default: []].insert(t) }
+  for f in fahrten { let t = tagVon(f, kal); je[wocheNr(t), default: []].insert(t) }
   func voll(_ w: Int) -> Bool { (je[w]?.count ?? 0) >= 2 }
   var w = wocheNr(heute), n = 0
   if !voll(w) { w -= 1 }
@@ -125,5 +131,26 @@ public func bestwerte(_ fahrten: [FahrtKurz]) -> [Bestwert] {
   beste("Beste 20 Minuten", .watt) { $0.b20 ?? 0 }
   beste("Meiste Höhenmeter", .hm) { $0.hm }
   beste("Längste Zeit", .zeit) { $0.zeit }
+  return out
+}
+
+/* ---------- Nur Apple: was das iPhone zusätzlich zeigt ---------- */
+/* Zeit in den Leistungszonen (Anteil der FTP: bis 55, 75, 90, 105, 120 %, darüber), in Sekunden */
+public let ZONEN: [(name: String, bis: Double)] = [("Erholung", 0.55), ("Grundlage", 0.75), ("Tempo", 0.9), ("Schwelle", 1.05), ("VO2", 1.2), ("Spitze", .infinity)]
+public func zonen(_ p: [Double], ftp: Double) -> [Double] {
+  var out = [Double](repeating: 0, count: ZONEN.count)
+  guard ftp > 0 else { return out }
+  for w in p { out[ZONEN.firstIndex { w / ftp < $0.bis } ?? ZONEN.count - 1] += 1 }
+  return out
+}
+/* Leistung über der Strecke statt über der Zeit: n gleich lange Stücke bis `laenge` Meter, je Stück der Schnitt der
+   Sekunden, die dort gefahren wurden (nil, wo die Fahrt nicht hinkam). So liegt die Leistung auf dem Höhenprofil. */
+public func ueberStrecke(_ p: [Double], _ dist: [Double], laenge: Double, n: Int = 120) -> [Double?] {
+  var sum = [Double](repeating: 0, count: n), zahl = [Double](repeating: 0, count: n)
+  guard laenge > 0, n > 0 else { return [] }
+  for i in 0..<min(p.count, dist.count) { let k = Int(dist[i] / laenge * Double(n)); if k >= 0 && k < n { sum[k] += p[i]; zahl[k] += 1 } }
+  var out: [Double?] = (0..<n).map { zahl[$0] > 0 ? runde(sum[$0] / zahl[$0]) : nil }
+  /* sehr schnelle Stücke können leer bleiben: zwischen zwei gefahrenen den Nachbarn nehmen */
+  if n > 2 { for k in 1..<(n - 1) where out[k] == nil { if let a = out[k - 1], out[(k + 1)...].contains(where: { $0 != nil }) { out[k] = a } } }
   return out
 }

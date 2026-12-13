@@ -31,6 +31,10 @@ public final class Speicher {
   public func streckeSpeichern(_ s: Strecke) { schreib(dir("strecken").appendingPathComponent(sicher(s.id) + ".json"), s) }
   public func werte() -> Werte { if let w = werteKopie { return w }; let w = lies(ordner.appendingPathComponent("werte.json"), Werte.self) ?? Werte(); werteKopie = w; return w }
   public func werteSpeichern(_ w: Werte) { werteKopie = w; schreib(ordner.appendingPathComponent("werte.json"), w) }
+  /* Die Saison (das Ziel) im Format der Mac-App. Beendet heißt hier: eine leere Datei bleibt liegen, damit auch das
+     Ende über den Abgleich zu den anderen Geräten kommt. */
+  public func saison() -> Saison? { lies(ordner.appendingPathComponent("saison.json"), Saison.self) }
+  public func saisonSpeichern(_ s: Saison?) { let u = ordner.appendingPathComponent("saison.json"); if let s { schreib(u, s) } else { try? Data("{}".utf8).write(to: u, options: .atomic) } }
   /* neu gelesen wird nur, wenn sich die Zahl der Dateien geändert hat (das Verzeichnis zu zählen kostet fast nichts) */
   public func fahrten() -> [Fahrt] {
     let n = (try? fm.contentsOfDirectory(atPath: dir("fahrten").path))?.count ?? 0

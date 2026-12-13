@@ -37,7 +37,7 @@ public struct Fahrwerk: Sendable {
   }
   public struct Wahl: Sendable { public var id: String; public var rev: Bool; public var basis: Double?; public var oben: Double?; public var coach = true }
 
-  public var werte: Werte { didSet { if phase == .lobby || phase == .done { basis = grundleistung(werte.ftp); hand = basis } } }
+  public var werte: Werte { didSet { if phase == .lobby || phase == .done { basis = grundleistung(werte.ftp); hand = basis; if phase == .lobby, let w = wahl { befehl(.wahl(streckeId: w.id, rev: w.rev, basis: w.basis, oben: w.oben, coach: w.coach)) } } } }
   public var strecken: [Strecke]
   public var vorwissen: [String: Vorwissen] = [:]     // Schlüssel: schluessel(id, rev)
   public private(set) var wahl: Wahl?
@@ -93,7 +93,7 @@ public struct Fahrwerk: Sendable {
   }
   /* Letzte Minute einer Runde, die mindestens acht Minuten dauert: Sekunden bis zum Ziel */
   private func endspurt() -> Double? {
-    guard !frei, dauer >= 480, let rt, let co, rt.dist - s < 1500 else { return nil }
+    guard !frei, werte.endspurt != false, dauer >= 480, let rt, let co, rt.dist - s < 1500 else { return nil }
     let r = co.zeit(s, rt.dist, basis)
     return r <= 60 ? r : nil
   }
@@ -123,13 +123,20 @@ public struct Fahrwerk: Sendable {
   private var ort: Double { frei && rt != nil && rt!.dist > 0 ? s.truncatingRemainder(dividingBy: rt!.dist) : s }
 
   /* ---------- Start, Ende ---------- */
+  /* Niveau des Coachs für eine Bahn: vorgegeben (Saison) oder nach ihrer Fahrzeit, freie Fahrt wie für eine Stunde;
+     dazu der eigene Geschmack vom iPhone (etwas milder oder strenger) */
+  private func niveau(_ bahn: Bahn, _ b: Double?) -> Double {
+    let frei = strecken.first { $0.id == bahn.id }?.frei == true
+    let n = (b ?? 0) >= 60 ? b! : grundFuer(werte.ftp, minuten: frei ? 60 : fahrzeit(bahn, 0, bahn.dist, grundleistung(werte.ftp), masse) / 60)
+    return max(60, w5(n * clamp(werte.coachMal ?? 1, 0.85, 1.15)))
+  }
   private mutating func start(_ id: String, _ rev: Bool, durchTritt: Bool, basis b: Double? = nil, oben: Double? = nil, alsTest: Bool = false, mitCoach: Bool = true) {
     guard let st = strecken.first(where: { $0.id == id }), phase == .lobby else { return }
     if st.test == true && !alsTest { starteTest(durchTritt: durchTritt); return }
     let bahn = bahn(st, rev: rev)
     rt = bahn; climbs = anstiege(bahn); frei = st.frei == true
     phase = .count; count = 3; self.durchTritt = durchTritt; rec = Aufnahme(); t = 0; s = 0; up = 0; lastAlt = eleAt(bahn, 0); coach = mitCoach
-    basis = (b ?? 0) >= 60 ? b! : grundFuer(werte.ftp, minuten: frei ? 60 : fahrzeit(bahn, 0, bahn.dist, grundleistung(werte.ftp), masse) / 60)   // freie Fahrt: Niveau wie für eine Stunde
+    basis = niveau(bahn, b)
     halten = werte.erg != false; test = nil; stufe = 0; vorn = false; gesagt = []; ergebnis = nil; bestzeiten = 0; mitN = -1
     /* Segmente der Runde mit der bisherigen Bestzeit aus allen früheren Versuchen */
     let w = vorwissen[Fahrwerk.schluessel(id, rev)]
@@ -143,7 +150,7 @@ public struct Fahrwerk: Sendable {
   private mutating func wuerfle() {
     guard let rt, let co else { return }
     dauer = frei ? 0 : co.zeit(0, rt.dist, basis)
-    wechsel = Wechsel(wurf: wurf ?? UInt64.random(in: 0...UInt64.max), ab: co.warm, dauer: frei ? nil : dauer); wechselAn = []
+    wechsel = werte.wechsel == 0 ? nil : Wechsel(wurf: wurf ?? UInt64.random(in: 0...UInt64.max), ab: co.warm, dauer: frei ? nil : dauer, oft: werte.wechsel == 2, ohne: Set(werte.wechselOhne ?? [])); wechselAn = []
   }
   /* FTP-Test: flache Bahn, die Rolle hält die Stufe, jede Minute 20 W mehr */
   private mutating func starteTest(durchTritt: Bool = false) {
@@ -206,7 +213,9 @@ public struct Fahrwerk: Sendable {
   /* ---------- Befehle der Oberfläche ---------- */
   public mutating func befehl(_ b: Befehl) {
     switch b {
-    case let .wahl(id, rev, basis, oben, coach): wahl = Wahl(id: id, rev: rev, basis: basis, oben: oben, coach: coach)
+    case let .wahl(id, rev, b, oben, coach):
+      wahl = Wahl(id: id, rev: rev, basis: b, oben: oben, coach: coach)
+      if phase == .lobby, let st = strecken.first(where: { $0.id == id }), st.test != true { basis = niveau(bahn(st, rev: rev), b); hand = basis }   // die Lobby zeigt schon, womit es losgeht
     case let .start(id, rev, basis, oben, coach): start(id, rev, durchTritt: false, basis: basis, oben: oben, mitCoach: coach)
     case .test: starteTest()
     case .halten:

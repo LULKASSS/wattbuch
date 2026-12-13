@@ -12,7 +12,8 @@ import { Rivale } from '../src/kern/rivale';
 import { segmente, versuche, wann, zeitAuf } from '../src/kern/segmente';
 import { zeit } from '../src/kern/format';
 import type { Strecke, FahrtKurz } from '../src/kern/typen';
-import { form, serie, wocheIst, bestwerte, tagAus, montag, formWort } from '../src/kern/form';
+import { form, serie, wocheIst, bestwerte, tagAus, montag, formWort, meilensteine, ftpHinweis, ftpVerlauf, zeitraeume } from '../src/kern/form';
+import { wochen, tagesplan, planTage, schaetzeFtp, stundenFuer, fortschritt, gewohnt, type Saison } from '../src/kern/saison';
 import { createRequire } from 'node:module';
 const kz = createRequire(import.meta.url)('../app/kennzahl.cjs');
 
@@ -117,17 +118,39 @@ const kennzahl = (() => {
   const d = kz.detail(r, 200);
   return { np: [kz.np(p), kz.np(p.slice(0, 20)), kz.np([])], best: [5, 60, 300, 1200, 5000].map(n => kz.bestAvg(p, n)), punkte: [kz.punkte(r, 200), kz.punkte({ ...r, ftp: 0 }, 210), kz.punkte({ noW: true, estW: 150, dur: 3600, ftp: 200, p: [] }, 200)], detail: { ...d, kurve: d.kurve.length, hoehe: d.hoehe.length, kurve0: d.kurve.slice(0, 5), hoehe9: d.hoehe[9] } };
 })();
+const formFahrten: FahrtKurz[] = [];
 const formT = (() => {
-  const heute = tagAus('2027-02-18'), fahrten: FahrtKurz[] = [];
+  const heute = tagAus('2027-02-18'), fahrten = formFahrten;
   for (let i = 0; i < 60; i++) {
     const tag = heute - 150 + i * 2 + (i % 5 === 0 ? 1 : 0) + (i > 40 ? 30 : 0), d = new Date(tag * 864e5).toISOString().slice(0, 10);
-    fahrten.push({ id: 'f' + i, start: d + 'T12:00:00.000Z', name: 'F' + i, routeId: null, rev: false, ganz: false, rolle: true, dauer: 1800 + i * 40, zeit: 1800 + i * 40, km: 12 + (i * 7) % 31, hm: (i * 37) % 400, avgW: 150 + i, stravaId: null, draussen: false, tss: 30 + (i * 11) % 70, b20: i % 3 === 0 ? 180 + (i * 5) % 60 : null, ftpTest: null, ftp: 200 });
+    fahrten.push({ id: 'f' + i, start: d + 'T12:00:00.000Z', name: 'F' + i, routeId: null, rev: false, ganz: false, rolle: true, dauer: 1800 + i * 40, zeit: 1800 + i * 40, km: 12 + (i * 7) % 31, hm: (i * 37) % 400, avgW: 150 + i, stravaId: null, draussen: false, tss: 30 + (i * 11) % 70, b20: i % 3 === 0 ? 180 + (i * 5) % 60 : null, ftpTest: i === 30 ? 205 : null, ftp: 195 + Math.floor(i / 20) * 5 });
   }
   const f = form(fahrten, heute, 30);
   return { form: [f.fitness, f.ermuedung, f.form], verlauf: f.verlauf, wort: [8, 0, -12, -40].map(formWort), serie: [serie(fahrten, heute), serie(fahrten, heute - 60)], woche: [0, 7, 21, 63].map(w => { const x = wocheIst(fahrten, montag(heute) - w); return [x.punkte, x.km, x.tage]; }), beste: bestwerte(fahrten).map(b => [b.name, b.wert, b.art, b.start]) };
 })();
 
-const out = { kennzahl, form: formT, physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
+/* ---------- Saison (dieselben erfundenen Fahrten wie bei der Form) ---------- */
+const saisonT = (() => {
+  const F = formFahrten, heute = tagAus('2027-02-18'), von = '2027-02-01';
+  const basis: Saison = { art: 'ftp', ziel: 230, bis: '2027-04-11', von, ftp0: 200, last0: gewohnt(F, tagAus(von)) };
+  const alle: Saison[] = [basis, { ...basis, tage: 4, minuten: 50 }, { ...basis, art: 'tour', ziel: 120, bis: '2027-03-07' }, { ...basis, bis: '2027-02-20', tage: 6, minuten: 30 }];
+  const tage = [-9, -3, 0, 1, 2, 3, 5, 9, 16, 30, 52, 60];
+  return {
+    gewohnt: basis.last0,
+    wochen: alle.map(s => wochen(s).map(w => [w.nr, w.mo, w.soll, w.art])),
+    plan: alle.map(s => tage.map(d => { const p = tagesplan(s, F, heute + d, 205, true); return [p.art, p.watt, p.minuten, p.soll, p.ist, p.fahrtenSoll, p.fahrtenIst, p.erledigt, p.vorbei, p.woche.nr, p.wochen]; })),
+    tage: alle.map(s => planTage(s, F, heute, 205, montag(heute) - 7, montag(heute) + 27, true).map(t => [t.tag, t.heute, t.gefahren, t.art, t.minuten, t.watt, t.km])),
+    schaetzung: [[200, 30, 4, 60, 8], [200, 60, 2, 30, 8], [250, 10, 6, 90, 30], [200, 40, 3, 45, 0]].map(([a, b, c, d, e]) => schaetzeFtp(a, b, c, d, e)),
+    stunden: [[200, 30, 210, 8], [200, 30, 200, 8], [200, 30, 300, 8], [220, 55, 228, 12]].map(([a, b, c, d]) => stundenFuer(a, b, c, d)),
+    fortschritt: [fortschritt(alle[0], F, 212), fortschritt(alle[2], F, 205), fortschritt({ ...basis, ziel: 190 }, F, 205)].map(x => [x.anteil, x.jetzt]),
+    meilensteine: meilensteine(F, 40).map(m => [m.start, m.text]),
+    hinweis: [ftpHinweis(F, heute, 205), ftpHinweis(F, heute, 240), ftpHinweis(F, heute, 150, '2027-02-10T00:00:00.000Z'), ftpHinweis(F, heute - 50, 190)],
+    ftp: ftpVerlauf(F, 210, '2027-02-18T12:00:00.000Z').map(x => [x.start, x.ftp]),
+    zeit: (['woche', 'monat', 'jahr'] as const).map(a => zeitraeume(F, a, heute, a === 'jahr' ? 3 : 15).map(z => [z.name, z.kurz, z.von, z.bis, z.km, z.sek, z.hm, z.n]))
+  };
+})();
+
+const out = { saison: saisonT, kennzahl, form: formT, physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
 const ziel = path.join(process.argv[2] || 'apple/WattbuchKern/Tests/WattbuchKernTests/Vorgaben', 'kern.json');
 fs.mkdirSync(path.dirname(ziel), { recursive: true });
 fs.writeFileSync(ziel, JSON.stringify(out));

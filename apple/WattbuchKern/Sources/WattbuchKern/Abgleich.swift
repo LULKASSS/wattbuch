@@ -2,7 +2,7 @@
    eine Wolke (in der App: der private Bereich von iCloud) zu den anderen Geräten. Regeln:
    - Erst holen, dann schicken.
    - Fahrten und Strecken ändern sich nie: Was es hier schon gibt, bleibt, wie es ist.
-   - Werte: Wer zuletzt ändert, gewinnt; eine Änderung hier, die noch nicht geschickt ist, geht vor.
+   - Werte und Saison: Wer zuletzt ändert, gewinnt; eine Änderung hier, die noch nicht geschickt ist, geht vor.
    - Löschen: Die Zeile in der Wolke bleibt und wird nur als gelöscht markiert, die Datei verschwindet auf allen Geräten
      und kommt nicht wieder.
    - Was nur zu einem Gerät gehört (laufende Fahrt, gemerkte Bluetooth-Geräte, Warteschlangen), bleibt dort.
@@ -47,12 +47,14 @@ public actor Abgleich {
   }
   /* Was abgeglichen wird: nur diese Dateien, nichts sonst aus dem Ordner */
   private func dateien() -> [String] {
-    var n: [String] = fm.fileExists(atPath: url("werte.json").path) ? ["werte.json"] : []
+    var n: [String] = Abgleich.einzeln.filter { fm.fileExists(atPath: url($0).path) }
     for o in ["fahrten", "strecken"] { n += ((try? fm.contentsOfDirectory(atPath: url(o).path)) ?? []).filter { $0.hasSuffix(".json") }.sorted().map { o + "/" + $0 } }
     return n
   }
+  /* einzelne Dateien, die sich ändern dürfen: Wer zuletzt ändert, gewinnt */
+  private static let einzeln = ["werte.json", "saison.json"]
   private static func gehoertDazu(_ name: String) -> Bool {
-    if name == "werte.json" { return true }
+    if einzeln.contains(name) { return true }
     let t = name.split(separator: "/", omittingEmptySubsequences: false)
     return t.count == 2 && (t[0] == "fahrten" || t[0] == "strecken") && t[1].hasSuffix(".json") && !t[1].hasPrefix(".") && !t[1].contains("..")
   }
@@ -61,7 +63,7 @@ public actor Abgleich {
   public func setze(geheim name: String, _ daten: Data) { geheimes[Abgleich.geheim + name] = daten }
   /* Datei hier löschen und für die anderen als gelöscht markieren */
   public func loesche(_ name: String) {
-    guard Abgleich.gehoertDazu(name), name != "werte.json" else { return }
+    guard Abgleich.gehoertDazu(name), !Abgleich.einzeln.contains(name) else { return }
     try? fm.removeItem(at: url(name)); stand.datei[name] = "weg!"; sichern()
   }
 
@@ -84,7 +86,7 @@ public actor Abgleich {
         stand.datei[s.name] = "weg"; continue
       }
       guard let d = s.daten, merke != "weg", merke != "weg!" else { continue }
-      if s.name == "werte.json" {
+      if Abgleich.einzeln.contains(s.name) {
         if da && merke != kennung(s.name) { continue }                        // hier geändert und noch nicht geschickt: das geht vor
         if da, (try? Data(contentsOf: url(s.name))) == d { stand.datei[s.name] = kennung(s.name); continue }
       } else if da { stand.datei[s.name] = kennung(s.name); continue }          // Fahrten und Strecken ändern sich nie

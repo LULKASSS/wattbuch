@@ -21,13 +21,17 @@ public struct Wechsel: Sendable {
   public let stuecke: [Stueck]
 
   /* ab: Ende des Einrollens (s), dauer: geschätzte Fahrzeit (nil = freie Fahrt ohne Ende, dann vier Stunden) */
-  public init(wurf: UInt64, ab: Double, dauer: Double?) {
+  /* oft: halbe Abstände; ohne: Arten, die nicht vorkommen sollen (sind alle abgewählt, gibt es keine Wechsel) */
+  public init(wurf: UInt64, ab: Double, dauer: Double?, oft: Bool = false, ohne: Set<String> = []) {
     var z = Wuerfel(wurf)
+    let erlaubt = [Art.antritt, .tempo, .treppe].filter { !ohne.contains($0.rawValue.lowercased()) }
+    guard !erlaubt.isEmpty else { stuecke = []; return }
+    let nah = oft ? 0.5 : 1.0
     let kurz = dauer.map { $0 < 1500 } ?? true, grenze = (dauer ?? 14400) - (dauer == nil ? 0 : 90)   // vor dem Ende Ruhe
-    var t = ab + z.zahl(kurz ? 30 : 60, kurz ? 60 : 120, 15), g = 0, vorige: Art?
+    var t = ab + z.zahl(kurz ? 30 : 60, kurz ? 60 : 120, 15) * nah, g = 0, vorige: Art?
     var out: [Stueck] = []
     while true {
-      let arten = [Art.antritt, .tempo, .treppe].filter { Optional($0) != vorige }
+      let arten = erlaubt.count > 1 ? erlaubt.filter { Optional($0) != vorige } : erlaubt
       let art = arten[z.index(arten.count)]
       let len: Double, stufen: [Double], lock: Double
       switch art {
@@ -38,7 +42,7 @@ public struct Wechsel: Sendable {
       if t + len + lock > grenze { break }
       out.append(Stueck(art: art, von: t, bis: t + len, gruppe: g, stufen: stufen))
       out.append(Stueck(art: .locker, von: t + len, bis: t + len + lock, gruppe: g, stufen: [0.8]))
-      t += len + lock + z.zahl(kurz ? 30 : 75, kurz ? 75 : 180, 15)
+      t += len + lock + z.zahl(kurz ? 30 : 75, kurz ? 75 : 180, 15) * nah
       g += 1; vorige = art
     }
     stuecke = out

@@ -25,7 +25,7 @@ public struct Strecke: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct Fahrt: Codable, Sendable, Equatable, Identifiable {
-  public struct FtpTest: Codable, Sendable, Equatable { public var ftp: Double; public var best: Double; public var before: Double }
+  public struct FtpTest: Codable, Sendable, Equatable { public var ftp: Double; public var best: Double; public var before: Double; public init(ftp: Double, best: Double, before: Double) { self.ftp = ftp; self.best = best; self.before = before } }
   public var id: String
   public var start: String
   public var name: String
@@ -67,6 +67,11 @@ public struct Werte: Codable, Sendable, Equatable {
   public var erg: Bool?              // Watt halten
   public var ftpAm: String?          // seit wann die FTP gilt
   public var ftpVor: Double?         // was vorher galt
+  /* Der Coach nach eigenem Geschmack (nur Apple, eingestellt am iPhone): */
+  public var coachMal: Double?       // sein Niveau mal diesen Wert (0,85 bis 1,15)
+  public var wechsel: Int?           // Wechsel: 0 aus, 1 wie gewohnt, 2 oft
+  public var wechselOhne: [String]?  // Arten, die er weglässt: antritt, tempo, treppe
+  public var endspurt: Bool?         // Endspurt in der letzten Minute (aus = false)
   public init() {}
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -77,6 +82,10 @@ public struct Werte: Codable, Sendable, Equatable {
     erg = try c.decodeIfPresent(Bool.self, forKey: .erg)
     ftpAm = try c.decodeIfPresent(String.self, forKey: .ftpAm)
     ftpVor = try c.decodeIfPresent(Double.self, forKey: .ftpVor)
+    coachMal = try c.decodeIfPresent(Double.self, forKey: .coachMal)
+    wechsel = try c.decodeIfPresent(Int.self, forKey: .wechsel)
+    wechselOhne = try c.decodeIfPresent([String].self, forKey: .wechselOhne)
+    endspurt = try c.decodeIfPresent(Bool.self, forKey: .endspurt)
   }
 }
 
