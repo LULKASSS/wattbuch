@@ -85,6 +85,8 @@ public struct Coach: Sendable {
     return w5(max(w, base))
   }
   private func einrollen(_ el: Double) -> Double { let a = min(ftp * 0.5, basis); return a + (basis - a) * clamp(el / max(warm, 1), 0, 1) }
+  /* Liegt d an einem Anstieg (vom Fuß bis hinter die Kuppe)? Dort gelten keine Wechsel. */
+  public func amAnstieg(_ d: Double) -> Bool { climbs.contains { d >= $0.a.s && d < $0.a.over } }
   /* Sekunden, die das Einrollen noch dauert */
   public func rest(_ el: Double) -> Double { max(0, warm - el) }
   /* Zielleistung an der Stelle d nach el gefahrenen Sekunden */

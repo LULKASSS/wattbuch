@@ -255,7 +255,7 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
   /* Versuch (Wunsch von Lukas, 10.12.2026: runde Ecken, Glas): Video mit Durchsicht (HEVC mit Alphakanal). Geht der
      Kodierer, der Schreiber oder der Spieler damit nicht, läuft die Ecke deckend mit H.264 wie zuvor. Ob das Fenster
      des Systems die Durchsicht zeigt, sieht man nur am echten Apple TV. */
-  private var alpha = !ProcessInfo.processInfo.arguments.contains("-eckedeckend")
+  private var alpha = ProcessInfo.processInfo.arguments.contains("-eckedurchsicht")   // deckend als Vorgabe: mit Durchsicht startete die Ecke bei Lukas nicht (13.12.2026)
   private var fehlKodiert = 0
   var durchsichtig: Bool { schloss.withLock { alpha } }
   func ohneDurchsicht() { schloss.withLock { alpha = false; neuNoetig = true } }
@@ -490,7 +490,7 @@ struct EckeBild: View {
         .fixedSize()
         /* Das Ziel hängt an der Wattzahl: da müsste ich sein (Wunsch von Lukas, 10.12.2026) */
         VStack(alignment: .leading, spacing: -6) {
-          Text(z.pause ? "Pause" : z.phase == .done ? "Fertig" : z.coach ? "Coach" : "Ziel").font(.manrope(26, .bold))
+          Text(z.pause ? "Pause" : z.phase == .done ? "Fertig" : z.coach ? (z.wechselGleich ? nil : z.wechsel) ?? "Coach" : "Ziel").font(.manrope(26, .bold))
           HStack(alignment: .lastTextBaseline, spacing: 4) { Text(fmt(z.ziel)).font(.sora(64)).tracking(-2); Text("W").font(.manrope(24, .bold)) }
         }
         .foregroundStyle(Farbe.bernstein).fixedSize()

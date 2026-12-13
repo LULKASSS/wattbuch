@@ -265,3 +265,52 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   f.befehl(.pause()); fahre(&f, sek: 0.2, &lauf) { _ in 150 }
   #expect(lauf.erg.count > n && lauf.erg.last! <= 105)
 }
+
+@Test func wechselGebenDemCoachLeben() {
+  /* Plan: gleicher Wurf, gleiche Stücke; hart und locker im Wechsel, nie zweimal dieselbe Art, Ruhe vor dem Ende */
+  let a = Wechsel(wurf: 7, ab: 90, dauer: 900), b = Wechsel(wurf: 7, ab: 90, dauer: 900)
+  #expect(a.stuecke == b.stuecke && a.stuecke.filter(\.hart).count >= 3)   // auch 15 Minuten bieten etwas
+  #expect(a.stuecke.first!.von >= 120 && a.stuecke.last!.bis <= 810)
+  for (x, y) in zip(a.stuecke, a.stuecke.dropFirst()) { #expect(x.bis <= y.von && x.hart != y.hart) }
+  let harte = a.stuecke.filter(\.hart).map(\.art)
+  for (x, y) in zip(harte, harte.dropFirst()) { #expect(x != y) }
+  for w in 0..<40 { #expect(Wechsel(wurf: UInt64(w), ab: 300, dauer: 3600).stuecke.allSatisfy { $0.dauer >= 20 && $0.dauer <= 180 }) }
+  let treppe = Wechsel.Stueck(art: .treppe, von: 100, bis: 190, gruppe: 0, stufen: [1.06, 1.12, 1.18])
+  #expect(treppe.faktor(100) == 1.06 && treppe.faktor(135) == 1.12 && treppe.faktor(189) == 1.18)
+
+  /* Fahrt: in der freien Fahrt (flach) bleibt das Ziel nicht stehen, Wechsel werden angesagt und angezeigt */
+  var f = Fahrwerk(strecken: [freibahn()]), lauf = Lauf_(); f.wurf = 3
+  f.befehl(.wahl(streckeId: "frei", rev: false))
+  fahre(&f, sek: 6.5, &lauf) { _ in 150 }
+  #expect(f.zustand.phase == .ride)
+  var ziele: [Double] = [], namen = Set<String>(), gleich = false
+  for _ in 0..<(15 * 60) {
+    fahre(&f, sek: 1, &lauf) { z in z.ziel }
+    let z = f.zustand; ziele.append(z.ziel)
+    if let w = z.wechsel { namen.insert(w); gleich = gleich || z.wechselGleich }
+  }
+  let basis = f.zustand.basis
+  #expect(ziele.max()! >= basis * 1.1 && ziele.min()! <= basis * 0.85)
+  #expect(namen.contains("Locker") && namen.count >= 3 && gleich)
+  #expect(lauf.ereignisse.contains { $0.kopf?.hasPrefix("Gleich · ") == true })
+  #expect(lauf.ereignisse.contains { $0.art == .gross && ["Antritt", "Tempo", "Treppe"].contains($0.text) })
+  /* eigenes Ziel: keine Wechsel */
+  f.befehl(.coach); fahre(&f, sek: 120, &lauf) { z in z.ziel }
+  #expect(f.zustand.wechsel == nil)
+}
+
+@Test func endspurtInDerLetztenMinute() {
+  /* 12 km flach, ab FTP 200 knapp 25 min: in der letzten Minute Endspurt, einmal groß angesagt */
+  let ele = [Double](repeating: 100, count: 481)
+  let line = (0...60).map { i -> [Double] in [50 + Double(i) * 0.0018, 10] }
+  let st = Strecke(id: "flach", name: "Flach", dist: 12000, step: 25, gain: 0, ele: ele, line: line)
+  var f = Fahrwerk(strecken: [st]), lauf = Lauf_(); f.wurf = 1
+  f.befehl(.start(streckeId: "flach", rev: false))
+  fahre(&f, sek: 3.2, &lauf) { _ in 150 }
+  var endspurt = false
+  while f.zustand.phase == .ride {
+    fahre(&f, sek: 1, &lauf) { z in z.phase == .ride ? z.ziel : 0 }
+    if f.zustand.wechsel == "Endspurt" { endspurt = true; #expect(f.zustand.ziel >= f.zustand.basis * 1.1 && f.zustand.wechselRest <= 61) }
+  }
+  #expect(endspurt && lauf.ereignisse.filter { $0.art == .gross && $0.text == "Endspurt" }.count == 1)
+}

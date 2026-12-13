@@ -50,6 +50,8 @@ public struct Fahrwerk: Sendable {
   private var startISO = "", t = 0.0, s = 0.0, v = 0.0, up = 0.0, lastAlt: Double?
   private var coach = true, basis = 140.0, hand = 140.0, obenMal = 1.3, co: Coach?
   private var halten = false, test: Rampe?, stufe = 0, frei = false
+  private var wechsel: Wechsel?, wechselAn = Set<Int>(), dauer = 0.0
+  public var wurf: UInt64?            // fester Würfel für die Wechsel (Tests); sonst jede Fahrt neu
   private var rivale: Rivale?, vorn = false
   private var segs: [(seg: Segment, best: Double?, n: Int)] = [], bestzeiten = 0
   private var gesagt = Set<String>(), ergebnis: Ergebnis?
@@ -75,7 +77,46 @@ public struct Fahrwerk: Sendable {
     if !coach { return hand }
     guard co != nil, phase != .lobby else { return basis }
     co!.basis = basis; co!.oben = basis * obenMal
-    return co!.ziel(ort, t)
+    let z = co!.ziel(ort, t)
+    guard let w = wechselJetzt() else { return z }
+    return w5(min(z * w.faktor, max(z, werte.ftp * 1.25)))
+  }
+
+  /* ---------- Wechsel des Coachs ---------- */
+  /* Was gerade läuft: ein Stück, das angesagt wurde, oder der Endspurt der letzten Minute einer Runde. Nicht beim
+     Einrollen, nicht am Berg (dort führt die Rechnung des Coachs), nicht im FTP-Test und nicht mit eigenem Ziel. */
+  private func wechselJetzt() -> (art: String, rest: Double, faktor: Double)? {
+    guard coach, test == nil, phase == .ride, let co, co.rest(t) <= 0, !co.amAnstieg(ort) else { return nil }
+    if let r = endspurt() { return ("Endspurt", r, 1.15) }
+    guard let st = wechsel?.stueck(t), wechselAn.contains(st.gruppe) else { return nil }
+    return (st.art.rawValue, st.bis - t, st.faktor(t))
+  }
+  /* Letzte Minute einer Runde, die mindestens acht Minuten dauert: Sekunden bis zum Ziel */
+  private func endspurt() -> Double? {
+    guard !frei, dauer >= 480, let rt, let co, rt.dist - s < 1500 else { return nil }
+    let r = co.zeit(s, rt.dist, basis)
+    return r <= 60 ? r : nil
+  }
+  /* Ansagen: 10 s vor einem harten Stück entscheidet sich, ob es kommt (nicht am Berg, genug Reserve), dann „Gleich“;
+     zu Beginn groß sein Name, zum Locker ein Hinweis. Der Endspurt einmal groß. */
+  private mutating func wechselAnsagen() {
+    guard let co, co.rest(t) <= 0 else { return }
+    if let r = endspurt(), !co.amAnstieg(ort), gesagt.insert("ws").inserted {
+      sag(Ereignis(.gross, "Endspurt")); sag(Ereignis(.hinweis, kopf: "Endspurt", "\(ganz(r)) s · alles raus", ms: 3500)); return
+    }
+    guard let w = wechsel else { return }
+    if let n = w.naechstes(t), n.hart, n.von - t <= 10, gesagt.insert("wg\(n.gruppe)").inserted {
+      let voraus = s + max(v, 5) * (n.von - t)
+      if !co.amAnstieg(voraus) && !co.amAnstieg(ort) && co.reserve >= 0.35 && endspurt() == nil {
+        wechselAn.insert(n.gruppe)
+        let hoch = w5(basis * (n.stufen.max() ?? 1)), lang = n.dauer < 90 ? "\(ganz(n.dauer)) s" : zeit(n.dauer)
+        sag(Ereignis(.hinweis, kopf: "Gleich · \(n.art.rawValue)", "\(lang) · \(n.art == .treppe ? "bis " : "")\(Int(hoch)) W", ms: 4000))
+      }
+    }
+    if let st = w.stueck(t), wechselAn.contains(st.gruppe), !co.amAnstieg(ort), gesagt.insert("wl\(st.gruppe)\(st.art.rawValue)").inserted {
+      if st.hart { sag(Ereignis(.gross, st.art.rawValue)) }
+      else { sag(Ereignis(.hinweis, kopf: "Locker", "\(ganz(st.dauer)) s durchatmen", ms: 3500)) }
+    }
   }
 
   /* Stelle auf der Bahn: in der freien Fahrt wiederholt sich die Schleife */
@@ -97,6 +138,12 @@ public struct Fahrwerk: Sendable {
     obenMal = (b ?? 0) > 0 && (oben ?? 0) > (b ?? 0) ? oben! / b! : 1.3
     co = Coach(bahn, ftp: werte.ftp, m: masse, basis: basis, oben: basis * obenMal)
     hand = basis; abbruch = CountAbbruch()
+    wuerfle()
+  }
+  private mutating func wuerfle() {
+    guard let rt, let co else { return }
+    dauer = frei ? 0 : co.zeit(0, rt.dist, basis)
+    wechsel = Wechsel(wurf: wurf ?? UInt64.random(in: 0...UInt64.max), ab: co.warm, dauer: frei ? nil : dauer); wechselAn = []
   }
   /* FTP-Test: flache Bahn, die Rolle hält die Stufe, jede Minute 20 W mehr */
   private mutating func starteTest(durchTritt: Bool = false) {
@@ -152,6 +199,7 @@ public struct Fahrwerk: Sendable {
     rec = Aufnahme(); for x in sekunden { rec.haengeAn(x) }
     startISO = kopf.start; t = Double(rec.n); s = rec.dist.last ?? 0; v = (rec.spd.last ?? 0) / 3.6; lastAlt = eleAt(bahn, ort); phase = .ride; up = 0
     halten = werte.erg != false; coach = true; hand = basis
+    wuerfle()
     for i in 1..<max(1, rec.n) { if let a = rec.alt[i - 1], let b = rec.alt[i], b > a { up += b - a } }
   }
 
@@ -189,6 +237,7 @@ public struct Fahrwerk: Sendable {
       }
     }
     if coach, let a = co?.ansage(s, t) { sag(Ereignis(.hinweis, kopf: a.kopf, a.text, ms: 4200)) }
+    if coach { wechselAnsagen() }
     /* Segmente: am Fuß die Bestzeit ansagen, oben die eigene Zeit dagegenhalten */
     for x in segs {
       let k = x.seg.id
@@ -300,6 +349,10 @@ public struct Fahrwerk: Sendable {
     z.grade = rt != nil && phase != .lobby ? gradeAt(rt!, ort) : 0
     z.ziel = ziel(); z.coach = coach; z.basis = basis; z.ftp = werte.ftp; z.count = max(0, count)
     z.warm = ride && coach && test == nil ? co?.rest(t) ?? 0 : 0
+    if ride, let w = wechselJetzt() { z.wechsel = w.art; z.wechselRest = w.rest }
+    else if ride && coach && test == nil, let n = wechsel?.naechstes(t), n.hart, wechselAn.contains(n.gruppe), n.von - t <= 10 {
+      z.wechsel = n.art.rawValue; z.wechselRest = n.von - t; z.wechselGleich = true
+    }
     z.mittel = ride || phase == .done ? mittel() : Zustand.Mittel()
     z.halten = halten && phase != .lobby
     z.testStufe = test != nil && phase != .lobby ? test!.stufe(t) + 1 : nil

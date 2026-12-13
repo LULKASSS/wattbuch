@@ -76,6 +76,11 @@ struct FahrtAnsicht: View {
         VStack(alignment: .trailing, spacing: h * 0.004) {
           Text(zeit(z.t)).gross(h * 0.09)
           if let st = z.testStufe { Text("Stufe \(st)").schild(h * 0.024) }
+          else if let w = z.wechsel {
+            /* Wechsel des Coachs: groß, was läuft und wie lange noch; kurz vorher „Gleich …“ */
+            Text((z.wechselGleich ? "Gleich " : "") + w + " · " + zeit(z.wechselRest)).font(.manrope(h * 0.036, .bold))
+              .foregroundStyle(w == "Locker" ? Farbe.fg2 : Farbe.bernstein).contentTransition(.numericText()).animation(.snappy, value: z.wechselRest.rounded())
+          }
           else { Text(z.coach ? (z.warm > 0 ? "Einrollen · " + zeit(z.warm) : "Coach") : "Eigenes Ziel").schild(h * 0.022).foregroundStyle(z.coach ? Farbe.bernstein : Farbe.fg2) }
           /* Das Ziel selbst steht am Tacho unter der Wattzahl (Wunsch von Lukas, 10.12.2026); hier nur, woran − und + drehen */
           if z.coach && z.testStufe == nil { Text("−  Niveau " + fmt(z.basis) + " W  +").font(.manrope(h * 0.022, .semibold)).foregroundStyle(Farbe.fg2).contentTransition(.numericText()).animation(.snappy, value: z.basis) }
@@ -113,7 +118,7 @@ struct FahrtAnsicht: View {
             Text(z.w.map { fmt($0) } ?? "–").gross(h * 0.115).foregroundStyle(farbe).contentTransition(.numericText()).animation(.easeOut(duration: 0.25), value: farbe)
             /* Das Ziel gleich unter der Wattzahl: da müsste ich sein */
             HStack(alignment: .firstTextBaseline, spacing: h * 0.008) {
-              Text(z.testStufe != nil ? "Stufe" : z.coach ? "Coach" : "Ziel").font(.manrope(h * 0.02, .bold)).textCase(.uppercase).tracking(h * 0.002)
+              Text(z.testStufe != nil ? "Stufe" : z.coach ? (z.wechselGleich ? nil : z.wechsel) ?? "Coach" : "Ziel").font(.manrope(h * 0.02, .bold)).textCase(.uppercase).tracking(h * 0.002)
               Text(fmt(z.ziel)).font(.sora(h * 0.044)).contentTransition(.numericText()).animation(.snappy, value: z.ziel)
               Text("W").font(.manrope(h * 0.02, .bold))
             }

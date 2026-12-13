@@ -216,7 +216,7 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Ecke: links Watt, daran das Ziel, rechts ein Viereck aus km, km/h (aktuell), Ø W und Steigung.
 
 ## Ecke rund und halb durchsichtig (Versuch, Wunsch von Lukas, 10.12.2026)
-- Der Videostrom der Ecke ist jetzt HEVC mit Alphakanal (`Sendung.durchsichtig`), das Bild hat runde Ecken und einen halb durchsichtigen Hintergrund. Scheitert Kodierer, Schreiber oder Spieler daran, geht es von selbst deckend mit H.264 weiter wie zuvor; `-eckedeckend` erzwingt das.
+- Der Videostrom der Ecke ist jetzt HEVC mit Alphakanal (`Sendung.durchsichtig`), das Bild hat runde Ecken und einen halb durchsichtigen Hintergrund. Scheitert Kodierer, Schreiber oder Spieler daran, geht es von selbst deckend mit H.264 weiter wie zuvor; `-eckedeckend` erzwang das (seit 13.12.2026 ist deckend die Vorgabe, siehe unten).
 - Simulator (`-sendung -eckeoben`): die Welt scheint durch, Ecken rund. Echtes Apple TV: Kodierer, Strom und Spieler laufen damit, Verzug wie vorher (2,2 s).
 - Offen, sieht nur Lukas: ob das Bild-in-Bild-Fenster des Systems die Durchsicht zeigt oder schwarz hinterlegt. Bei Schwarz zurück auf deckend.
 
@@ -226,3 +226,13 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - `Messpuffer`: Ist das Powermeter verbunden, zählen seine Watt (Anzeige, Aufnahme, Start); die der Rolle nur noch für den Abgleich. Kadenz: eigener Sensor vor Powermeter vor Rolle, je nachdem, wer in den letzten 3 s geliefert hat. Fällt das Powermeter weg, zählt wieder die Rolle. Wachhund auch fürs Powermeter.
 - Abgleich bei „Watt halten“: Die Rolle regelt nach ihrer eigenen Messung. Das Verhältnis Rolle/Powermeter (nur wenn beide ≥ 80 W, über etwa eine halbe Minute, höchstens ±15 %) verschiebt das Ziel, das sie bekommt, damit das Powermeter das Ziel zeigt (`ergFuer`). Test `powermeterVorRolle`.
 - Nur in Swift; die Mac-App kennt kein Powermeter. Mit echtem Powermeter nicht geprüft.
+
+## Coach mit Wechseln (Wunsch von Lukas, 13.12.2026)
+- Lukas: Der Coach fühlte sich nicht gut an, die Rolle blieb auf einer Zahl stehen (freie Fahrt ist flach, der Coach änderte sein Ziel nur an Steigungen). Er wollte mehr, weniger und so weiter, auch bei 15 Minuten. Er wusste, dass das an die alte Regel „keine Intervall-Workouts“ stößt, und hat es trotzdem gewollt: kein festes Programm, sondern Wechsel, die jede Fahrt neu gewürfelt werden.
+- `WattbuchKern/Wechsel.swift`: Antritt (20–30 s, +30 %), Tempo (+12 %), Treppe (drei Stufen +6/+12/+18 %), jeweils danach Locker (−20 %), dazwischen das Niveau. Nie zweimal dieselbe Art hintereinander; Runden unter 25 min und die freie Fahrt mit kurzen Stücken und Abständen; 90 s vor dem Ende Ruhe.
+- `Fahrwerk`: Wechsel gelten nur mit Coach, nicht beim Einrollen, nicht am Berg (dort die Rechnung des Coachs), nicht im FTP-Test. 10 s vorher entscheidet sich, ob ein Stück kommt (nicht am Berg, Reserve ≥ 35 %), Hinweis „Gleich · Antritt“, zu Beginn groß der Name, zum Locker ein Hinweis. In der letzten Minute einer Runde ab 8 min Endspurt (+15 %). Höchstens 125 % der FTP.
+- Anzeige: oben rechts statt „Coach“ der Wechsel mit Restzeit („Gleich Tempo · 0:08“, „Tempo · 1:42“), am Tacho und in der Ecke sein Name über dem Ziel.
+- Nur in Swift, die Mac-App hat das nicht. Tests `wechselGebenDemCoachLeben`, `endspurtInDerLetztenMinute`. Mit echter Rolle nicht gefahren.
+
+## Ecke wieder deckend (13.12.2026)
+- Lukas: Bild-in-Bild geht nicht an. Mit der Durchsicht (HEVC mit Alphakanal) kam die Ecke seitdem nicht mehr; deckend mit H.264 lief sie vorher. Deckend ist wieder die Vorgabe, `-eckedurchsicht` probiert die Durchsicht. Ob das die Ursache war, zeigt erst das Apple TV.

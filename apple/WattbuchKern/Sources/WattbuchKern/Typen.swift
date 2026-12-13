@@ -116,6 +116,9 @@ public struct Zustand: Sendable, Equatable {
   public var basis = 0.0
   public var ftp = 0.0
   public var warm = 0.0              // Sekunden, die der Coach noch einrollen lässt
+  public var wechsel: String?        // Wechsel des Coachs: läuft gerade (oder kommt gleich) – Antritt, Tempo, Treppe, Locker, Endspurt
+  public var wechselRest = 0.0       // Sekunden bis zum Ende (oder bis zum Beginn, wenn gleich)
+  public var wechselGleich = false
   public var mittel = Mittel()       // Schnitt der Fahrt bis hierher
   public var halten = false          // die Rolle hält die Zielleistung
   public var testStufe: Int?         // FTP-Test läuft
