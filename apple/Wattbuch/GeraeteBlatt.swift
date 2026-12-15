@@ -20,19 +20,20 @@ extension Modell {
   var arten: [GeraetArt] { GeraetArt.allCases.filter { $0 != .leistung || geraete?.gemerkt[.leistung] != nil || z.geraete[.leistung] == .an } }
 }
 
+/* Die Geräte als Knopf neben „Losfahren“: je Gerät ein Punkt (grün verbunden, bernstein gesucht) */
 struct GeraeteZeile: View {
   @Environment(Modell.self) private var m
+  let h: CGFloat
   var body: some View {
-    HStack(spacing: 14) {
+    HStack(spacing: h * 0.022) {
       ForEach(m.arten, id: \.self) { a in
         let s = m.zeigt(a)
-        HStack(spacing: 7) {
-          Circle().fill(s == .an ? Farbe.gut : s == .sucht ? Farbe.bernstein : Farbe.linie).frame(width: 10, height: 10)
-          Text(titel[a]!).font(.manrope(17, .medium)).foregroundStyle(s == .an ? Farbe.fg : Farbe.fg2)
+        HStack(spacing: h * 0.009) {
+          Circle().fill(s == .an ? Farbe.gut : s == .sucht ? Farbe.bernstein : Farbe.linie).frame(width: h * 0.014, height: h * 0.014)
+          Text(titel[a]!).font(.manrope(h * 0.024, .semibold))
         }
       }
     }
-    .padding(.horizontal, 18).padding(.vertical, 10).background(Farbe.glas, in: Capsule()).overlay(Capsule().stroke(Farbe.linie))
   }
 }
 
@@ -49,13 +50,16 @@ struct GeraeteBlatt: View {
           VStack(alignment: .leading, spacing: h * 0.014) {
             Text(titel[a]!).schild(h * 0.02)
             if let gem = m.geraete?.gemerkt[a] {
+              /* Ruht = gemerkt, aber das Apple TV hat keinen Platz mehr (Rolle und Powermeter gehen vor) */
+              let ruht = m.geraete?.ruht.contains(a) == true && !an
               HStack(spacing: h * 0.03) {
-                Circle().fill(an ? Farbe.gut : Farbe.bernstein).frame(width: h * 0.016, height: h * 0.016)
+                Circle().fill(an ? Farbe.gut : ruht ? Farbe.linie : Farbe.bernstein).frame(width: h * 0.016, height: h * 0.016)
                 Text(m.namen[a] ?? gem.name).font(.manrope(h * 0.036, .semibold))
-                Text(m.z.geraete[a] == .an ? "verbunden" : a == .kadenz && an ? "kommt \(m.kadenzVon)" : "wird gesucht").font(.manrope(h * 0.028, .medium)).foregroundStyle(an ? Farbe.gut : Farbe.bernstein)
+                Text(m.z.geraete[a] == .an ? "verbunden" : a == .kadenz && an ? "kommt \(m.kadenzVon)" : ruht ? "ruht · nur zwei gleichzeitig" : "wird gesucht").font(.manrope(h * 0.028, .medium)).foregroundStyle(an ? Farbe.gut : ruht ? Farbe.fg2 : Farbe.bernstein)
                 Spacer()
                 Button("Vergessen") { m.geraete?.vergiss(a) }.buttonStyle(Knopf(h: h))
               }
+              .focusSection()   // über die ganze Breite: Von „Fertig“ links unten geht es hoch zu „Vergessen“ rechts
             } else if m.sim {
               Text(m.namen[a] ?? "").font(.manrope(h * 0.036, .semibold))
             } else {
@@ -68,6 +72,7 @@ struct GeraeteBlatt: View {
                   HStack(spacing: h * 0.02) { ForEach(funde) { f in Button(f.name) { m.geraete?.waehle(a, f) }.buttonStyle(Knopf(h: h)) } }.padding(h * 0.012)
                 }
                 .padding(-h * 0.012)
+                .focusSection()
               }
             }
           }

@@ -14,7 +14,7 @@ let package = Package(
   targets: [
     .target(name: "WattbuchKern"),
     .target(name: "WattbuchFunk", dependencies: ["WattbuchKern"]),
-    .testTarget(name: "WattbuchKernTests", dependencies: ["WattbuchKern"], resources: [.copy("Vorgaben")]),
+    .testTarget(name: "WattbuchKernTests", dependencies: ["WattbuchKern", "WattbuchFunk"], resources: [.copy("Vorgaben")]),
   ],
   swiftLanguageModes: [.v6]
 )

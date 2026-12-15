@@ -5,7 +5,11 @@
    Wiederverbinden ist hier Sache des Systems, nicht einer eigenen Schleife: Für jedes gemerkte Gerät steht dauerhaft
    ein Verbindungswunsch. CoreBluetooth kennt dafür keine Frist: Schläft ein Sensor (Trittfrequenz nach einer Pause),
    wartet der Wunsch, und sobald der Sensor wieder sendet, ist er verbunden. Reißt eine Verbindung ab, wird der Wunsch
-   sofort neu gestellt. Dazu ein Wachhund: Schweigt die Rolle oder der Gurt trotz Verbindung, wird neu verbunden. */
+   sofort neu gestellt. Dazu ein Wachhund: Schweigt die Rolle oder der Gurt trotz Verbindung, wird neu verbunden.
+
+   Ein Apple TV hält nur zwei Bluetooth-Geräte (neben der Fernbedienung). Sind mehr gemerkt, bekommen nur die ersten
+   zwei einen Verbindungswunsch, in der Reihe Rolle, Powermeter, Puls, Kadenz; die anderen ruhen. Sonst schnappt sich
+   ein Gurt oder Kadenzsensor den Platz, und das Powermeter steht für immer auf „wird gesucht“ (Lukas, 15.12.2026). */
 import Foundation
 @preconcurrency import CoreBluetooth
 import WattbuchKern
@@ -45,6 +49,15 @@ private enum U {
   private var wahlOffen = false
   private let ablage: UserDefaults
   private var uhr: Double { ProcessInfo.processInfo.systemUptime }
+  #if os(tvOS)
+  public var platz = 2
+  #else
+  public var platz = 8
+  #endif
+  /* Gemerkte Geräte, die eine Verbindung bekommen, und die, die mangels Platz ruhen */
+  public var dran: [GeraetArt] { Array(Geraete.reihe.filter { gemerkt[$0] != nil }.prefix(platz)) }
+  public var ruht: Set<GeraetArt> { Set(gemerkt.keys).subtracting(dran) }
+  static let reihe: [GeraetArt] = [.rolle, .leistung, .puls, .kadenz]
 
   public init(ablage: UserDefaults = .standard) {
     self.ablage = ablage
@@ -65,9 +78,9 @@ private enum U {
   /* Gerät vergessen: trennen und nicht wieder verbinden */
   public func vergiss(_ art: GeraetArt) {
     if let p = per[art] { central?.cancelPeripheralConnection(p) }
-    per[art] = nil; gemerkt[art] = nil; namen[art] = nil; merkmale[art] = nil; stand[art] = .aus
+    per[art] = nil; gemerkt[art] = nil; namen[art] = nil; merkmale[art] = nil; letztes[art] = nil; stand[art] = .aus
     if art == .rolle { rolleWeg() }
-    merke()
+    merke(); verbinde()   // ein ruhendes Gerät rückt nach
   }
   private func merke() {
     var g: [String: Gemerkt] = [:]; for (k, v) in gemerkt { g[k.rawValue] = v }
@@ -78,7 +91,9 @@ private enum U {
   /* Für jedes gemerkte Gerät einen Verbindungswunsch stellen. Kennt das System das Gerät nicht mehr, wird gesucht. */
   private func verbinde() {
     guard let c = central, c.state == .poweredOn else { return }
-    for (art, g) in gemerkt where per[art] == nil {
+    let d = dran
+    for a in ruht { if let p = per[a] { per[a] = nil; merkmale[a] = nil; letztes[a] = nil; stand[a] = .aus; namen[a] = nil; c.cancelPeripheralConnection(p) } }
+    for (art, g) in gemerkt where per[art] == nil && d.contains(art) {
       if let p = c.retrievePeripherals(withIdentifiers: [g.id]).first ?? gesehen[g.id] { wuensche(art, p) }
     }
     suche()
@@ -90,7 +105,7 @@ private enum U {
   /* Gesucht wird nur, solange die Erstwahl offen ist oder ein gemerktes Gerät dem System unbekannt ist */
   private func suche() {
     guard let c = central, c.state == .poweredOn else { return }
-    let noetig = wahlOffen || gemerkt.keys.contains { per[$0] == nil }
+    let noetig = wahlOffen || dran.contains { per[$0] == nil }
     if noetig && !c.isScanning { c.scanForPeripherals(withServices: U.alle) }
     if !noetig && c.isScanning { c.stopScan() }
   }
@@ -147,9 +162,10 @@ extension Geraete: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBP
     let name = p.name ?? (ad[CBAdvertisementDataLocalNameKey] as? String) ?? "Unbekanntes Gerät"
     /* Gemerktes Gerät wiedererkennen: an seiner Kennung, sonst am Namen. Die Kennung vergibt das System, nach einer
        neuen Installation (TestFlight statt Xcode) kann sie eine andere sein; dann wird die neue gemerkt. */
-    let frei = !per.values.contains { $0.identifier == p.identifier }
-    if frei, let a = gemerkt.first(where: { $0.value.id == p.identifier && per[$0.key] == nil })?.key
-        ?? gemerkt.first(where: { $0.value.name == name && name != "Unbekanntes Gerät" && per[$0.key] == nil })?.key {
+    let frei = !per.values.contains { $0.identifier == p.identifier }, platzFuer = dran
+    let offen = gemerkt.filter { platzFuer.contains($0.key) && per[$0.key] == nil }
+    if frei, let a = offen.first(where: { $0.value.id == p.identifier })?.key
+        ?? offen.first(where: { $0.value.name == name && name != "Unbekanntes Gerät" })?.key {
       if gemerkt[a]?.id != p.identifier { gemerkt[a]?.id = p.identifier; merke() }
       wuensche(a, p); suche()
     }

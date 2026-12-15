@@ -10,10 +10,6 @@ struct Lobby: View {
     GeometryReader { g in
       let h = mass(g.size), st = m.art == .runde && m.runden.indices.contains(m.wahl) ? m.runden[m.wahl] : nil
       VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          Spacer()
-          Button { blatt = true } label: { GeraeteZeile() }.buttonStyle(Zeilenknopf())
-        }
         Spacer(minLength: 0)
         if m.art == .frei {
           Text(m.plan.map { "Coach · heute \($0.art == .frei ? "locker" : $0.art.name)" } ?? "Coach").schild(h * 0.02)
@@ -35,11 +31,12 @@ struct Lobby: View {
           }
           .padding(.top, h * 0.01)
         }
+        /* Gleich neben „Losfahren“ die Geräte: ein Schritt nach rechts, ein Klick (oben rechts und am Ende der
+           Rundenreihe war der Weg am Fernseher zu weit, Lukas 15.12.2026) */
         HStack(spacing: h * 0.03) {
           Button("Losfahren") { m.losfahren() }.buttonStyle(Knopf(h: h, haupt: true))
-          /* Ohne verbundene Rolle gleich daneben der Weg zu den Geräten (am Fernseher war er zu versteckt) */
-          if !m.sim && m.z.geraete[.rolle] != .an { Button("Rolle verbinden") { blatt = true }.buttonStyle(Knopf(h: h)) }
-          else { Text("oder einfach lostreten").font(.manrope(h * 0.024, .medium)).foregroundStyle(Farbe.fg2) }
+          if !m.sim && m.z.geraete[.rolle] != .an && m.geraete?.gemerkt[.rolle] == nil { Button("Rolle verbinden") { blatt = true }.buttonStyle(Knopf(h: h)) }
+          else { Button { blatt = true } label: { GeraeteZeile(h: h) }.buttonStyle(Knopf(h: h)) }
         }
         .padding(.top, h * 0.045)
         Spacer(minLength: 0)
@@ -77,7 +74,6 @@ struct Lobby: View {
               }
               .buttonStyle(Rundenknopf(h: h, gewaehlt: m.art == .test)).focused($fokus, equals: -2).id(-2)
               if m.art == .runde { Button(m.rev ? "Andersherum ✓" : "Andersherum") { m.waehle(m.wahl, rev: !m.rev) }.buttonStyle(Knopf(h: h)).padding(.leading, h * 0.02) }
-              Button("Geräte") { blatt = true }.buttonStyle(Knopf(h: h))
               #if os(iOS)
               if !m.strava.verbunden && !m.sim { Button("Strava") { m.strava.verbinden() }.buttonStyle(Knopf(h: h)) }
               #endif
@@ -135,14 +131,6 @@ struct Rundenknopf: ButtonStyle {
       .scaleEffect(fokus ? 1.05 : c.isPressed ? 0.97 : 1).animation(.easeOut(duration: 0.2), value: fokus)
   }
 }
-/* Die Geräte-Zeile oben rechts als Knopf */
-struct Zeilenknopf: ButtonStyle {
-  @Environment(\.isFocused) private var fokus
-  func makeBody(configuration c: Configuration) -> some View {
-    c.label.overlay(Capsule().stroke(Farbe.bernstein, lineWidth: fokus ? 3 : 0)).scaleEffect(fokus ? 1.06 : 1).animation(.easeOut(duration: 0.2), value: fokus)
-  }
-}
-
 struct Knopf: ButtonStyle {
   let h: CGFloat; var haupt = false
   @Environment(\.isFocused) private var fokus

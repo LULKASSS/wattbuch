@@ -269,3 +269,10 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Lukas mag den Coach, nach dem harten Treten fiel ihm das Ziel aber zu abrupt. Jetzt: Fällt das Ziel auf einmal um mehr als 8 % der Grundleistung (Ende von Antritt, Tempo, Treppe, Endspurt, hinter der Kuppe eines Anstiegs), geht es in drei Stufen zu je 8 s hinunter (`Fahrwerk.stufig`, nur Apple). Nach oben und bei kleinen Änderungen sofort.
 - Geprüft: Swift-Tests (größter Fall in einer Sekunde höchstens 18 % der Grundleistung, Stufen dazwischen), Apple TV baut. **Nicht gefahren**, und noch nicht aufs Apple TV gespielt.
 - Am 13.12.2026 als Build 2612132302 für Apple TV und iPhone zu TestFlight hochgeladen (mit Leistungskurve und stufenweisem Zurückgehen).
+
+## Vier Geräte gemerkt, Powermeter „wird gesucht“ (15.12.2026)
+- Lukas: Am Apple TV stehen vier Geräte, das Powermeter blieb auf „wird gesucht“, obwohl es an war. Der Weg zu den Geräten lag immer noch ganz rechts (am Ende der Rundenreihe und oben rechts), und im Geräte-Blatt kam er von „Fertig“ nicht hoch zu „Vergessen“.
+- Vermutete Ursache: Das Apple TV hält nur zwei Bluetooth-Geräte. Für alle vier gemerkten stand ein Verbindungswunsch, Gurt oder Kadenzsensor nahmen den Platz. Jetzt bekommen nur die ersten zwei in der Reihe Rolle, Powermeter, Puls, Kadenz einen Wunsch (`Geraete.dran`, `platz` = 2 nur am Apple TV), die übrigen ruhen („ruht · nur zwei gleichzeitig“) und rücken nach, wenn eins vergessen wird. Test `zweiPlaetzeRolleUndPowermeterZuerst`.
+- Lobby: Die Geräte (Punkte je Gerät) sind ein Knopf direkt rechts neben „Losfahren“; oben rechts und am Ende der Rundenreihe gibt es sie nicht mehr. Ohne gemerkte Rolle steht dort „Rolle verbinden“.
+- Geräte-Blatt: jede Zeile ist eine eigene Fokus-Sektion über die ganze Breite, damit „Vergessen“ rechts von „Fertig“ links unten erreichbar ist.
+- Geprüft: Swift-Tests, Lobby im Apple-TV-Simulator (`-sim`). **Nicht geprüft:** mit echten Geräten; das Blatt mit gemerkten Geräten lässt sich im Simulator nicht zeigen.
