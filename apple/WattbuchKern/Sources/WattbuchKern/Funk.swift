@@ -107,6 +107,8 @@ public struct Messpuffer: Sendable {
   public func ergFuer(_ ziel: Double, powermeter: Bool) -> Double { powermeter ? runde(ziel * faktor) : ziel }
   /* Sekunden seit dem letzten Wert der Leistung (für den Wachhund) */
   public func stilleWatt(_ jetzt: Double) -> Double? { raw.last.map { jetzt - $0.t } }
+  /* Misst die Rolle neben dem Powermeter gerade Tritt (≥ 30 W in den letzten 3 s)? Dann ist ein stummes Powermeter weg. */
+  public func rolleTritt(_ jetzt: Double) -> Bool { (Self.seit(rolle, 3, jetzt) ?? 0) >= 30 }
   /* Angezeigte Leistung: Schnitt der letzten 2 s */
   public func watt(rolleAn: Bool, _ jetzt: Double) -> Double? { rolleAn ? seit(2, jetzt) ?? 0 : nil }
   /* Letzter gemeldeter Wert, ohne Glättung (für schnelle Entscheidungen wie den Abbruch im Countdown) */

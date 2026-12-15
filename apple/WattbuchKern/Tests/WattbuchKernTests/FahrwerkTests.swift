@@ -185,6 +185,11 @@ func fahre(_ f: inout Fahrwerk, sek: Double, _ lauf: inout Lauf_, watt: (Zustand
   var k = Messpuffer()
   for i in 0..<400 { let t = Double(i) * 0.25; k.feed(Messwert(pow: 60), von: .rolle, stand: an, jetzt: t); k.feed(Messwert(pow: 40), von: .leistung, stand: an, jetzt: t) }
   #expect(k.faktor == 1)
+  /* Wachhund: Ein stummes Powermeter ist nur weg, wenn die Rolle derweil Tritt misst; im Stand schweigt es normal */
+  var w = Messpuffer()
+  #expect(!w.rolleTritt(1))
+  w.feed(Messwert(pow: 0), von: .rolle, stand: an, jetzt: 1); #expect(!w.rolleTritt(1.5))
+  w.feed(Messwert(pow: 150), von: .rolle, stand: an, jetzt: 2); #expect(w.rolleTritt(2.5) && !w.rolleTritt(6))
 }
 
 @Test func speicherJournalUndRivale() throws {

@@ -127,9 +127,12 @@ private enum U {
     e.puls = puffer.puls(t); e.kadenz = puffer.kadenz(t)
     return e
   }
-  /* Verbunden, aber stumm: 12 s ohne Paket von Rolle, Powermeter oder Gurt → trennen, der Wunsch verbindet neu */
+  /* Verbunden, aber stumm: 12 s ohne Paket von Rolle, Powermeter oder Gurt → trennen, der Wunsch verbindet neu.
+     Ein Powermeter schweigt im Stand ganz normal; es gilt nur als stumm, wenn die Rolle derweil Tritt misst. Sonst
+     wurde es alle 12 s getrennt, und in der Lücke nahm sich ein anderes Gerät den Platz (Lukas, 15.12.2026). */
   private func wachhund(_ t: Double) {
     for a in [GeraetArt.rolle, .leistung, .puls] where stand[a] == .an {
+      if a == .leistung && !puffer.rolleTritt(t) { if letztes[a] != nil { letztes[a] = max(letztes[a]!, t - 9) }; continue }
       if let l = letztes[a], t - l > 12, let p = per[a] { letztes[a] = t; central?.cancelPeripheralConnection(p) }
     }
   }
