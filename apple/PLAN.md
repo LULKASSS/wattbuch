@@ -277,3 +277,4 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Geräte-Blatt: jede Zeile ist eine eigene Fokus-Sektion über die ganze Breite, damit „Vergessen“ rechts von „Fertig“ links unten erreichbar ist.
 - Lukas danach: Rolle und Powermeter verbinden sich nicht gleichzeitig. Zweite Ursache: Ein Powermeter schweigt im Stand, der Wachhund trennte es alle 12 s, in der Lücke nahm ein anderes Gerät den Platz. Jetzt gilt das Powermeter nur als stumm, wenn die Rolle derweil Tritt misst (`Messpuffer.rolleTritt`, im Test `powermeterVorRolle`).
 - Geprüft: Swift-Tests, Lobby im Apple-TV-Simulator (`-sim`). **Nicht geprüft:** mit echten Geräten; das Blatt mit gemerkten Geräten lässt sich im Simulator nicht zeigen.
+- Am 15.12.2026 als Build für das Apple TV zu TestFlight hochgeladen (zwei Plätze, Wachhund, Geräte neben „Losfahren“). Vorher wieder „App Store Connect access … is required“, geholfen hat, das Konto in Xcode neu anzumelden.
