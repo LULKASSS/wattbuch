@@ -6,6 +6,17 @@ import SwiftUI
 import WattbuchKern
 import WattbuchFunk
 
+extension View {
+  /* Fokusbereich der Fernbedienung; am iPhone gibt es ihn nicht */
+  @ViewBuilder func fernsehBereich() -> some View {
+    #if os(tvOS)
+    focusSection()
+    #else
+    self
+    #endif
+  }
+}
+
 private let titel: [GeraetArt: String] = [.rolle: "Rolle", .leistung: "Powermeter", .puls: "Puls", .kadenz: "Kadenz"]
 
 extension Modell {
@@ -59,7 +70,7 @@ struct GeraeteBlatt: View {
                 Spacer()
                 Button("Vergessen") { m.geraete?.vergiss(a) }.buttonStyle(Knopf(h: h))
               }
-              .focusSection()   // über die ganze Breite: Von „Fertig“ links unten geht es hoch zu „Vergessen“ rechts
+              .fernsehBereich()   // über die ganze Breite: Von „Fertig“ links unten geht es hoch zu „Vergessen“ rechts
             } else if m.sim {
               Text(m.namen[a] ?? "").font(.manrope(h * 0.036, .semibold))
             } else {
@@ -72,7 +83,7 @@ struct GeraeteBlatt: View {
                   HStack(spacing: h * 0.02) { ForEach(funde) { f in Button(f.name) { m.geraete?.waehle(a, f) }.buttonStyle(Knopf(h: h)) } }.padding(h * 0.012)
                 }
                 .padding(-h * 0.012)
-                .focusSection()
+                .fernsehBereich()
               }
             }
           }

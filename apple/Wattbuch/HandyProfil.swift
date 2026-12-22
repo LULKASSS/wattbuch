@@ -8,6 +8,8 @@ struct ProfilSeite: View {
   @Environment(Modell.self) private var m
   @State private var ziel = false
   @State private var zonenAuf = false
+  @State private var garmin = false
+  @State private var trennen = false
   var body: some View {
     VStack(spacing: 14) {
       Titel(text: "Profil")
@@ -26,6 +28,9 @@ struct ProfilSeite: View {
             Zweiknopf { m.setze(gewicht: m.werte.weight + $0 * 0.5) }
           }
         }
+      }
+      if let g = m.garmin.buch.letzter(.gewicht, heute: heuteTag(), tage: 30)?.wert, abs(g - m.werte.weight) >= 0.5 {
+        Button { m.setze(gewicht: (g * 10).rounded() / 10) } label: { Karte(eng: true) { Hinweiszeile(bild: "scalemass.fill", text: "\(fmt(g, 1)) kg laut Garmin", wert: "Übernehmen", farbe: Farbe.bernstein) } }.buttonStyle(.plain)
       }
       Karte {
         VStack(alignment: .leading, spacing: 12) {
@@ -52,6 +57,17 @@ struct ProfilSeite: View {
       verbindungen
     }
     .sheet(isPresented: $ziel) { SaisonZiel() }
+    .sheet(isPresented: $garmin) { GarminBlatt() }
+  }
+  /* Garmin: Stand, neu verbinden, wenn der Schlüssel abgelaufen ist, Trennen in zwei Tipps */
+  private var garminZeile: some View {
+    let g = m.garmin, text = switch g.stand { case .aus: "Nicht verbunden"; case .laedt: "Wird geholt"; case .schluessel: "Schlüssel abgelaufen"; case .warten: "Garmin bremst, später weiter"; case .fehler: "Gerade nicht erreichbar"; case .da: g.am.map { "Geholt " + $0.formatted(.relative(presentation: .named).locale(Locale(identifier: "de_DE"))) } ?? "Verbunden" }
+    return HStack {
+      VStack(alignment: .leading, spacing: 3) { Text("Garmin").font(.sora(17, .semibold)); Text(text).font(.manrope(13)).foregroundStyle(g.stand == .da ? Farbe.gut : g.stand == .schluessel ? Farbe.bernstein : Farbe.fg2).lineLimit(1) }
+      Spacer()
+      if !m.sim && (!g.verbunden || g.stand == .schluessel) { Button("Verbinden") { garmin = true }.font(.manrope(15, .bold)).foregroundStyle(Ton.grund).padding(.horizontal, 18).padding(.vertical, 10).background(Farbe.bernstein, in: Capsule()) }
+      else if g.verbunden { Button(trennen ? "Wirklich trennen" : "Trennen") { if trennen { g.trenne(); trennen = false } else { trennen = true } }.font(.manrope(14, .semibold)).foregroundStyle(trennen ? Farbe.rot : Farbe.fg2).padding(.vertical, 8) }
+    }
   }
 
   /* Der Coach: wie hoch er ansetzt, ob und wie oft er wechselt, was die Rolle tut */
@@ -112,6 +128,8 @@ struct ProfilSeite: View {
   private var verbindungen: some View {
     Karte {
       VStack(spacing: 16) {
+        garminZeile
+        Trenner()
         HStack {
           VStack(alignment: .leading, spacing: 3) { Text("Strava").font(.sora(17, .semibold)); Text(m.strava.verbunden ? "Verbunden" : "Nicht verbunden").font(.manrope(13)).foregroundStyle(m.strava.verbunden ? Farbe.gut : Farbe.fg2) }
           Spacer()

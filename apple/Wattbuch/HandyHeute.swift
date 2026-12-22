@@ -1,5 +1,5 @@
-/* Heute: was der Tag vorsieht, wie die Woche steht, wie weit die Saison ist, die letzten Fahrten, der Stand in vier
-   Zahlen und was zuletzt geschafft wurde. Und die Saison selbst: alle Wochen, das Ziel einstellen. */
+/* Heute, das Dashboard: was der Tag vorsieht und wie bereit man ist, was auffällt, jeder Wert als Kachel mit Kurve zum
+   Hineingehen, die letzten Fahrten, wie weit die Saison ist, die Belastung Tag für Tag. Und die Saison selbst: alle Wochen, das Ziel einstellen. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -8,110 +8,104 @@ struct HeuteSeite: View {
   @Environment(Modell.self) private var m
   @Binding var seite: Int
   @State private var ziel = false
+  @State private var garmin = false
+  @State private var tag: Int?
   var body: some View {
     let heute = heuteTag()
     VStack(spacing: 14) {
       kopf(heute)
+      if !m.auffaelliges.isEmpty { auffaellig }
+      kacheln(heute)
+      if !m.garmin.verbunden && !m.sim { Button { garmin = true } label: { Karte(eng: true) { Hinweiszeile(bild: "applewatch", text: "Garmin verbinden", wert: "", farbe: Farbe.bernstein) } }.buttonStyle(.plain) }
+      if !m.alle.isEmpty { zuletzt }
       if let s = m.saison, m.plan != nil { NavigationLink(value: Wohin.saison) { SaisonKarte(s: s, heute: heute) }.buttonStyle(.plain) }
-      if !m.fahrten.isEmpty { zuletzt }
-      zahlen(heute)
-      let ms = meilensteine(m.fahrten, hoechstens: 3)
-      if !ms.isEmpty {
-        Karte {
-          VStack(alignment: .leading, spacing: 12) {
-            Button { seite = 1 } label: { Kopf(text: "Geschafft", pfeil: true) }.buttonStyle(.plain)
-            ForEach(ms) { x in NavigationLink(value: Wohin.fahrt(x.fahrt)) { MeilensteinZeile(x: x) }.buttonStyle(.plain) }
-          }
-        }
-      }
+      if !m.alle.isEmpty { KalenderKarte(je: punkteJeTag(m.alle), heute: heute, wahl: $tag) }
     }
     .sheet(isPresented: $ziel) { SaisonZiel() }
+    .sheet(isPresented: $garmin) { GarminBlatt() }
   }
 
-  /* Oben im Himmel: mit Saison die Fahrt für heute, sonst die Woche; darunter die Woche Tag für Tag */
+  /* Oben im Himmel: mit Saison die Fahrt für heute, sonst die Woche; rechts die Bereitschaft; darunter die Woche Tag für Tag */
   @ViewBuilder private func kopf(_ heute: Int) -> some View {
-    let woche = wocheIst(m.fahrten, mo: montag(heute)), sek = m.fahrten.filter { let t = tagVon($0); return t >= montag(heute) && t <= heute }.reduce(0) { $0 + $1.zeit }
+    let woche = summe(m.alle, von: montag(heute), bis: heute), tage = Set(m.alle.map { tagVon($0) }.filter { $0 >= montag(heute) && $0 <= heute }).count
     VStack(alignment: .leading, spacing: 0) {
       Text(tagText(heute, "EEEE, d. MMMM")).font(.manrope(13, .bold)).foregroundStyle(Farbe.fg.opacity(0.85)).shadow(color: .black.opacity(0.3), radius: 6)
       Spacer(minLength: 0)
-      if let p = m.plan, let s = m.saison {
-        Text("Woche \(p.woche.nr) von \(p.wochen)").schild(11)
-        Text(p.art == .frei ? (p.erledigt ? "Geschafft" : "Frei") : p.art.name).gross(52).foregroundStyle(p.erledigt ? Farbe.gut : Farbe.fg).lineLimit(1).minimumScaleFactor(0.6)
-        if p.art != .frei { Text(p.art == .test ? "25 min · bis nichts mehr geht" : "\(fmt(p.minuten)) min · \(fmt(p.watt)) W").font(.manrope(17, .semibold)).foregroundStyle(Farbe.hell) }
-        else if !p.erledigt { Text("\(p.fahrtenIst) von \(p.fahrtenSoll) Fahrten").font(.manrope(17, .semibold)).foregroundStyle(Farbe.hell) }
-        WocheReihe(tage: wochenplan(s, m.fahrten, heute: heute, ftp: m.werte.ftp, mitTest: true)).padding(.top, 18)
-      } else {
-        Text("Diese Woche").schild(11)
-        HStack(alignment: .firstTextBaseline, spacing: 6) { Text(fmt(woche.km)).gross(56); Text("km").font(.manrope(20)).foregroundStyle(Farbe.fg2) }
-        HStack {
-          Text(woche.tage == 0 ? "Noch keine Fahrt" : "\(woche.tage == 1 ? "1 Fahrtag" : "\(woche.tage) Fahrtage") · \(stunden(sek)) h").font(.manrope(17, .semibold)).foregroundStyle(Farbe.hell)
-          Spacer()
-          Button { ziel = true } label: { Text("Saison starten").font(.manrope(14, .bold)).foregroundStyle(Ton.grund).padding(.horizontal, 16).padding(.vertical, 9).background(Farbe.fg, in: Capsule()) }.buttonStyle(.plain)
+      HStack(alignment: .bottom, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
+          if let p = m.plan {
+            Text("Woche \(p.woche.nr) von \(p.wochen)").schild(11)
+            Text(p.art == .frei ? (p.erledigt ? "Geschafft" : "Frei") : p.art.name).gross(48).foregroundStyle(p.erledigt ? Farbe.gut : Farbe.fg).lineLimit(1).minimumScaleFactor(0.5)
+            Text(p.art == .test ? "25 min · bis nichts mehr geht" : p.art != .frei ? "\(fmt(p.minuten)) min · \(fmt(p.watt)) W" : p.erledigt ? " " : "\(p.fahrtenIst) von \(p.fahrtenSoll) Fahrten").font(.manrope(17, .semibold)).foregroundStyle(Farbe.hell).lineLimit(1).minimumScaleFactor(0.7)
+          } else {
+            Text("Diese Woche").schild(11)
+            HStack(alignment: .firstTextBaseline, spacing: 6) { Text(fmt(woche.km)).gross(56); Text("km").font(.manrope(20)).foregroundStyle(Farbe.fg2) }
+            Text(tage == 0 ? "Noch keine Fahrt" : "\(tage == 1 ? "1 Fahrtag" : "\(tage) Fahrtage") · \(stunden(woche.sek)) h").font(.manrope(17, .semibold)).foregroundStyle(Farbe.hell).lineLimit(1).minimumScaleFactor(0.7)
+          }
         }
+        Spacer(minLength: 0)
+        if let r = m.bereit {
+          NavigationLink(value: Wohin.bereit) {
+            VStack(spacing: 5) { Ring(anteil: r.wert / 100, farbe: bereitFarbe(r.wert), dick: 8).frame(width: 84, height: 84).overlay { Text(fmt(r.wert)).gross(28) }; Text(r.wort).font(.manrope(12.5, .bold)) }.contentShape(Rectangle())
+          }.buttonStyle(.plain)
+        } else if m.plan == nil { saisonKnopf }
+      }
+      if let s = m.saison, m.plan != nil { WocheReihe(tage: wochenplan(s, m.fahrten, heute: heute, ftp: m.werte.ftp, mitTest: true)).padding(.top, 18) }
+      else {
         WocheReihe(tage: (0..<7).map { i in
-          let t = montag(heute) + i, am = m.fahrten.filter { tagVon($0) == t }
+          let t = montag(heute) + i, am = m.alle.filter { tagVon($0) == t }
           return Plantag(tag: t, heute: t == heute, gefahren: !am.isEmpty, art: .frei, minuten: runde(am.reduce(0) { $0 + $1.zeit } / 60), watt: 0, km: am.reduce(0) { $0 + $1.km })
         }).padding(.top, 18)
+        if m.bereit != nil { saisonKnopf.padding(.top, 14) }
       }
     }
     .frame(maxWidth: .infinity, minHeight: 268, alignment: .leading).padding(.top, 6).padding(.bottom, 4)
   }
+  private var saisonKnopf: some View { Button { ziel = true } label: { Text("Saison starten").font(.manrope(14, .bold)).foregroundStyle(Ton.grund).padding(.horizontal, 16).padding(.vertical, 9).background(Farbe.fg, in: Capsule()) }.buttonStyle(.plain) }
 
-  private var zuletzt: some View {
-    VStack(spacing: 10) {
-      ForEach(m.fahrten.prefix(2)) { f in
-        NavigationLink(value: Wohin.fahrt(f.id)) {
-          Karte(eng: true) {
-            HStack(spacing: 14) {
-              VStack(alignment: .leading, spacing: 4) {
-                Text(wann(f.start)).font(.manrope(12, .bold)).foregroundStyle(Farbe.hell)
-                Text(f.name).font(.sora(18, .semibold)).lineLimit(1)
-                Text("\(fmt(f.km, 1)) km · \(zeit(f.zeit))" + (f.avgW.map { " · \(fmt($0)) W" } ?? "")).font(.manrope(13.5)).foregroundStyle(Farbe.fg2)
-              }
-              Spacer(minLength: 4)
-              Funke(spur: f.spur).frame(width: 96, height: 44)
-            }
-          }
-        }.buttonStyle(.plain)
+  /* Was seit Kurzem anders ist: Gutes grün, zu Beachtendes bernstein; jede Zeile führt zur Kurve dahinter */
+  private var auffaellig: some View {
+    Karte {
+      VStack(alignment: .leading, spacing: 14) {
+        Kopf(text: "Fällt auf")
+        ForEach(m.auffaelliges) { a in
+          NavigationLink(value: weg(a.ziel)) { Hinweiszeile(bild: a.gut ? "arrow.up.right" : "exclamationmark", text: a.text, wert: a.wert, farbe: a.gut ? Farbe.gut : Farbe.bernstein) }.buttonStyle(.plain)
+        }
+      }
+    }
+  }
+  private func weg(_ z: Auffaellig.Ziel) -> Wohin { switch z { case .kurve: .kurve; case .fitness: .belastung; case .effizienz: .effizienz; case .hrv: .mess(.hrv); case .puls: .mess(.puls); case .schlaf: .mess(.schlaf); case .vo2: .mess(.vo2) } }
+
+  private func kacheln(_ heute: Int) -> some View {
+    let v = formVerlauf(m.alle, heute: heute, tage: 42), t = v.last, d = v.count > 28 ? v[v.count - 1].fitness - v[v.count - 29].fitness : 0
+    let woche = summe(m.alle, von: montag(heute), bis: heute), folge = serie(m.alle, heute: heute), wochen = zeitraeume(m.alle, .woche, heute: heute, n: 13).dropLast().map(\.km), b = m.garmin.buch
+    let stufen = ftpVerlauf(m.fahrten, ftpJetzt: m.werte.ftp).flatMap { [$0.ftp, $0.ftp] }
+    return LazyVGrid(columns: [GridItem(spacing: 10), GridItem()], spacing: 10) {
+      NavigationLink(value: Wohin.belastung) { Kachel(schild: "Fitness", zahl: fmt(t?.fitness ?? 0), unter: "\(wandel(runde(d))) in vier Wochen", farbe: d > 0.5 ? Farbe.gut : Farbe.fg, spur: v.map(\.fitness)) }.buttonStyle(.plain)
+      NavigationLink(value: Wohin.belastung) { Kachel(schild: "Form", zahl: wandel(runde(t?.form ?? 0)), unter: anfangGross(formWort(t?.form ?? 0)), farbe: formFarbe(t?.form ?? 0), spur: v.map(\.form)) }.buttonStyle(.plain)
+      NavigationLink(value: Wohin.kurve) { Kachel(schild: "FTP", zahl: fmt(m.werte.ftp), einheit: "W", unter: "\(fmt(m.werte.ftp / max(m.werte.weight, 1), 2)) W/kg", spur: stufen) }.buttonStyle(.plain)
+      Button { seite = 1 } label: { Kachel(schild: "Diese Woche", zahl: fmt(woche.km), einheit: "km", unter: folge > 1 ? "\(folge) Wochen in Folge" : "\(stunden(woche.sek)) h", spur: wochen) }.buttonStyle(.plain)
+      ForEach([Messart.hrv, .schlaf, .puls, .vo2], id: \.self) { a in
+        if let w = b.letzter(a, heute: heute, tage: a == .vo2 ? 60 : 2) { NavigationLink(value: Wohin.mess(a)) { MessKachel(a: a, jetzt: w, b: b, heute: heute) }.buttonStyle(.plain) }
       }
     }
   }
 
-  private func zahlen(_ heute: Int) -> some View {
-    let fo = form(m.fahrten, heute: heute, tage: 42), steigt = fo.verlauf.count > 7 && fo.verlauf[fo.verlauf.count - 1] > fo.verlauf[fo.verlauf.count - 8] + 0.05
-    let jahr = tagText(heute, "yyyy"), j0 = tagAus("\(jahr)-01-01"), jahrKm = m.fahrten.filter { tagVon($0) >= j0 }.reduce(0) { $0 + $1.km }
-    let folge = serie(m.fahrten, heute: heute), woche = wocheIst(m.fahrten, mo: montag(heute))
-    return VStack(spacing: 10) {
-      HStack(spacing: 10) {
-        Button { seite = 1 } label: {
-          Karte(eng: true) {
-            VStack(alignment: .leading, spacing: 6) {
-              Kennwert(zahl: fmt(fo.fitness), einheit: formWort(fo.form), schild: "Fitness", farbe: steigt ? Farbe.gut : Farbe.fg)
-              Linie(fo.verlauf, farbe: steigt ? Farbe.gut : Farbe.hell, breite: 1.6).frame(height: 30)
-            }
-          }
-        }.buttonStyle(.plain)
-        Button { seite = 4 } label: {
-          Karte(eng: true) {
-            VStack(alignment: .leading, spacing: 6) {
-              Kennwert(zahl: fmt(m.werte.ftp), einheit: "W", schild: "FTP")
-              Text("\(fmt(m.werte.ftp / max(m.werte.weight, 1), 1)) W/kg").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2).frame(height: 30, alignment: .bottomLeading)
-            }
-          }
-        }.buttonStyle(.plain)
-      }
-      HStack(spacing: 10) {
-        Karte(eng: true) {
-          VStack(alignment: .leading, spacing: 6) {
-            Kennwert(zahl: fmt(m.saison != nil ? woche.km : jahrKm), einheit: "km", schild: m.saison != nil ? "Diese Woche" : jahr)
-            Text(m.saison != nil ? "\(fmt(jahrKm)) km in \(jahr)" : "\(m.fahrten.filter { tagVon($0) >= j0 }.count) Fahrten").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2)
-          }
-        }
-        Karte(eng: true) {
-          VStack(alignment: .leading, spacing: 6) {
-            Kennwert(zahl: String(folge), einheit: folge == 1 ? "Woche" : "Wochen", schild: "Serie", farbe: folge > 0 ? Farbe.gut : Farbe.fg2)
-            Text("in Folge").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2)
-          }
+  private var zuletzt: some View {
+    Karte {
+      VStack(spacing: 14) {
+        Button { seite = 3 } label: { Kopf(text: "Zuletzt gefahren", pfeil: true).contentShape(Rectangle()) }.buttonStyle(.plain)
+        ForEach(m.alle.prefix(3)) { f in
+          NavigationLink(value: Wohin.fahrt(f.id)) {
+            HStack(spacing: 14) {
+              VStack(alignment: .leading, spacing: 3) {
+                Text(f.name).font(.sora(16.5, .semibold)).lineLimit(1)
+                Text("\(wann(f.start)) · \(fmt(f.km, 1)) km" + (f.avgW.map { " · \(fmt($0)) W" } ?? "")).font(.manrope(13)).foregroundStyle(Farbe.fg2).lineLimit(1).minimumScaleFactor(0.8)
+              }
+              Spacer(minLength: 4)
+              Funke(spur: f.spur).frame(width: 84, height: 36)
+            }.contentShape(Rectangle())
+          }.buttonStyle(.plain)
         }
       }
     }

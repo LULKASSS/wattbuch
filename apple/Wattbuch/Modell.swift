@@ -39,6 +39,15 @@ import WattbuchFunk
   let geraete: Geraete?
   let ecke = Ecke()
   let strava: Strava
+  #if os(iOS)
+  let garmin: Garmin
+  /* Für die Auswertung am iPhone: eigene Fahrten und die Radfahrten, die es nur bei Garmin gibt (neueste zuerst), und zu
+     jeder Fahrt, was Garmin darüber weiß. Plan, Saison und FTP rechnen weiter nur mit `fahrten`: Die kennt auch der Fernseher. */
+  private(set) var alle: [FahrtKurz] = []
+  private(set) var garminZu: [String: GarminFahrt] = [:]
+  private(set) var auffaelliges: [Auffaellig] = []
+  private(set) var bereit: Bereitschaft?
+  #endif
   @ObservationIgnored private var bildNr = 0
 
   @ObservationIgnored private var werk: Fahrwerk
@@ -76,6 +85,9 @@ import WattbuchFunk
     speicher = Speicher(ordner: basis.appendingPathComponent(sim ? "sim" : "daten", isDirectory: true))
     let sp = speicher
     strava = Strava(ordner: speicher.ordner, fahrt: { sp.fahrt($0) })
+    #if os(iOS)
+    garmin = Garmin(ordner: speicher.ordner, sim: sim)
+    #endif
     var strecken = speicher.strecken()
     if strecken.isEmpty { strecken = GEN_START.map { erzeuge($0.0, seed: $0.1) }; strecken.forEach(speicher.streckeSpeichern) }   // erster Start: drei erzeugte Runden
     if !strecken.contains(where: { $0.test == true }) { let t = testbahn(); strecken.append(t); speicher.streckeSpeichern(t) }
@@ -102,6 +114,13 @@ import WattbuchFunk
     if sim && ProcessInfo.processInfo.arguments.contains("-beispiel") { beispielFahrten(speicher, runden: runden); if saison == nil && !ProcessInfo.processInfo.arguments.contains("-ohnesaison") { saison = beispielSaison(); speicher.saisonSpeichern(saison) } }
     #endif
     ladeBuch()
+    #if os(iOS)
+    #if DEBUG
+    if sim && ProcessInfo.processInfo.arguments.contains("-beispiel") && !ProcessInfo.processInfo.arguments.contains("-ohnegarmin") { garmin.beispiel(beispielGarmin(fahrten, heute: tagNr(Date()))) }
+    #endif
+    garmin.geaendert = { [weak self] in self?.werteAus() }
+    werteAus(); garmin.hole()
+    #endif
     waehleFrei()
     geraete?.starte()
     starteAbgleich()
@@ -211,6 +230,9 @@ import WattbuchFunk
     let alle = speicher.fahrten()
     fahrten = alle.reversed().map { kurz($0, ftpJetzt: werte.ftp) }
     rechnePlan()
+    #if os(iOS)
+    werteAus()
+    #endif
     guard !Modell.faehrt else { return }
     var st: [String: (n: Int, best: Int?)] = [:]
     for r in runden { st[r.id] = (alle.filter { $0.routeId == r.id }.count, speicher.vorwissen(r, rev: false).rivale?.dauer) }
@@ -220,6 +242,15 @@ import WattbuchFunk
       setze(ftp: neu); warteschlange.append(Ereignis(.hinweis, kopf: "FTP", "\(fmt(neu)) W", ms: 5000))
     }
   }
+  #if os(iOS)
+  /* Garmin dazulegen und ablesen, wie bereit man heute ist und was auffällt */
+  func werteAus() {
+    let heute = tagNr(Date()), v = verbinde(fahrten, garmin.buch.fahrten, ftp: werte.ftp)
+    alle = v.alle; garminZu = v.zu
+    bereit = bereitschaft(garmin.buch.tage, heute: heute, form: alle.isEmpty ? nil : form(alle, heute: heute, tage: 1).form)
+    auffaelliges = auffaellig(alle, garmin.buch.tage, heute: heute)
+  }
+  #endif
   func rechnePlan() {
     plan = saison.flatMap { s in let p = tagesplan(s, fahrten, heute: tagNr(Date()), ftp: werte.ftp, mitTest: true); return p.vorbei ? nil : p }
   }
@@ -238,13 +269,29 @@ import WattbuchFunk
   }
 
   /* Eine Fahrt zum Ansehen: Kennzahlen, Zeit in den Zonen und, wenn sie auf einer Strecke lief, die Leistung über dem Profil */
-  struct FahrtBlick { var d: FahrtDetail; var zonen: [Double]; var bahn: Bahn?; var ueber: [Double?]; var rolle: Bool; var strava: Bool }
+  struct FahrtBlick { var d: FahrtDetail; var zonen: [Double]; var bahn: Bahn?; var ueber: [Double?]; var rolle: Bool; var strava: Bool
+    /* für die Kurven, die man abfahren kann: gleich viele Stützstellen je Reihe, Schritt in Sekunden */
+    var schritt = 1.0; var watt: [Double] = []; var puls: [Double] = []; var kadenz: [Double] = []; var hoehe: [Double] = []; var reserve: [Double] = []
+    var beste: [(dauer: Int, von: Int, watt: Double)] = []; var kurve: [Double?] = []; var entkopplung: Double?; var effizienz: Double?
+  }
   func fahrtBlick(_ id: String) -> FahrtBlick? {
     guard let r = speicher.fahrt(id) else { return nil }
     let d = detail(r, ftpJetzt: werte.ftp), p = r.noW == true ? [] : r.p
     var b: Bahn?, ueber: [Double?] = []
     if let st = runden.first(where: { $0.id == r.routeId }), let dist = r.dist, !p.isEmpty { let x = WattbuchKern.bahn(st, rev: r.rev ?? false); b = x; ueber = ueberStrecke(p, dist, laenge: x.dist) }
-    return FahrtBlick(d: d, zonen: zonen(p, ftp: d.ftp), bahn: b, ueber: ueber, rolle: r.trainer, strava: r.src == "strava" || id.hasPrefix("sv"))
+    var f = FahrtBlick(d: d, zonen: zonen(p, ftp: d.ftp), bahn: b, ueber: ueber, rolle: r.trainer, strava: r.src == "strava" || id.hasPrefix("sv"))
+    let n = max(p.count, r.hr?.count ?? 0), st = max(1, Int((Double(n) / 300).rounded(.up)))
+    func duenn(_ a: [Double]?) -> [Double] {
+      guard let a, a.count > 1, a.contains(where: { $0 != 0 }) else { return [] }
+      return stride(from: 0, to: a.count, by: st).map { i in let t = a[i..<min(a.count, i + st)]; return t.reduce(0, +) / Double(t.count) }
+    }
+    f.schritt = Double(st); f.watt = duenn(p); f.puls = duenn(r.hr); f.kadenz = duenn(r.cad); if r.gain >= 5 { f.hoehe = duenn(r.alt?.map { $0 ?? 0 }) }
+    if !p.isEmpty {
+      f.reserve = duenn(reserveKurve(p, ftp: d.ftp).map { $0 * 100 })
+      f.beste = ([5] + DAUERN).compactMap { s in bestesStueck(p, s).map { (s, $0.von, $0.watt) } }; f.kurve = bestesJe(p)
+      f.entkopplung = entkopplung(p, r.hr); f.effizienz = effizienz(kurz(r, ftpJetzt: werte.ftp))
+    }
+    return f
   }
   /* Eine Strecke zum Ansehen: alle Versuche (schnellster zuerst), die Anstiege mit Bestzeit und die Leistung der
      besten und der letzten Fahrt über dem Profil */

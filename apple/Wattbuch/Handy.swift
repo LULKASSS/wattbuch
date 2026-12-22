@@ -1,24 +1,31 @@
 /* Das iPhone fährt nicht (Wunsch von Lukas, 10.12.2026). Es ist der Ort für alles um die Fahrt herum (Wunsch von Lukas,
-   13.12.2026): sehen, was die Fahrten gebracht haben, die Saison und den Coach einstellen. Fünf Seiten: Heute, Verlauf,
-   Fahrten, Strecken, Profil. Gefahren wird am Apple TV; was dort gefahren wurde, kommt über iCloud.
+   13.12.2026) und seit dem 22.12.2026 das Werkzeug zum Auswerten: alle Fahrten, dazu die Tageswerte von Garmin. Fünf
+   Seiten: Heute, Analyse, Körper, Fahrten, Profil. Gefahren wird am Apple TV; was dort gefahren wurde, kommt über iCloud.
    Diese Datei: der Rahmen und die Bausteine (Himmel, Karten, Kurven), die Seiten liegen in Handy*.swift. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
 
 /* Wohin man von einer Seite aus hineingehen kann */
-enum Wohin: Hashable { case fahrt(String), strecke(String), saison }
+enum Wohin: Hashable { case fahrt(String), strecke(String), saison, mess(Messart), bereit, belastung, kurve, effizienz }
 
 struct Handy: View {
   @Environment(Modell.self) private var m
   @Environment(\.scenePhase) private var lage
-  @State private var seite = 0
+  @State private var seite = Handy.start
+  /* -seite 0…4 öffnet eine Seite direkt (nur zum Ansehen im Simulator) */
+  private static var start: Int { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-seite").flatMap { a.indices.contains($0 + 1) ? Int(a[$0 + 1]) : nil } ?? 0 }
+  /* -weg kurve|belastung|effizienz|bereit|hrv|schlaf|… geht gleich hinein */
+  static var weg: [Wohin] {
+    let a = ProcessInfo.processInfo.arguments; guard let i = a.firstIndex(of: "-weg"), a.indices.contains(i + 1) else { return [] }
+    switch a[i + 1] { case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "effizienz": return [.effizienz]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
+  }
   var body: some View {
     TabView(selection: $seite) {
       Tab("Heute", systemImage: "sun.horizon.fill", value: 0) { Seite(himmel: true) { HeuteSeite(seite: $seite) } }
-      Tab("Verlauf", systemImage: "chart.line.uptrend.xyaxis", value: 1) { Seite { VerlaufSeite() } }
-      Tab("Fahrten", systemImage: "bicycle", value: 2) { Seite { FahrtenSeite() } }
-      Tab("Strecken", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: 3) { Seite { StreckenSeite() } }
+      Tab("Analyse", systemImage: "chart.line.uptrend.xyaxis", value: 1) { Seite { AnalyseSeite() } }
+      Tab("Körper", systemImage: "heart.fill", value: 2) { Seite(himmel: true) { KoerperSeite() } }
+      Tab("Fahrten", systemImage: "bicycle", value: 3) { Seite { FahrtenSeite() } }
       Tab("Profil", systemImage: "slider.horizontal.3", value: 4) { Seite { ProfilSeite() } }
     }
     .tint(Farbe.bernstein).foregroundStyle(Farbe.fg).monospacedDigit()
@@ -30,7 +37,7 @@ struct Handy: View {
       }
     }
     .animation(.easeOut(duration: 0.3), value: m.hinweis)
-    .onChange(of: lage) { _, neu in if neu == .active { m.rechnePlan(); m.gleicheAb() } }   // beim Öffnen nachsehen, was der Fernseher gebracht hat
+    .onChange(of: lage) { _, neu in if neu == .active { m.rechnePlan(); m.werteAus(); m.gleicheAb(); m.garmin.hole() } }   // beim Öffnen nachsehen, was der Fernseher gebracht hat
   }
 }
 
@@ -50,19 +57,25 @@ struct Seite<Inhalt: View>: View {
   @Environment(Modell.self) private var m
   var himmel = false
   @ViewBuilder let inhalt: Inhalt
+  @State private var weg = Handy.weg
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $weg) {
       ScrollView {
         inhalt.padding(.horizontal, 18).padding(.bottom, 36).frame(maxWidth: 640).frame(maxWidth: .infinity)
           .background(alignment: .top) { if himmel { Abendhimmel().frame(height: 470).padding(.top, -200) } }
       }
-      .refreshable { m.gleicheAb(); m.holeRouten(sofort: true); try? await Task.sleep(for: .seconds(1.2)) }
+      .refreshable { m.gleicheAb(); m.holeRouten(sofort: true); m.garmin.hole(sofort: true); try? await Task.sleep(for: .seconds(1.2)) }
       .background(Ton.grund.ignoresSafeArea())
       .navigationDestination(for: Wohin.self) { w in
         switch w {
         case let .fahrt(id): FahrtSeite(id: id)
         case let .strecke(id): StreckeSeite(id: id)
         case .saison: SaisonSeite()
+        case let .mess(a): MesswertSeite(a: a)
+        case .bereit: BereitSeite()
+        case .belastung: BelastungSeite()
+        case .kurve: KurveSeite()
+        case .effizienz: EffizienzSeite()
         }
       }
       .toolbar(.hidden, for: .navigationBar)
@@ -248,7 +261,7 @@ struct Balken: View {
       HStack(alignment: .bottom, spacing: werte.count > 14 ? 3 : 6) {
         ForEach(werte.indices, id: \.self) { i in
           VStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(i == wahl ? farbe : Farbe.hell.opacity(0.28)).frame(height: max(4, (g.size.height - 20) * CGFloat(werte[i] / hoch)))
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(i == wahl ? farbe : Farbe.hell.opacity(0.28)).frame(maxWidth: 34).frame(height: max(4, (g.size.height - 20) * CGFloat(werte[i] / hoch)))
             Color.clear.frame(height: 12).overlay { Text(namen.indices.contains(i) ? namen[i] : "").font(.manrope(9.5, .semibold)).foregroundStyle(i == wahl ? Farbe.fg : Farbe.fg2.opacity(0.7)).lineLimit(1).fixedSize() }
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).contentShape(Rectangle())

@@ -36,6 +36,9 @@ public struct FahrtKurz: Sendable, Equatable, Identifiable {
   public var tag: Int?               // Kalendertag in Ortszeit, einmal ausgerechnet (das Datum zu lesen ist teuer)
   public var spur: [Double] = []     // Leistung in 32 Stücken, für die kleine Kurve in Listen
   public var bestes: [Double?] = []  // bester Schnitt je Dauer aus DAUERN (nur Apple), nil wo die Fahrt zu kurz war
+  /* nur Apple, für die Auswertung am iPhone: */
+  public var np: Double?, hr: Double?   // gewichtete Leistung und mittlerer Puls
+  public var zonen: [Double] = []       // Sekunden je Zone aus ZONEN
   public init(id: String, start: String, name: String, zeit: Double, km: Double, hm: Double, avgW: Double? = nil, tss: Double, b20: Double? = nil, ftpTest: Double? = nil, ftp: Double = 200, rolle: Bool = true) {
     self.id = id; self.start = start; self.name = name; self.zeit = zeit; self.km = km; self.hm = hm; self.avgW = avgW; self.tss = tss; self.b20 = b20; self.ftpTest = ftpTest; self.ftp = ftp; self.rolle = rolle
   }
@@ -46,7 +49,8 @@ public func kurz(_ r: Fahrt, ftpJetzt: Double = 200) -> FahrtKurz {
                    avgW: n > 0 ? runde(p.reduce(0, +) / Double(n)) : r.estW, tss: runde(punkte(r, ftpJetzt: ftpJetzt)), b20: besterSchnitt(p, 1200).map(runde),
                    ftpTest: r.ftpTest?.ftp, ftp: r.ftp > 0 ? r.ftp : ftpJetzt, rolle: r.trainer)
   k.routeId = r.routeId; k.rev = r.rev ?? false; k.tag = tagNr(r.start)
-  if n > 0 { k.bestes = bestesJe(p) }
+  if n > 0 { k.bestes = bestesJe(p); k.np = runde(gewichtet(p)); k.zonen = WattbuchKern.zonen(p, ftp: k.ftp) }
+  if let h = r.hr?.filter({ $0 > 0 }), h.count > 60 { k.hr = runde(h.reduce(0, +) / Double(h.count)) }
   if n >= 64 { let st = n / 32; k.spur = (0..<32).map { i in runde(p[(i * st)..<((i + 1) * st)].reduce(0, +) / Double(st)) } }
   return k
 }
