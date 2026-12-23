@@ -79,24 +79,31 @@ struct StreckeSeite: View {
             if let best { Kennwert(zahl: zeit(best), einheit: "", schild: "Bestzeit", farbe: Farbe.gut, pt: 30) } else { Kennwert(zahl: fmt(b.minuten), einheit: "min", schild: "Etwa", pt: 30) }
           }
         }
-        Abschnitt {
+        /* der erste ganze Versuch gegen die Bestzeit */
+        let ganz = b.laeufe.filter { $0.zeit != nil }.sorted { $0.start < $1.start }
+        if ganz.count > 1, let erste = ganz.first?.zeit, let best {
+          let letzte = ganz.last?.zeit ?? best
+          Abschnitt {
+            VStack(alignment: .leading, spacing: 14) {
+              Kopf(text: "Dein Fortschritt hier")
+              Antwort(wort: best < erste ? "\(zeit(erste - best)) schneller" : "Noch wie am Anfang", farbe: best < erste ? Farbe.gut : Farbe.fg, satz: letzte == best ? "Die letzte ganze Runde war deine schnellste" : "Zuletzt \(zeit(letzte - best)) hinter deiner Bestzeit")
+              VonBis(damals: zeit(erste), jetzt: zeit(best), wann: "Zum ersten Mal", jetztName: "Bestzeit", wandel: "\(ganz.count) Fahrten")
+            }
+          }
+        }
+        if !b.beste.isEmpty { Abschnitt {   // ungefahren steht das Profil schon oben im Bild
           VStack(alignment: .leading, spacing: 10) {
             let hoch = (b.beste + b.letzte).compactMap { $0 }.max().map { $0 * 1.08 }
-            Kopf(text: b.beste.isEmpty ? "Profil" : "Leistung auf der Strecke")
+            Kopf(text: "Leistung auf der Strecke")
             ZStack {
               Hoehe(ele: bahn.ele)
               if !b.letzte.isEmpty { Linie(mitLuecken: b.letzte, farbe: Farbe.fg.opacity(0.45), abNull: true, flaeche: false, breite: 1.4, hoch: hoch) }
               if !b.beste.isEmpty { Linie(mitLuecken: b.beste, farbe: Farbe.bernstein, abNull: true, flaeche: false, hoch: hoch) }
             }.frame(height: 150)
             AchseText(texte: ["0", "\(fmt(bahn.dist / 2000, 1))", "\(fmt(bahn.dist / 1000, 1)) km"])
-            if !b.beste.isEmpty {
-              HStack(spacing: 14) {
-                HStack(spacing: 6) { Capsule().fill(Farbe.bernstein).frame(width: 14, height: 3); Text("Beste").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2) }
-                if !b.letzte.isEmpty { HStack(spacing: 6) { Capsule().fill(Farbe.fg.opacity(0.45)).frame(width: 14, height: 3); Text("Letzte").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2) } }
-              }
-            }
+            Schluessel(teile: [("Beste", Farbe.bernstein)] + (b.letzte.isEmpty ? [] : [("Letzte", Farbe.fg.opacity(0.45))]))
           }
-        }
+        } }
         if !b.anstiege.isEmpty {
           Abschnitt {
             VStack(alignment: .leading, spacing: 12) {

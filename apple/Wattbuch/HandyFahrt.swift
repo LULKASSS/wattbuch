@@ -1,6 +1,6 @@
 /* Eine Fahrt im Einzelnen: alle Kurven übereinander und mit einem Finger gemeinsam abzufahren, die besten Stücke zum
-   Antippen (leuchten in den Kurven auf), die Leistungskurve der Fahrt gegen die letzten 90 Tage und was Garmin dazu
-   weiß. Fahrten, die es nur bei Garmin gibt, haben keine Sekundenwerte und zeigen nur Kennzahlen und Zonen. */
+   Antippen (leuchten in den Kurven auf) und wie nah sie am Besten der 90 Tage davor lagen, dazu was Garmin weiß. Zuerst
+   steht da, was die Fahrt gebracht hat. Fahrten, die es nur bei Garmin gibt, haben keine Sekundenwerte und zeigen nur Kennzahlen und Zonen. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -20,6 +20,7 @@ struct FahrtSeite: View {
     } inhalt: {
       if let b {
         let d = b.d
+        if let f { WirkungKarte(f: f, bahn: b.bahn?.id) }
         Abschnitt {
           VStack(spacing: 16) {
             HStack(alignment: .top) { Kennwert(zahl: fmt(d.km, 1), einheit: "km", schild: "Strecke", pt: 40); Kennwert(zahl: zeit(d.dauer), einheit: "", schild: "Zeit", pt: 40) }
@@ -38,7 +39,7 @@ struct FahrtSeite: View {
           }
         }
         if b.watt.count > 1 || b.puls.count > 1 { Spuren(b: b, stelle: $stelle, stueck: stueck) }
-        if !b.beste.isEmpty { besteStuecke(b) }
+        if !b.beste.isEmpty { besteStuecke(b, f) }
         if let bahn = b.bahn, b.ueber.contains(where: { $0 != nil }) {
           NavigationLink(value: Wohin.strecke(bahn.id)) {
             Abschnitt {
@@ -50,7 +51,6 @@ struct FahrtSeite: View {
             }
           }.buttonStyle(Griff())
         }
-        FahrtKurve(kurve: b.kurve)
         FahrtZonen(puls: m.alle.first { $0.id == id }.map { pulsZonen($0, maxPuls: m.maxPuls) } ?? [], watt: b.zonen, ftp: d.ftp)
         if let g { GarminKarte(g: g) }
         Button(sicher ? "Wirklich löschen" : "Fahrt löschen") { if sicher { m.loescheFahrt(id); zurueck() } else { sicher = true } }
@@ -59,26 +59,21 @@ struct FahrtSeite: View {
     }
     .task { b = m.fahrtBlick(id) }
   }
-  private func besteStuecke(_ b: Modell.FahrtBlick) -> some View {
-    let hoch = max(b.beste.map(\.watt).max() ?? 1, 1)
+  private func besteStuecke(_ b: Modell.FahrtBlick, _ f: FahrtKurz?) -> some View {
+    let davor = f.map { wirkung($0, m.alle).davor } ?? []
     return Abschnitt {
       VStack(alignment: .leading, spacing: 4) {
-        Kopf(text: "Beste Stücke", rechts: stueck.map { "ab \(zeit(Double(b.beste[$0].von)))" } ?? " ", farbe: Farbe.hell).padding(.bottom, 4)
+        Kopf(text: "Beste Stücke", rechts: stueck.map { "ab \(zeit(Double(b.beste[$0].von)))" } ?? "gegen dein Bestes", farbe: stueck == nil ? Farbe.fg2 : Farbe.hell).padding(.bottom, 4)
         ForEach(b.beste.indices, id: \.self) { i in
           let x = b.beste[i]
-          Button { stelle = nil; stueck = stueck == i ? nil : i } label: {
-            HStack(spacing: 10) {
-              Text(dauerText(x.dauer)).font(.manrope(13.5, .bold)).foregroundStyle(stueck == i ? Farbe.fg : Farbe.fg2).frame(width: 52, alignment: .leading)
-              Bahnbalken(anteil: x.watt / hoch, farbe: stueck == nil || stueck == i ? Farbe.bernstein : Farbe.bernstein.opacity(0.4), hoehe: 10)
-              Text("\(fmt(x.watt)) W").font(.sora(14.5, .semibold)).frame(width: 66, alignment: .trailing)
-            }.padding(.vertical, 5).contentShape(Rectangle())
-          }.buttonStyle(Griff())
+          Button { stelle = nil; stueck = stueck == i ? nil : i } label: { Bestzeile(dauer: x.dauer, watt: x.watt, davor: DAUERN.firstIndex(of: x.dauer).flatMap { davor.indices.contains($0) ? davor[$0] : nil }, blass: stueck != nil && stueck != i) }.buttonStyle(Griff())
         }
       }
     }
   }
   @ViewBuilder private func nurGarmin(_ g: GarminFahrt) -> some View {
     let f = m.alle.first { $0.id == id }
+    if let f { WirkungKarte(f: f, bahn: nil) }
     Abschnitt {
       VStack(spacing: 16) {
         HStack(alignment: .top) { Kennwert(zahl: fmt(g.km, 1), einheit: "km", schild: "Strecke", pt: 40); Kennwert(zahl: zeit(g.zeit), einheit: "", schild: "Zeit", pt: 40) }
@@ -87,7 +82,10 @@ struct FahrtSeite: View {
         HStack(alignment: .top) { Kennwert(zahl: (g.hr ?? f?.hr).map { fmt($0) } ?? "–", einheit: "", schild: "Puls", pt: 23); Kennwert(zahl: fmt(g.hm), einheit: "Hm", schild: "Höhe", pt: 23); Kennwert(zahl: g.kadenz.map { fmt($0) } ?? "–", einheit: "", schild: "Kadenz", pt: 23) }
       }
     }
-    FahrtKurve(kurve: g.bestes)
+    if let f, f.bestes.contains(where: { $0 != nil }) {
+      let davor = wirkung(f, m.alle).davor
+      Abschnitt { VStack(alignment: .leading, spacing: 4) { Kopf(text: "Beste Stücke", rechts: "gegen dein Bestes").padding(.bottom, 4); ForEach(DAUERN.indices, id: \.self) { i in if f.bestes.indices.contains(i), let w = f.bestes[i] { Bestzeile(dauer: DAUERN[i], watt: w, davor: davor[i]) } } } }
+    }
     FahrtZonen(puls: f.map { pulsZonen($0, maxPuls: m.maxPuls) } ?? [], watt: g.zonen, ftp: f?.ftp ?? m.werte.ftp)
     GarminKarte(g: g)
     Button(sicher ? "Wirklich ausblenden" : "Fahrt ausblenden") { if sicher { m.blendeAus(id); zurueck() } else { sicher = true } }
@@ -133,27 +131,46 @@ struct Spuren: View {
     return z
   }
 }
-/* Die Leistungskurve dieser Fahrt gegen die der letzten 90 Tage */
-struct FahrtKurve: View {
-  @Environment(Modell.self) private var m
-  let kurve: [Double?]
-  @State private var wahl = 4
+/* Eine Dauer: Watt, und wie nah sie am Besten der 90 Tage davor lag; darüber ist sie grün */
+struct Bestzeile: View {
+  let dauer: Int, watt: Double, davor: Double?; var blass = false
   var body: some View {
-    if kurve.count == DAUERN.count, kurve.compactMap({ $0 }).count >= 3 {
-      let v = leistungskurve(m.alle, ab: heuteTag() - 90), i = min(wahl, DAUERN.count - 1), anteil = kurve[i].flatMap { a in v[i].map { a / max($0, 1) * 100 } }
-      Abschnitt {
-        VStack(alignment: .leading, spacing: 14) {
-          Kopf(text: "Leistungskurve", rechts: dauerText(DAUERN[i]), farbe: Farbe.hell)
-          HStack(alignment: .top) {
-            Kennwert(zahl: kurve[i].map { fmt($0) } ?? "–", einheit: "W", schild: "Diese Fahrt", farbe: kurve[i] != nil && kurve[i] == v[i] ? Farbe.gut : Farbe.fg, pt: 30)
-            Kennwert(zahl: v[i].map { fmt($0) } ?? "–", einheit: "W", schild: "90 Tage", pt: 24)
-            Kennwert(zahl: anteil.map { fmt($0) } ?? "–", einheit: "%", schild: "davon", pt: 24)
+    let a = davor.map { watt / max($0, 1) }, neu = (a ?? 0) > 1
+    HStack(spacing: 10) {
+      Text(dauerText(dauer)).font(.manrope(13.5, .bold)).foregroundStyle(Farbe.fg2).frame(width: 48, alignment: .leading)
+      Text("\(fmt(watt)) W").font(.sora(14.5, .semibold)).frame(width: 62, alignment: .leading)
+      Bahnbalken(anteil: a ?? 1, farbe: (neu ? Farbe.gut : Farbe.bernstein).opacity(a == nil ? 0.35 : 1), hoehe: 10)
+      Text(a.map { $0 > 1 ? "stärkste" : "\(fmt($0 * 100)) %" } ?? "").font(.manrope(13.5, .bold)).foregroundStyle(neu ? Farbe.gut : Farbe.fg2).frame(width: 62, alignment: .trailing)
+    }.lineLimit(1).padding(.vertical, 6).opacity(blass ? 0.4 : 1).contentShape(Rectangle())
+  }
+}
+/* Was die Fahrt gebracht hat: Wort und Nutzen, darunter was an ihr besonders war */
+struct WirkungKarte: View {
+  @Environment(Modell.self) private var m
+  let f: FahrtKurz, bahn: String?
+  var body: some View {
+    let w = wirkung(f, m.alle)
+    Abschnitt {
+      VStack(alignment: .leading, spacing: 14) {
+        Antwort(wort: w.wort, farbe: Farbe.hell, satz: w.wofuer, pt: 36)
+        ForEach(punkte(w), id: \.text) { x in
+          HStack(spacing: 12) {
+            Image(systemName: x.bild).font(.system(size: 14, weight: .bold)).foregroundStyle(x.gut ? Farbe.gut : Farbe.hell).frame(width: 34, height: 34).background((x.gut ? Farbe.gut : Farbe.hell).opacity(0.15), in: Circle())
+            Text(x.text).font(.manrope(16, .semibold)).lineLimit(2).minimumScaleFactor(0.85)
           }
-          LeistungBild(jung: kurve, alle: v, wahl: $wahl).frame(height: 150)
-          Schluessel(teile: [("Diese Fahrt", Farbe.bernstein), ("90 Tage", Farbe.hell.opacity(0.5))])
         }
       }
     }
+  }
+  private func punkte(_ w: Wirkung) -> [(bild: String, text: String, gut: Bool)] {
+    var out: [(bild: String, text: String, gut: Bool)] = []
+    if let i = w.staerkste.last { out.append(("arrow.up.right", w.staerkste.count > 3 ? "So stark wie seit 90 Tagen nicht" : "Stärkste \(dauerText(DAUERN[i])) seit 90 Tagen", true)) }
+    if let bahn {
+      let l = m.streckeBlick(bahn)?.laeufe.filter { $0.zeit != nil } ?? []
+      if l.count > 1, let i = l.firstIndex(where: { $0.id == f.id }) { out.append(("flag.checkered", i == 0 ? "Deine schnellste von \(l.count) auf dieser Strecke" : "Platz \(i + 1) von \(l.count) auf dieser Strecke, \(zeit(l[i].zeit! - l[0].zeit!)) hinter der Bestzeit", i == 0)) }
+    }
+    if let a = w.haerterAls { let n = Int((a * 10).rounded()); out.append(("flame.fill", n >= 9 ? "Eine deiner anstrengendsten der letzten 90 Tage" : n <= 1 ? "Eine deiner leichtesten der letzten 90 Tage" : "Anstrengender als \(n) von 10 deiner Fahrten", false)) }
+    return out
   }
 }
 /* Zeit je Zone, nach Puls und nach Watt; was es nicht gibt, fehlt */

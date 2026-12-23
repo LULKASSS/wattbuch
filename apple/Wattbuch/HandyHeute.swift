@@ -1,6 +1,6 @@
 /* Heute: oben der Weg. Der Kamm ist die eigene Fitness der letzten zwölf Wochen, der helle Punkt ist heute, gepunktet geht
    es weiter, wenn man nach Plan fährt. Im Himmel steht, was der Tag vorsieht, und die Sonne (nachts der Mond) trägt die
-   Bereitschaft. Darunter die Woche, was auffällt, jeder Wert als Zeile, die letzten Fahrten, Saison, Kalender. Und die
+   Bereitschaft. Darunter die Woche, was auffällt, der Stand als Zeilen (Zahl, was sie heißt, ob sie üblich ist), die letzten Fahrten, Saison. Und die
    Saison selbst: alle Wochen, das Ziel einstellen. */
 #if os(iOS)
 import SwiftUI
@@ -11,7 +11,6 @@ struct HeuteSeite: View {
   @Binding var seite: Int
   @State private var ziel = false
   @State private var garmin = false
-  @State private var tag: Int?
   @State private var stelle: Int?
   private static let schritt = 3
   var body: some View {
@@ -35,7 +34,6 @@ struct HeuteSeite: View {
       if m.health.anzubieten || (!m.garmin.verbunden && !m.sim) { VStack(spacing: 10) { Verbinden(garmin: $garmin) } }
       if !m.alle.isEmpty { zuletzt }
       if let s = m.saison, m.plan != nil { NavigationLink(value: Wohin.saison) { SaisonKarte(s: s, heute: heute) }.buttonStyle(Griff()) }
-      if !m.alle.isEmpty { KalenderKarte(je: punkteJeTag(m.alle), heute: heute, wahl: $tag) }
     }
     .sheet(isPresented: $ziel) { SaisonZiel() }
     .sheet(isPresented: $garmin) { GarminBlatt() }
@@ -67,7 +65,7 @@ struct HeuteSeite: View {
     return NavigationLink(value: Wohin.belastung) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         Text(fmt(t?.fitness ?? 0)).gross(34).contentTransition(.numericText())
-        Text("Fitness").font(.manrope(15, .bold)); Text(frei ? "\(wandel(runde(d))) in vier Wochen" : t.map { tagText($0.tag, "d. MMMM") } ?? "").font(.manrope(14, .semibold)).foregroundStyle(frei && d >= 1 ? Farbe.gut : Farbe.fg.opacity(0.8))
+        Text("Fitness").font(.manrope(15, .bold)); Text(frei ? rangText(rang(m.alle, heute: heuteTag())) ?? "\(wandel(runde(d))) in vier Wochen" : t.map { tagText($0.tag, "d. MMMM") } ?? "").font(.manrope(14, .semibold)).foregroundStyle(frei && d >= 1 && !(rangText(rang(m.alle, heute: heuteTag())) ?? "").contains("%") ? Farbe.gut : Farbe.fg.opacity(0.8))
       }.lineLimit(1).shadow(color: .black.opacity(0.45), radius: 6).padding(.vertical, 8).contentShape(Rectangle())
     }.buttonStyle(Griff())
   }
@@ -98,13 +96,14 @@ struct HeuteSeite: View {
   private func weg(_ z: Auffaellig.Ziel) -> Wohin { switch z { case .kurve: .kurve; case .fitness: .belastung; case .hrv: .mess(.hrv); case .puls: .mess(.puls); case .schlaf: .mess(.schlaf); case .vo2: .mess(.vo2) } }
 
   private func werte(_ heute: Int, _ v: [FormTag]) -> some View {
-    let t = v.last, k = Array(v.suffix(42)), woche = summe(m.alle, von: montag(heute), bis: heute), folge = serie(m.alle, heute: heute), wochen = zeitraeume(m.alle, .woche, heute: heute, n: 13).dropLast().map(\.km), b = m.koerper
+    let t = v.last, woche = summe(m.alle, von: montag(heute), bis: heute), folge = serie(m.alle, heute: heute), b = m.koerper, l = wochenlast(m.alle, heute: heute), s = stand(ftp: m.werte.ftp, gewicht: m.werte.weight)
     return VStack(alignment: .leading, spacing: 4) {
       Kopf(text: "Dein Stand")
       VStack(spacing: 0) {
-        NavigationLink(value: Wohin.belastung) { Wertzeile(schild: "Form", zahl: wandel(runde(t?.form ?? 0)), unter: anfangGross(formWort(t?.form ?? 0)), farbe: formFarbe(t?.form ?? 0), spur: k.map(\.form)) }.buttonStyle(Griff()); Trenner()
-        NavigationLink(value: Wohin.kurve) { Wertzeile(schild: "FTP", zahl: fmt(m.werte.ftp), einheit: "W", unter: "\(fmt(m.werte.ftp / max(m.werte.weight, 1), 2)) W/kg") }.buttonStyle(Griff()); Trenner()
-        NavigationLink(value: Wohin.umfang) { Wertzeile(schild: "Diese Woche", zahl: fmt(woche.km), einheit: "km", unter: folge > 1 ? "\(folge) Wochen in Folge" : "\(stunden(woche.sek)) h", spur: wochen) }.buttonStyle(Griff())
+        NavigationLink(value: Wohin.belastung) { Wertzeile(schild: "Form", zahl: anfangGross(formWort(t?.form ?? 0)), unter: formRat(t?.form ?? 0), farbe: formFarbe(t?.form ?? 0), wort: true) }.buttonStyle(Griff()); Trenner()
+        NavigationLink(value: Wohin.belastung) { Wertzeile(schild: "Training", zahl: l.lage.name, unter: l.satz, farbe: l.lage == .haelt ? Farbe.fg : l.lage.farbe, wort: true) }.buttonStyle(Griff()); Trenner()
+        NavigationLink(value: Wohin.kurve) { Wertzeile(schild: "FTP", zahl: fmt(m.werte.ftp), einheit: "W", unter: s.naechste.map { "\(s.name), noch \(fmt(s.fehlt)) W bis „\($0)“" } ?? s.name) }.buttonStyle(Griff()); Trenner()
+        NavigationLink(value: Wohin.umfang) { Wertzeile(schild: "Diese Woche", zahl: fmt(woche.km), einheit: "km", unter: folge > 1 ? "\(folge) Wochen in Folge" : "\(stunden(woche.sek)) h") }.buttonStyle(Griff())
         ForEach([Messart.hrv, .schlaf, .puls, .vo2], id: \.self) { a in
           if let w = b.letzter(a, heute: heute, tage: a == .vo2 ? 60 : 2) { Trenner(); NavigationLink(value: Wohin.mess(a)) { MessZeile(a: a, jetzt: w, b: b, heute: heute) }.buttonStyle(Griff()) }
         }

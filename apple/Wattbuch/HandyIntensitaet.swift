@@ -56,7 +56,8 @@ struct IntensitaetKarte: View {
       NavigationLink(value: Wohin.intensitaet) {
         Abschnitt {
           VStack(alignment: .leading, spacing: 18) {
-            Kopf(text: "Intensität", rechts: Verteilung(t[0].z)?.wort, farbe: Farbe.hell, pfeil: true)
+            Kopf(text: "Wie hart fährst du?", pfeil: true)
+            if let v = Verteilung(t[0].z) { Antwort(wort: v.wort, satz: v.rat) }
             ForEach(t, id: \.a) { x in
               let s = x.z.reduce(0, +), top = x.z.indices.max { x.z[$0] < x.z[$1] }!
               VStack(alignment: .leading, spacing: 8) {
@@ -87,7 +88,7 @@ struct IntensitaetSeite: View {
     /* Der Kamm: Stunden je Woche; je heller die Linie glüht, desto mehr davon war mittel oder hart */
     let std = duenner(w.map { $0.summe / 3600 }, 30), hart = duenner(w.map { u in Verteilung(u.sek).map { $0.mittel * 0.8 + $0.hart * 2.2 } ?? 0 }, 30)
     Unterseite(bild: Landschaft(licht: .um(Date()), zug: .aus(std, lo: 0, hi: max(std.max() ?? 1, 0.5), bis: 0.9, unten: 0.24, oben: 0.9), hitze: hart, kamm: 200, saat: 14), hoehe: 350) {
-      Himmelwort(klein: "Intensität", unter: v.map { "\(fmt($0.locker * 100)) % locker, \(fmt($0.mittel * 100)) % mittel, \(fmt($0.hart * 100)) % hart" } ?? "", gross: v?.wort ?? "–")
+      Himmelwort(klein: "Intensität", unter: v?.rat ?? "", gross: v?.wort ?? "–", pt: 46, zeilen: 2)
     } inhalt: {
       VStack(spacing: 10) {
       SpannenWahl(s: Binding(get: { s }, set: { s = $0; woche = nil }))
@@ -98,6 +99,7 @@ struct IntensitaetSeite: View {
       } else {
         Abschnitt {
           VStack(alignment: .leading, spacing: 14) {
+            if let v { HStack(alignment: .top) { Kennwert(zahl: fmt(v.locker * 100), einheit: "%", schild: "Locker", farbe: Farbe.kuehl); Kennwert(zahl: fmt(v.mittel * 100), einheit: "%", schild: "Mittel", farbe: Farbe.bernstein); Kennwert(zahl: fmt(v.hart * 100), einheit: "%", schild: "Hart", farbe: Farbe.rot) }.padding(.bottom, 8) }
             Kopf(text: "Zeit je Zone", rechts: (x.map { "Woche ab \(tagText($0.mo, "d. MMM")) · " } ?? "") + "\(stunden(summe)) h", farbe: x == nil ? Farbe.fg2 : Farbe.hell)
             ZonenTafel(art: art, sek: z, basis: art.basis(m), wahl: $zone)
           }

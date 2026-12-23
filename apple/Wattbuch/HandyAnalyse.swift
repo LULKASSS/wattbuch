@@ -1,6 +1,6 @@
-/* Analyse: alle Fahrten zusammen gelesen. Oben ein Zeitraum für alles darunter, dann Umfang, Belastung, Leistungskurve,
-   Intensität, FTP, Bestwerte. Jede Kurve lässt sich abfahren, wo ein Pfeil steht, geht es hinein. Umfang und Intensität
-   stehen in HandyUmfang.swift und HandyIntensitaet.swift. */
+/* Analyse: Wie entwickle ich mich, wo stehe ich, trainiere ich genug? Oben das Urteil gegen damals (sechs Wochen, drei
+   Monate, ein Jahr, der Anfang), darunter was sich verändert hat, Umfang, Stand, Belastung, Intensität und was geschafft
+   ist. Kurven gibt es erst beim Hineingehen. Bausteine in HandyAussage.swift. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -16,53 +16,58 @@ let FITNESS = Farbe.hell, ERMUEDUNG = Ton.glut
 struct AnalyseSeite: View {
   @Environment(Modell.self) private var m
   @State private var s = Spanne.monate3
-  @State private var mass = Mass.km
-  @State private var wahl: Int?
   var body: some View {
-    let heute = heuteTag(), tage = s.tage(m.alle, heute: heute), b = UmfangBlick(m, s, mass, wahl, heute)
-    Blatt(bild: b.bild, hoehe: 474) { UmfangOben(b: b, s: $s, wahl: $wahl, hinein: true).padding(.top, 4) } inhalt: {
-      Massreihe(b: b, was: $mass)
+    let heute = heuteTag(), f = m.fortschritt(s, heute), wann = womit(s, f.tag, heute), v = formVerlauf(m.alle, heute: heute, tage: max(28, heute - f.tag + 1)), w = v.map(\.fitness)
+    Blatt(bild: Landschaft(licht: .um(Date()), zug: .ruhig(duenner(w, 30), mindestens: max(5, (w.max() ?? 0) * 0.35), bis: 0.86), kamm: 200, saat: 11), hoehe: 474) {
+      VStack(alignment: .leading, spacing: 22) {
+        SpannenWahl(s: $s).padding(.top, 4)
+        Himmelwort(unter: f.satz(wann), gross: f.urteil.zeilen, pt: 46, zeilen: 2)
+        Spacer(minLength: 0)
+        if f.urteil != .frueh { HStack(alignment: .bottom) { fuss(anfangGross(wann), w.first ?? 0); Spacer(); fuss("Heute", w.last ?? 0, .trailing) }.padding(.bottom, 4) }
+      }
+    } inhalt: {
+      if !f.schritte.isEmpty { Abschnitt { VStack(alignment: .leading, spacing: 14) { Kopf(text: "Was sich verändert hat"); Wegbild(schritte: f.schritte) } } }
+      UmfangKarte(s: s, heute: heute)
       if !m.alle.isEmpty {
-        BelastungKarte(tage: tage, pfeil: true).id(s)
-        KurveKarte(tage: s == .alles ? nil : tage, spanne: s.name, pfeil: true)
-        IntensitaetKarte(tage: tage)
-        FtpKarte()
-        BestwerteKarte()
-        let ms = meilensteine(m.alle, hoechstens: 8)
+        StandKarte()
+        LastKarte(pfeil: true)
+        IntensitaetKarte(tage: s.tage(m.alle, heute: heute))
+        let ms = meilensteine(m.alle, hoechstens: 5)
         if !ms.isEmpty { VStack(alignment: .leading, spacing: 14) { Kopf(text: "Geschafft"); ForEach(ms) { x in NavigationLink(value: Wohin.fahrt(x.fahrt)) { MeilensteinZeile(x: x) }.buttonStyle(Griff()) } } }
+        BestwerteKarte()
       }
     }
   }
+  private func fuss(_ t: String, _ f: Double, _ a: HorizontalAlignment = .leading) -> some View {
+    VStack(alignment: a, spacing: 0) { Text(t).font(.manrope(13.5, .semibold)).foregroundStyle(Farbe.fg.opacity(0.8)); HStack(alignment: .firstTextBaseline, spacing: 5) { Text(fmt(f)).gross(26); Text("Fitness").font(.manrope(13.5, .semibold)) } }.shadow(color: .black.opacity(0.5), radius: 6)
+  }
 }
+extension Fortschritt.Urteil { var zeilen: String { switch self { case .staerker: "Du wirst\nstärker"; case .aufbau: "Du baust auf"; case .haelt: "Du hältst\ndein Niveau"; case .abbau: "Du baust ab"; case .frueh: "Noch zu früh" } } }
 /* Überschrift, die auf Wunsch hineinführt */
 struct KopfWeg: View {
   let text: String; var rechts: String? = nil; var farbe = Farbe.fg2; let wohin: Wohin?
   var body: some View { if let w = wohin { NavigationLink(value: w) { Kopf(text: text, rechts: rechts, farbe: farbe, pfeil: true).contentShape(Rectangle()) }.buttonStyle(Griff()) } else { Kopf(text: text, rechts: rechts, farbe: farbe) } }
 }
 
-/* ---------- Belastung: zuerst in einem Wort, wie man dasteht, dann Fitness und Ermüdung über die Zeit ---------- */
-struct BelastungKarte: View {
+/* ---------- Belastung ---------- */
+/* Die Rechnung dahinter in einer Zeile: aufgebaut − müde = Form */
+struct FormKarte: View {
   @Environment(Modell.self) private var m
-  let tage: Int; var pfeil = false
-  @State private var wahl: Int?
   var body: some View {
-    let heute = heuteTag(), alle = formVerlauf(m.alle, heute: heute, tage: tage), st = max(1, alle.count / 370)
-    let v = alle.enumerated().filter { (alle.count - 1 - $0.offset) % st == 0 }.map(\.element), i = min(wahl ?? v.count - 1, v.count - 1)
-    if let t = v.indices.contains(i) ? v[i] : nil {
-      Abschnitt {
-        VStack(alignment: .leading, spacing: 16) {
-          KopfWeg(text: pfeil ? "Belastung" : "Form", rechts: wahl == nil ? "Heute" : tagText(t.tag, st > 1 || tage > 300 ? "d. MMM yyyy" : "EE d. MMM"), farbe: wahl == nil ? Farbe.fg2 : Farbe.hell, wohin: pfeil ? .belastung : nil)
-          if pfeil { VStack(alignment: .leading, spacing: 3) { Text(anfangGross(formWort(t.form))).gross(36).foregroundStyle(formFarbe(t.form)); Text(formRat(t.form)).font(.manrope(15, .semibold)).foregroundStyle(Farbe.fg2) } }
-          FormSkala(form: t.form)
-          HStack(alignment: .top) {
-            Kennwert(zahl: fmt(t.fitness), einheit: "", schild: "Fitness · 6 Wochen", farbe: FITNESS, pt: 28)
-            Kennwert(zahl: fmt(t.ermuedung), einheit: "", schild: "Ermüdung · 7 Tage", farbe: ERMUEDUNG, pt: 28)
-          }
-          Diagramm(reihen: [Reihe(werte: v.map(\.ermuedung), farbe: ERMUEDUNG.opacity(0.85), breite: 1.6), Reihe(werte: v.map(\.fitness), farbe: FITNESS, breite: 2.6, flaeche: true)], unten: tagAchse(v[0].tag, heute), lo: 0, wahl: $wahl).frame(height: 150)
+    let t = formVerlauf(m.alle, heute: heuteTag(), tage: 1).last, form = t?.form ?? 0
+    Abschnitt {
+      VStack(alignment: .leading, spacing: 16) {
+        Kopf(text: "Wie frisch bist du?", rechts: "Heute")
+        Antwort(wort: anfangGross(formWort(form)), farbe: formFarbe(form), satz: formRat(form))
+        FormSkala(form: form)
+        HStack(alignment: .bottom, spacing: 10) {
+          teil(fmt(t?.fitness ?? 0), "Aufgebaut", FITNESS); zeichen("−"); teil(fmt(t?.ermuedung ?? 0), "Müde", ERMUEDUNG); zeichen("="); teil(wandel(runde(t?.fitness ?? 0) - runde(t?.ermuedung ?? 0)), "Form", formFarbe(form))
         }
       }
     }
   }
+  private func teil(_ z: String, _ n: String, _ f: Color) -> some View { VStack(alignment: .leading, spacing: 2) { Text(n).font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2.opacity(0.85)); Text(z).gross(28).foregroundStyle(f) }.frame(maxWidth: .infinity, alignment: .leading) }
+  private func zeichen(_ z: String) -> some View { Text(z).font(.sora(22, .semibold)).foregroundStyle(Farbe.fg2).padding(.bottom, 4) }
 }
 func formRat(_ f: Double) -> String { f > 5 ? "Ausgeruht, heute geht viel" : f >= -10 ? "Training und Erholung im Gleichgewicht" : f >= -25 ? "Du legst gerade drauf" : "Zeit für ruhige Tage" }
 /* Wo man zwischen müde und frisch steht; Form = Fitness − Ermüdung */
@@ -83,59 +88,28 @@ struct FormSkala: View {
 }
 func anfangGross(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
 func formFarbe(_ f: Double) -> Color { f > 5 ? Farbe.gut : f >= -25 ? Farbe.fg : Farbe.rot }
-/* Die Form als Säulen um null: nach oben frisch, nach unten müde */
-struct FormBalken: View {
-  let v: [FormTag]; @Binding var wahl: Int?
-  var body: some View {
-    let hi = max(v.map(\.form).max() ?? 0, 5), lo = min(v.map(\.form).min() ?? 0, -10)
-    Canvas { c, g in
-      guard v.count > 1 else { return }
-      let y0 = g.height * CGFloat(hi / (hi - lo)), f = g.width / CGFloat(v.count - 1), b = max(1, min(8, f * 0.62))
-      for (i, t) in v.enumerated() {
-        let y = g.height * CGFloat((hi - t.form) / (hi - lo)), x = f * CGFloat(i)
-        c.fill(Path(roundedRect: CGRect(x: x - b / 2, y: min(y, y0), width: b, height: max(1, abs(y - y0))), cornerRadius: min(2, b / 2)), with: .color((t.form > 5 ? Farbe.gut : t.form >= -25 ? Farbe.fg2.opacity(0.65) : Farbe.rot).opacity(wahl == nil || wahl == i ? 1 : 0.45)))
-      }
-      var q = Path(); q.move(to: CGPoint(x: 0, y: y0)); q.addLine(to: CGPoint(x: g.width, y: y0)); c.stroke(q, with: .color(Farbe.fg.opacity(0.2)), lineWidth: 1)
-    }
-    .abfahren(v.count, $wahl)
-  }
-}
 struct BelastungSeite: View {
   @Environment(Modell.self) private var m
   @State private var s = Spanne.monate3
   @State private var tag: Int?
-  @State private var formTag: Int?
+  @State private var wahl: Int?
   var body: some View {
-    let heute = heuteTag(), lang = formVerlauf(m.alle, heute: heute, tage: 91), je = punkteJeTag(m.alle), v = formVerlauf(m.alle, heute: heute, tage: 9), r = rampe(v) ?? 0
-    let neu = summe(m.alle, von: heute - 27, bis: heute), alt = summe(m.alle, von: heute - 55, bis: heute - 28)
-    let f = formVerlauf(m.alle, heute: heute, tage: s.tage(m.alle, heute: heute)), jetzt = f.last?.form ?? 0
-    Unterseite(bild: Landschaft(licht: .um(Date()), zug: .ruhig(duenner(f.map(\.fitness), 30), mindestens: max(5, (f.map(\.fitness).max() ?? 0) * 0.35), bis: 0.86), kamm: 190, saat: 2), hoehe: 340) {
-      Himmelwort(klein: "Belastung", unter: formRat(jetzt), gross: anfangGross(formWort(jetzt)))
+    let heute = heuteTag(), tage = max(28, min(s.tage(m.alle, heute: heute) + 1, heute - (m.alle.map { tagVon($0) }.min() ?? heute) + 1)), v = formVerlauf(m.alle, heute: heute, tage: tage)
+    let st = max(1, v.count / 370), w = v.enumerated().filter { (v.count - 1 - $0.offset) % st == 0 }.map(\.element), a = v.first?.fitness ?? 0, b = v.last?.fitness ?? 0, d = runde(b) - runde(a), i = wahl.map { min($0, w.count - 1) }
+    Unterseite(bild: Landschaft(licht: .um(Date()), zug: .ruhig(duenner(v.map(\.fitness), 30), mindestens: max(5, (v.map(\.fitness).max() ?? 0) * 0.35), bis: 0.86), kamm: 190, saat: 2), hoehe: 340) {
+      Himmelwort(klein: "Fitness \(fmt(b))", gross: rangText(rang(m.alle, heute: heute)) ?? (d > 0 ? "Fitness steigt" : d < 0 ? "Fitness sinkt" : "Fitness bleibt"), pt: 42, zeilen: 2)
     } inhalt: {
-      SpannenWahl(s: $s)
-      BelastungKarte(tage: s.tage(m.alle, heute: heute)).id(s)
+      LastKarte()
+      FormKarte()
       Abschnitt {
-        VStack(alignment: .leading, spacing: 14) {
-          Kopf(text: "Fitness je Woche", rechts: r > 7 ? "zu schnell" : r > 1 ? "im Aufbau" : r >= -1 ? "gehalten" : "sinkt", farbe: r > 7 ? Farbe.rot : r > 1 ? Farbe.gut : Farbe.fg2)
-          HStack { Kennwert(zahl: wandel(r, 1), einheit: "", schild: "letzte 7 Tage", farbe: r > 7 ? Farbe.rot : r > 1 ? Farbe.gut : Farbe.fg); Kennwert(zahl: fmt(v.suffix(7).reduce(0) { $0 + $1.punkte }), einheit: "", schild: "Punkte in 7 Tagen") }
+        VStack(alignment: .leading, spacing: 16) {
+          Kopf(text: "Deine Fitness", rechts: i.map { "\(fmt(w[$0].fitness)) · \(tagText(w[$0].tag, st > 1 || tage > 300 ? "d. MMM yyyy" : "d. MMM"))" }, farbe: Farbe.hell)
+          SpannenWahl(s: Binding(get: { s }, set: { s = $0; wahl = nil }))
+          VonBis(damals: fmt(a), jetzt: fmt(b), wann: tagText(v.first?.tag ?? heute, tage > 300 ? "MMM yyyy" : "d. MMM"), wandel: d == 0 ? "gleich" : wandel(d), farbe: d > 0 ? Farbe.gut : Farbe.fg2)
+          Diagramm(reihen: [Reihe(werte: w.map(\.fitness), farbe: FITNESS, breite: 2.6, flaeche: true)], unten: tagAchse(v.first?.tag ?? heute, heute), lo: 0, wahl: $wahl).frame(height: 150)
         }
       }
-      Abschnitt {
-        VStack(alignment: .leading, spacing: 14) {
-          Kopf(text: "Form je Tag", rechts: formTag.map { "\(wandel(runde(lang[$0].form))) · \(tagText(lang[$0].tag, "d. MMM"))" } ?? "Fitness − Ermüdung", farbe: formTag == nil ? Farbe.fg2 : Farbe.hell)
-          FormBalken(v: lang, wahl: $formTag).frame(height: 90); AchseText(texte: tagAchse(lang.first?.tag ?? heute, heute))
-        }
-      }
-      Abschnitt {
-        VStack(alignment: .leading, spacing: 14) {
-          Kopf(text: "So liest du es")
-          ForEach([("Punkte", "Eine Stunde an der FTP gibt 100", Farbe.fg), ("Fitness", "Was du dir in sechs Wochen aufgebaut hast", FITNESS), ("Ermüdung", "Was die letzten sieben Tage gekostet haben", ERMUEDUNG), ("Form", "Der Unterschied: über 5 frisch, unter −25 müde", Farbe.gut)], id: \.0) { x in
-            VStack(alignment: .leading, spacing: 1) { Text(x.0).font(.manrope(15.5, .bold)).foregroundStyle(x.2); Text(x.1).font(.manrope(13.5)).foregroundStyle(Farbe.fg2) }
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-      }
-      KalenderKarte(je: je, heute: heute, wahl: $tag)
-      Abschnitt { VStack(alignment: .leading, spacing: 14) { Kopf(text: "Vier Wochen gegen die vier davor"); Vergleich(neu: neu, alt: alt) } }
+      KalenderKarte(je: punkteJeTag(m.alle), heute: heute, wahl: $tag)
     }
   }
 }
@@ -152,41 +126,27 @@ struct KalenderKarte: View {
     }
   }
 }
-struct Vergleich: View {
-  let neu: Summe, alt: Summe
-  var body: some View {
-    LazyVGrid(columns: [GridItem(), GridItem()], spacing: 14) {
-      feld("Strecke", fmt(neu.km), "km", neu.km, alt.km); feld("Im Sattel", stunden(neu.sek), "h", neu.sek, alt.sek)
-      feld("Höhe", fmt(neu.hm), "Hm", neu.hm, alt.hm); feld("Punkte", fmt(neu.punkte), "", neu.punkte, alt.punkte)
-    }
-  }
-  private func feld(_ n: String, _ z: String, _ e: String, _ a: Double, _ b: Double) -> some View {
-    VStack(alignment: .leading, spacing: 3) {
-      Kennwert(zahl: z, einheit: e, schild: n, pt: 28)
-      Text(b > 0 ? "\(wandel(runde((a / b - 1) * 100))) %" : a > 0 ? "neu" : "–").font(.manrope(13, .bold)).foregroundStyle(a > b * 1.02 ? Farbe.gut : Farbe.fg2)
-    }
-  }
-}
-
 /* ---------- Leistungskurve ---------- */
+/* Die Kurve heute (letzte sechs Wochen) über der von damals; gezeigt wird die Dauer unter dem Finger */
 struct KurveKarte: View {
   @Environment(Modell.self) private var m
-  let tage: Int?; let spanne: String; var pfeil = false
+  let s: Spanne
   @State private var wahl = 4
   var body: some View {
-    let heute = heuteTag(), jung = leistungskurve(m.alle, ab: tage.map { heute - $0 + 1 }), alle = leistungskurve(m.alle)
-    if alle.compactMap({ $0 }).count >= 3 {
-      let i = min(max(wahl, 0), DAUERN.count - 1), kilo = max(m.werte.weight, 1)
+    let heute = heuteTag(), f = m.fortschritt(s, heute), wann = womit(s, f.tag, heute), jung = kurveUm(m.alle, heute), alt = f.urteil == .frueh ? [Double?](repeating: nil, count: DAUERN.count) : kurveUm(m.alle, f.tag)
+    let i = min(max(wahl, 0), DAUERN.count - 1), d = jung[i].flatMap { a in alt[i].map { a - $0 } }
+    let da = DAUERN.indices.filter { jung[$0] != nil && alt[$0] != nil }, mehr = da.filter { jung[$0]! >= alt[$0]! * 1.01 }.count
+    if jung.compactMap({ $0 }).count >= 3 {
       Abschnitt {
         VStack(alignment: .leading, spacing: 14) {
-          KopfWeg(text: "Leistungskurve", rechts: spanne, farbe: Farbe.fg2, wohin: pfeil ? .kurve : nil)
+          Kopf(text: "Heute gegen \(wann.hasPrefix("vor") ? "damals" : tagText(f.tag, "MMMM"))")
+          if !da.isEmpty { Text(mehr == da.count ? "Über jede Dauer stärker als \(wann)" : mehr == 0 ? "Über keine Dauer stärker als \(wann)" : "Über \(mehr) von \(da.count) Dauern stärker als \(wann)").font(.manrope(15.5, .semibold)).foregroundStyle(mehr * 2 >= da.count ? Farbe.gut : Farbe.fg2) }
           HStack(alignment: .top) {
-            Kennwert(zahl: jung[i].map { fmt($0) } ?? "–", einheit: "W", schild: "\(dauerText(DAUERN[i])) am Stück", farbe: tage != nil && jung[i] != nil && jung[i] == alle[i] ? Farbe.gut : Farbe.fg, pt: 40)
-            Kennwert(zahl: jung[i].map { fmt($0 / kilo, 1) } ?? "–", einheit: "W/kg", schild: "Je Kilo", pt: 24)
-            if tage != nil { Kennwert(zahl: alle[i].map { fmt($0) } ?? "–", einheit: "W", schild: "Bestwert", pt: 24) }
+            Kennwert(zahl: jung[i].map { fmt($0) } ?? "–", einheit: "W", schild: "\(dauerText(DAUERN[i])) am Stück", pt: 40)
+            if !da.isEmpty { Kennwert(zahl: alt[i].map { fmt($0) } ?? "–", einheit: "W", schild: "Damals", pt: 24); Kennwert(zahl: d.map { wandel($0) } ?? "–", einheit: "W", schild: "Unterschied", farbe: (d ?? 0) > 0 ? Farbe.gut : Farbe.fg2, pt: 24) }
           }
-          LeistungBild(jung: jung, alle: tage == nil ? [] : alle, modell: pfeil ? nil : kritisch(jung), wahl: $wahl).frame(height: 190)
-          Schluessel(teile: [(spanne, Farbe.bernstein)] + (tage == nil ? [] : [("Bestwert", Farbe.hell.opacity(0.5))]) + (pfeil || kritisch(jung) == nil ? [] : [("Modell", Farbe.kuehl)]))
+          LeistungBild(jung: jung, alle: alt, modell: nil, wahl: $wahl).frame(height: 190)
+          Schluessel(teile: [("Letzte 6 Wochen", Farbe.bernstein)] + (da.isEmpty ? [] : [(anfangGross(wann), Farbe.hell.opacity(0.5))]))
         }
       }
     }
@@ -235,20 +195,12 @@ struct KurveSeite: View {
   @State private var s = Spanne.monate3
   @State private var watt = 0.0
   var body: some View {
-    let heute = heuteTag(), ab = s == .alles ? Int.min : heute - s.tage(m.alle, heute: heute) + 1, kilo = max(m.werte.weight, 1)
-    let im = m.alle.filter { tagVon($0) >= ab }, jung = leistungskurve(im), alle = leistungskurve(m.alle)
+    let heute = heuteTag(), kilo = max(m.werte.weight, 1), jung = leistungskurve(m.alle, ab: heute - 90), alle = leistungskurve(m.alle)
     let typ = fahrertyp(jung, ftp: m.werte.ftp) ?? fahrertyp(alle, ftp: m.werte.ftp), k = kritisch(jung)
     Unterseite(bild: Landschaft(licht: .um(Date()), zug: kamm(jung), hitze: [1, 0.85, 0.7, 0.55, 0.4], kamm: 224, saat: 8), hoehe: 370) {
-      Himmelwort(klein: typ == nil ? "" : "Fahrertyp", gross: typ?.name ?? "Leistungskurve")
+      Himmelwort(klein: typ == nil ? "" : "Fahrertyp", unter: typ?.staerke.map { "Am stärksten über \($0.spanne)" } ?? "", gross: typ?.name ?? "Leistung")
     } inhalt: {
-      SpannenWahl(s: $s)
-      if let typ, typ.staerke != nil || typ.luecke != nil {
-        Abschnitt { HStack(alignment: .top) {
-          if let x = typ.staerke { Kennwert(zahl: x.name, einheit: x.spanne, schild: "Stärke", farbe: Farbe.gut, pt: 22) }
-          if let x = typ.luecke { Kennwert(zahl: x.name, einheit: x.spanne, schild: "Luft nach oben", farbe: Farbe.bernstein, pt: 22) }
-        } }
-      }
-      KurveKarte(tage: s == .alles ? nil : s.tage(m.alle, heute: heute), spanne: s.name)
+      if let x = typ?.luecke { Abschnitt { VStack(alignment: .leading, spacing: 10) { Kopf(text: "Luft nach oben"); Antwort(wort: x.name, farbe: Farbe.bernstein, satz: "Über \(x.spanne) liegst du unter deinem Rest"); HStack(spacing: 12) { Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .bold)).foregroundStyle(Farbe.gut).frame(width: 34, height: 34).background(Farbe.gut.opacity(0.16), in: Circle()); VStack(alignment: .leading, spacing: 1) { Text("Das hilft").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2); Text(x.hilft).font(.manrope(15.5, .bold)) } }.padding(.top, 4) } } }
       if let k {
         let w = watt == 0 ? w5(k.cp * 1.15) : watt
         Abschnitt {
@@ -257,23 +209,21 @@ struct KurveSeite: View {
             HStack {
               Stufen(zahl: fmt(w), einheit: "W") { watt = min(1200, max(w5(k.cp) + 5, w + $0 * 5)) }
               Spacer()
-              VStack(alignment: .trailing, spacing: 1) { Text("hältst du etwa").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2); Text(k.dauer(w).map { $0 > 5400 ? "lange" : zeit($0) } ?? "lange").gross(30).foregroundStyle(Farbe.bernstein) }
+              VStack(alignment: .trailing, spacing: 1) { Text("etwa").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2); Text(k.dauer(w).map { $0 > 5400 ? "lange" : zeit($0) } ?? "lange").gross(34).foregroundStyle(Farbe.bernstein) }
             }
-            Trenner()
-            HStack(alignment: .top) { Kennwert(zahl: fmt(k.cp), einheit: "W", schild: "Fast endlos"); Kennwert(zahl: fmt(k.cp / kilo, 1), einheit: "W/kg", schild: "Je Kilo"); Kennwert(zahl: fmt(k.wStrich / 1000, 1), einheit: "kJ", schild: "Tank darüber") }
+            Text("Bis \(fmt(k.cp)) W geht es fast endlos").font(.manrope(15, .semibold)).foregroundStyle(Farbe.fg2)
           }
         }
       }
+      VStack(spacing: 22) { SpannenWahl(s: $s); KurveKarte(s: s).id(s) }
       Abschnitt {
         VStack(spacing: 0) {
           HStack { Text("Bestwerte").font(.sora(21, .semibold)).tracking(-0.5).foregroundStyle(Farbe.fg); Spacer(); Text("W").frame(width: 56, alignment: .trailing); Text("W/kg").frame(width: 54, alignment: .trailing); Color.clear.frame(width: 14, height: 1) }.font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2).padding(.bottom, 6)
-          if let f = im.filter({ ($0.spitze ?? 0) > 0 && $0.spitze! < 2500 }).max(by: { $0.spitze! < $1.spitze! }), let v = f.spitze {
-            zeile("1 s", f, v, kilo, v >= m.alle.compactMap(\.spitze).filter { $0 < 2500 }.max() ?? v); Trenner()
-          }
+          if let f = m.alle.filter({ ($0.spitze ?? 0) > 0 && $0.spitze! < 2500 }).max(by: { $0.spitze! < $1.spitze! }), let v = f.spitze, v >= alle[0] ?? 0 { zeile("1 s", f, v, kilo, heute); Trenner() }
           ForEach(DAUERN.indices, id: \.self) { i in
-            if let v = jung[i], let f = im.first(where: { $0.bestes.indices.contains(i) && $0.bestes[i] == v }) {
+            if let v = alle[i], let f = m.alle.first(where: { $0.bestes.indices.contains(i) && $0.bestes[i] == v }) {
               if i > 0 { Trenner() }
-              zeile(dauerText(DAUERN[i]), f, v, kilo, v == alle[i])
+              zeile(dauerText(DAUERN[i]), f, v, kilo, heute)
             }
           }
         }
@@ -285,12 +235,12 @@ struct KurveSeite: View {
     let da = DAUERN.indices.compactMap { i in k[i].map { (log(Double(DAUERN[i])), $0) } }; guard da.count > 2, let hi = da.map(\.1).max(), let lo = da.map(\.1).min() else { return .huegel(8) }
     return Zug(da.map { CGPoint(x: (($0.0 - da[0].0) / (da[da.count - 1].0 - da[0].0)) * 0.94, y: 0.30 + 0.62 * ($0.1 - lo) / max(hi - lo, 1)) })
   }
-  private func zeile(_ d: String, _ f: FahrtKurz, _ v: Double, _ kilo: Double, _ bestwert: Bool) -> some View {
+  private func zeile(_ d: String, _ f: FahrtKurz, _ v: Double, _ kilo: Double, _ heute: Int) -> some View {
     NavigationLink(value: Wohin.fahrt(f.id)) {
       HStack {
         Text(d).font(.manrope(15.5, .bold)).frame(width: 60, alignment: .leading)
         Text(wann(f.start)).font(.manrope(13)).foregroundStyle(Farbe.fg2).lineLimit(1).minimumScaleFactor(0.7); Spacer(minLength: 4)
-        Text(fmt(v)).font(.sora(17, .semibold)).foregroundStyle(bestwert ? Farbe.gut : Farbe.fg).frame(width: 56, alignment: .trailing)
+        Text(fmt(v)).font(.sora(17, .semibold)).foregroundStyle(heute - tagVon(f) < 42 ? Farbe.gut : Farbe.fg).frame(width: 56, alignment: .trailing)
         Text(fmt(v / kilo, 1)).font(.sora(14, .semibold)).foregroundStyle(Farbe.fg2).frame(width: 54, alignment: .trailing)
         Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Farbe.fg2.opacity(0.6)).frame(width: 14, alignment: .trailing)
       }.padding(.vertical, 11).contentShape(Rectangle())
@@ -298,19 +248,7 @@ struct KurveSeite: View {
   }
 }
 
-/* ---------- FTP und Bestwerte ---------- */
-struct FtpKarte: View {
-  @Environment(Modell.self) private var m
-  var body: some View {
-    Abschnitt {
-      HStack(alignment: .firstTextBaseline, spacing: 5) {
-        Text("FTP").font(.sora(21, .semibold)); Spacer()
-        Text(fmt(m.werte.ftp)).gross(26); Text("W").font(.manrope(13)).foregroundStyle(Farbe.fg2)
-        Text(fmt(m.werte.ftp / max(m.werte.weight, 1), 2)).gross(26).padding(.leading, 14); Text("W/kg").font(.manrope(13)).foregroundStyle(Farbe.fg2)
-      }
-    }
-  }
-}
+/* ---------- Bestwerte ---------- */
 struct BestwerteKarte: View {
   @Environment(Modell.self) private var m
   var body: some View {

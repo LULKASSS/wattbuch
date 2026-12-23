@@ -20,7 +20,7 @@ struct Handy: View {
   /* -weg kurve|belastung|umfang|intensitaet|bereit|hrv|schlaf|… geht gleich hinein */
   static var weg: [Wohin] {
     let a = ProcessInfo.processInfo.arguments; guard let i = a.firstIndex(of: "-weg"), a.indices.contains(i + 1) else { return [] }
-    switch a[i + 1] { case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "umfang": return [.umfang]; case "intensitaet": return [.intensitaet]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
+    switch a[i + 1] { case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "umfang": return [.umfang]; case "intensitaet": return [.intensitaet]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x where x.hasPrefix("strecke:"): return [.strecke(String(x.dropFirst(8)))]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
   }
   var body: some View {
     TabView(selection: $seite) {
@@ -98,6 +98,12 @@ private struct Obenrand: ViewModifier {
       }
   }
 }
+/* -runter <Punkte> zeigt eine Seite weiter unten (nur zum Ansehen im Simulator) */
+#if DEBUG
+private let runter: CGFloat = { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-runter").flatMap { a.indices.contains($0 + 1) ? Double(a[$0 + 1]) : nil }.map { CGFloat($0) } ?? 0 }()
+#else
+private let runter: CGFloat = 0
+#endif
 /* Aufbau aller Seiten: oben das Bild mit dem Wichtigsten im Himmel, darunter die Abschnitte */
 struct Blatt<Oben: View, Inhalt: View>: View {
   let bild: Landschaft; var hoehe: CGFloat = 400
@@ -107,7 +113,7 @@ struct Blatt<Oben: View, Inhalt: View>: View {
     VStack(spacing: 0) {
       oben.padding(.horizontal, RAND).frame(maxWidth: 680, maxHeight: .infinity, alignment: .topLeading).frame(maxWidth: .infinity).frame(height: hoehe).background { bild }
       VStack(spacing: LUFT) { inhalt }.padding(.horizontal, RAND).padding(.top, 18).padding(.bottom, 44).frame(maxWidth: 680).frame(maxWidth: .infinity)
-    }
+    }.padding(.top, -runter)
   }
 }
 /* Eine Seite, in die man hineingegangen ist: Der Zurück-Knopf bleibt beim Scrollen stehen (die Leiste des Systems ist weg) */
@@ -127,12 +133,12 @@ struct Unterseite<Oben: View, Inhalt: View>: View {
 }
 /* Das Wort im Himmel einer Unterseite: klein worum es geht, groß die Auskunft, darunter eine Zeile */
 struct Himmelwort: View {
-  var klein = "", unter = ""; let gross: String; var einheit = ""; var pt: CGFloat = 52
+  var klein = "", unter = ""; let gross: String; var einheit = ""; var pt: CGFloat = 52; var zeilen = 1
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if !klein.isEmpty { Text(klein).font(.manrope(15, .semibold)).foregroundStyle(Farbe.fg.opacity(0.82)).lineLimit(1) }
-      HStack(alignment: .firstTextBaseline, spacing: 7) { Text(gross).gross(pt).contentTransition(.numericText()); if !einheit.isEmpty { Text(einheit).font(.manrope(pt * 0.38, .semibold)).foregroundStyle(Farbe.fg.opacity(0.8)) } }.lineLimit(1).minimumScaleFactor(0.45)
-      if !unter.isEmpty { Text(unter).font(.manrope(16.5, .semibold)).foregroundStyle(Farbe.hell).lineLimit(1).minimumScaleFactor(0.7) }
+      HStack(alignment: .firstTextBaseline, spacing: 7) { Text(gross).gross(pt).contentTransition(.numericText()); if !einheit.isEmpty { Text(einheit).font(.manrope(pt * 0.38, .semibold)).foregroundStyle(Farbe.fg.opacity(0.8)) } }.lineLimit(zeilen).minimumScaleFactor(0.45)
+      if !unter.isEmpty { Text(unter).font(.manrope(16.5, .semibold)).foregroundStyle(Farbe.hell).lineLimit(zeilen).minimumScaleFactor(0.7).padding(.top, zeilen > 1 ? 6 : 0) }
     }.shadow(color: Color(RGB(0.10, 0.03, 0.08)).opacity(0.35), radius: 14).frame(maxWidth: .infinity, alignment: .leading)
   }
 }

@@ -202,25 +202,17 @@ struct Kalenderbild: View {
   }
 }
 
-/* ---------- Ein Wert als Zeile: links was es ist, in der Mitte wohin es geht, rechts die Zahl ---------- */
+/* ---------- Ein Wert als Zeile: links was es ist und was es heißt, in der Mitte ob das üblich ist, rechts die Zahl ---------- */
 struct Wertzeile: View {
-  let schild: String, zahl: String; var einheit = ""; var unter = ""; var farbe = Farbe.fg; var spur: [Double] = []
-  /* Die kleine Kurve nutzt ihre Höhe aus, zeigt aber keine Schwankung unter einem Achtel des Werts als Gebirge */
-  private var gespreizt: [Double] { let lo = spur.min() ?? 0, hi = spur.max() ?? 1, sp = max(hi - lo, abs(lo + hi) / 2 * 0.12, 0.001), m = (lo + hi - sp) / 2; return spur.map { ($0 - m) / sp } }
+  let schild: String, zahl: String; var einheit = ""; var unter = ""; var farbe = Farbe.fg; var band: Einordnung? = nil; var wort = false   // wort: rechts steht ein Wort statt einer Zahl
   var body: some View {
     HStack(spacing: 14) {
       VStack(alignment: .leading, spacing: 2) {
         Text(schild).font(.manrope(17, .semibold)).lineLimit(1)
-        if !unter.isEmpty { Text(unter).font(.manrope(13.5)).foregroundStyle(Farbe.fg2).lineLimit(1).minimumScaleFactor(0.75) }
+        if !unter.isEmpty { Text(unter).font(.manrope(13.5)).foregroundStyle(Farbe.fg2).lineLimit(wort ? 2 : 1).minimumScaleFactor(wort ? 1 : 0.75) }
       }.frame(maxWidth: .infinity, alignment: .leading)
-      if spur.count > 1 { Canvas { c, g in
-        let v = gespreizt, f = (g.width - 6) / CGFloat(v.count - 1); var l = Path()
-        func q(_ i: Int) -> CGPoint { CGPoint(x: f * CGFloat(i), y: 5 + (g.height - 10) * CGFloat(1 - v[i])) }
-        for i in v.indices { if i == 0 { l.move(to: q(0)) } else { l.addLine(to: q(i)) } }
-        c.stroke(l, with: .linearGradient(Gradient(colors: [Farbe.hell.opacity(0.12), Farbe.hell.opacity(0.9)]), startPoint: .zero, endPoint: CGPoint(x: g.width, y: 0)), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        let e = q(v.count - 1); c.fill(Path(ellipseIn: CGRect(x: e.x - 3, y: e.y - 3, width: 6, height: 6)), with: .color(Farbe.fg))
-      }.frame(width: 78, height: 36) }
-      HStack(alignment: .firstTextBaseline, spacing: 3) { Text(zahl).gross(27).foregroundStyle(farbe); if !einheit.isEmpty { Text(einheit).font(.manrope(13.5)).foregroundStyle(Farbe.fg2) } }.lineLimit(1).minimumScaleFactor(0.6).frame(width: 104, alignment: .trailing)
+      if let b = band { Normalband(e: b, farbe: farbe) }
+      HStack(alignment: .firstTextBaseline, spacing: 3) { Text(zahl).gross(wort ? 21 : 27).foregroundStyle(farbe); if !einheit.isEmpty { Text(einheit).font(.manrope(13.5)).foregroundStyle(Farbe.fg2) } }.lineLimit(1).minimumScaleFactor(0.6).frame(width: wort ? 134 : 104, alignment: .trailing)
     }.padding(.vertical, 13).contentShape(Rectangle())
   }
 }

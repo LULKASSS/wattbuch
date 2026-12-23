@@ -1,5 +1,5 @@
-/* Umfang: Kilometer, Höhenmeter und Zeit im Sattel als Gebirge, jede Woche ein Gipfel (Wunsch von Lukas, 23.12.2026: nach
-   oben, und schöner). Es ist das Bild der Seite Analyse und der Seite dahinter; dort dazu das Rennen gegen den Zeitraum davor. */
+/* Umfang: Kilometer, Höhenmeter und Zeit im Sattel als Kamm von Woche zu Woche (Wunsch von Lukas, 23.12.2026: nach
+   oben, und schöner). In der Analyse stehen nur die Summen gegen davor, das Gebirge und das Rennen auf der Seite dahinter. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -36,11 +36,13 @@ enum Mass: Int, CaseIterable {
   }
   var teil: Zeitraum? { x.map { z[$0] } }
   func wert(_ a: Mass) -> Double { teil.map(a.von) ?? a.von(ganz) }
-  /* Die laufende Woche ist oft noch leer: Der helle Punkt steht dann auf der letzten gefahrenen */
+  /* Der Kamm geht von Woche zu Woche; die laufende ist noch nicht fertig und deshalb nur gepunktet */
+  static let jetztX: CGFloat = 0.94
   var bild: Landschaft {
-    let echt = z.map(was.von), hi = max(echt.max() ?? 1, 0.001), hell = x ?? echt.lastIndex { $0 > 0 }
-    var w = echt; if w.count > 1, w[w.count - 1] == 0 { w[w.count - 1] = w[w.count - 2] * 0.45 }   // sie läuft als Hang aus, statt senkrecht abzufallen
-    return Landschaft(licht: .um(Date()), zug: .gipfel(w), hitze: w.flatMap { [0.2 + 0.35 * $0 / hi, 0.25 + 0.75 * $0 / hi] }, stelle: hell.map { Zug.gipfelStelle($0, w.count) }, kamm: 236, saat: 11, spalten: max(18, min(36, w.count * 2)))
+    let w = z.map(was.von), n = w.count, hi = max(w.max() ?? 1, 0.001) * 1.02, x1 = Self.jetztX * CGFloat(n - 2) / CGFloat(max(1, n - 1))
+    guard n > 2 else { return Landschaft(licht: .um(Date()), zug: .aus(w, lo: 0, hi: hi, bis: Self.jetztX, unten: 0.2, oben: 0.92), kamm: 236, saat: 11, spalten: 20) }
+    return Landschaft(licht: .um(Date()), zug: .aus(Array(w.dropLast()), lo: 0, hi: hi, bis: x1, unten: 0.2, oben: 0.92), hitze: w.dropLast().map { 0.25 + 0.75 * $0 / hi },
+                      voraus: .aus(Array(w.suffix(2)), lo: 0, hi: hi, von: x1, bis: Self.jetztX, unten: 0.2, oben: 0.92), stelle: x.map { Self.jetztX * CGFloat($0) / CGFloat(n - 1) }, kamm: 236, saat: 11, spalten: max(18, min(30, n * 2)))
   }
   var unter: String {
     if let t = teil { return t.n == 1 ? "1 Fahrt" : "\(t.n) Fahrten" }
@@ -49,17 +51,42 @@ enum Mass: Int, CaseIterable {
   }
 }
 struct UmfangOben: View {
-  let b: UmfangBlick; @Binding var s: Spanne; @Binding var wahl: Int?; var hinein = false
+  let b: UmfangBlick; @Binding var s: Spanne; @Binding var wahl: Int?
   var body: some View {
     ZStack(alignment: .topLeading) {
-      Color.clear.abfahren(b.z.count, $wahl, balken: true).frame(height: 236).padding(.horizontal, -RAND).frame(maxHeight: .infinity, alignment: .bottom)
+      GeometryReader { g in Color.clear.abfahren(b.z.count, $wahl, rechts: g.size.width * (1 - UmfangBlick.jetztX)) }.frame(height: 236).padding(.horizontal, -RAND).frame(maxHeight: .infinity, alignment: .bottom)
       VStack(alignment: .leading, spacing: 20) {
         SpannenWahl(s: Binding(get: { s }, set: { wahl = nil; s = $0 }))
         let wort = Himmelwort(klein: b.teil.map { $0.name } ?? (b.ganz.n == 1 ? "1 Fahrt" : "\(b.ganz.n) Fahrten"), unter: b.unter, gross: b.was.text(b.wert(b.was)), einheit: b.was.einheit, pt: 74)
-        if hinein { NavigationLink(value: Wohin.umfang) { wort.contentShape(Rectangle()) }.buttonStyle(Griff()) } else { wort.allowsHitTesting(false) }
+        wort.allowsHitTesting(false)
       }
       AchseText(texte: [b.z[0].kurz, b.z[b.z.count / 2].kurz, b.art == .woche ? "Diese Woche" : b.z[b.z.count - 1].kurz]).frame(maxHeight: .infinity, alignment: .bottom).allowsHitTesting(false)
     }
+  }
+}
+/* In der Analyse: Kilometer, Höhenmeter und Sattel des Zeitraums, jeweils gegen den Zeitraum davor */
+struct UmfangKarte: View {
+  @Environment(Modell.self) private var m
+  let s: Spanne, heute: Int
+  var body: some View {
+    let b = UmfangBlick(m, s, .km, nil, heute), neu = b.ganz, alt = b.davor, w = max(1, Double(heute - b.von + 1) / 7)   // dieselben Wochen wie auf der Seite dahinter
+    NavigationLink(value: Wohin.umfang) {
+      Abschnitt {
+        VStack(alignment: .leading, spacing: 14) {
+          Kopf(text: "Umfang", rechts: s == .alles ? "alle Fahrten" : "letzte \(s == .wochen6 ? "6 Wochen" : s == .monate3 ? "3 Monate" : "12 Monate")", pfeil: true)
+          HStack(alignment: .top, spacing: 8) {
+            ForEach(Mass.allCases, id: \.self) { a in
+              let x = a.von(neu), y = a.von(alt), d = y > 0 ? runde((x / y - 1) * 100) : 0
+              VStack(alignment: .leading, spacing: 3) {
+                Kennwert(zahl: a.text(x), einheit: a.einheit, schild: a.name, pt: 28)
+                if s != .alles && y > 0 { Text(d == 0 ? "wie davor" : "\(wandel(d)) %").font(.manrope(14, .bold)).foregroundStyle(d > 0 ? Farbe.gut : Farbe.fg2) }
+              }
+            }
+          }
+          Text("Im Schnitt \(fmt(neu.km / w)) km und \(stunden(neu.sek / w)) h je Woche").font(.manrope(15, .semibold)).foregroundStyle(Farbe.fg2)
+        }.contentShape(Rectangle())
+      }
+    }.buttonStyle(Griff())
   }
 }
 /* Die drei Maße nebeneinander: Antippen baut das Gebirge um */
