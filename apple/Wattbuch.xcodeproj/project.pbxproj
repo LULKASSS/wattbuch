@@ -199,6 +199,8 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Wattbuch verbindet sich per Bluetooth mit Rollentrainer, Pulsgurt und Trittfrequenzsensor.";
+				"INFOPLIST_KEY_NSHealthShareUsageDescription[sdk=iphone*]" = "Wattbuch liest Schlaf, HRV, Ruhepuls, VO2max, Gewicht, Schritte, Puls und Radfahrten und wertet sie neben deinen Fahrten aus. Die Werte bleiben auf diesem iPhone.";
+				"INFOPLIST_KEY_NSHealthUpdateUsageDescription[sdk=iphone*]" = "Wattbuch liest nur und schreibt nichts nach Health.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
@@ -227,6 +229,8 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Wattbuch verbindet sich per Bluetooth mit Rollentrainer, Pulsgurt und Trittfrequenzsensor.";
+				"INFOPLIST_KEY_NSHealthShareUsageDescription[sdk=iphone*]" = "Wattbuch liest Schlaf, HRV, Ruhepuls, VO2max, Gewicht, Schritte, Puls und Radfahrten und wertet sie neben deinen Fahrten aus. Die Werte bleiben auf diesem iPhone.";
+				"INFOPLIST_KEY_NSHealthUpdateUsageDescription[sdk=iphone*]" = "Wattbuch liest nur und schreibt nichts nach Health.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";

@@ -38,14 +38,27 @@ import WattbuchFunk
   @ObservationIgnored private let ruhe = ProcessInfo.processInfo.arguments.contains("-ruhe")   // simulierte Rolle tritt in der Lobby nicht los
   let geraete: Geraete?
   let ecke = Ecke()
+  /* Ecke am Fernseher: immer (wartet auch auf den ersten Tritt) oder nur, solange eine Fahrt läuft. Nur auf diesem Gerät gemerkt. */
+  var eckeImmer = UserDefaults.standard.object(forKey: "eckeImmer") as? Bool ?? true { didSet { UserDefaults.standard.set(eckeImmer, forKey: "eckeImmer") } }
   let strava: Strava
   #if os(iOS)
-  let garmin: Garmin
+  let garmin: Garmin, health: Health
   /* Für die Auswertung am iPhone: eigene Fahrten und die Radfahrten, die es nur bei Garmin gibt (neueste zuerst), und zu
      jeder Fahrt, was Garmin darüber weiß. Plan, Saison und FTP rechnen weiter nur mit `fahrten`: Die kennt auch der Fernseher. */
   private(set) var alle: [FahrtKurz] = []
   private(set) var garminZu: [String: GarminFahrt] = [:]
+  /* Garmin und Health zusammen, Tag für Tag */
+  private(set) var koerper = GarminBuch()
+  /* Fitness ab morgen, wenn alles nach Plan läuft (leer ohne Saison) */
+  private(set) var voraus: [Double] = []
   private(set) var auffaelliges: [Auffaellig] = []
+  /* Maximalpuls für die Pulszonen: von Hand gesetzt, sonst der höchste gemessene. Nur auf diesem iPhone gemerkt. */
+  private(set) var maxPulsGemessen: Double?
+  var maxPulsHand: Double? = UserDefaults.standard.object(forKey: "maxPuls") as? Double { didSet { UserDefaults.standard.set(maxPulsHand, forKey: "maxPuls"); werteAus() } }
+  var maxPuls: Double { maxPulsHand ?? maxPulsGemessen ?? 190 }
+  /* Fahrten aus Garmin oder Health, die hier nicht mehr auftauchen sollen */
+  @ObservationIgnored private var ausgeblendet = Set(UserDefaults.standard.stringArray(forKey: "ausgeblendet") ?? []) { didSet { UserDefaults.standard.set(ausgeblendet.sorted(), forKey: "ausgeblendet") } }
+  @ObservationIgnored private var healthZu: [String: String] = [:]
   private(set) var bereit: Bereitschaft?
   #endif
   @ObservationIgnored private var bildNr = 0
@@ -86,7 +99,7 @@ import WattbuchFunk
     let sp = speicher
     strava = Strava(ordner: speicher.ordner, fahrt: { sp.fahrt($0) })
     #if os(iOS)
-    garmin = Garmin(ordner: speicher.ordner, sim: sim)
+    garmin = Garmin(ordner: speicher.ordner, sim: sim); health = Health(sim: sim)
     #endif
     var strecken = speicher.strecken()
     if strecken.isEmpty { strecken = GEN_START.map { erzeuge($0.0, seed: $0.1) }; strecken.forEach(speicher.streckeSpeichern) }   // erster Start: drei erzeugte Runden
@@ -113,13 +126,18 @@ import WattbuchFunk
     #if DEBUG && os(iOS)
     if sim && ProcessInfo.processInfo.arguments.contains("-beispiel") { beispielFahrten(speicher, runden: runden); if saison == nil && !ProcessInfo.processInfo.arguments.contains("-ohnesaison") { saison = beispielSaison(); speicher.saisonSpeichern(saison) } }
     #endif
+    #if DEBUG && os(tvOS)
+    if sim && ProcessInfo.processInfo.arguments.contains("-beispiel") { fernBeispiel(speicher, runden: runden); if saison == nil && !ProcessInfo.processInfo.arguments.contains("-ohnesaison") { saison = fernSaison(); speicher.saisonSpeichern(saison) } }
+    #endif
     ladeBuch()
     #if os(iOS)
     #if DEBUG
     if sim && ProcessInfo.processInfo.arguments.contains("-beispiel") && !ProcessInfo.processInfo.arguments.contains("-ohnegarmin") { garmin.beispiel(beispielGarmin(fahrten, heute: tagNr(Date()))) }
+    if sim && ProcessInfo.processInfo.arguments.contains("-health") { health.beispiel(beispielGarmin(fahrten, heute: tagNr(Date())).tage.mapValues { var g = $0; g.bbHoch = nil; g.bbTief = nil; g.stress = nil; g.schlafNote = nil; g.hrvTief = nil; g.hrvHoch = nil; return g }) }
     #endif
-    garmin.geaendert = { [weak self] in self?.werteAus() }
-    werteAus(); garmin.hole()
+    garmin.geaendert = { [weak self] in self?.werteAus() }; health.geaendert = garmin.geaendert
+    health.ohnePuls = { [weak self] in self?.alle.filter { $0.pulsBild.isEmpty && $0.pulsFertig.isEmpty } ?? [] }
+    werteAus(); garmin.hole(); health.hole()
     #endif
     waehleFrei()
     geraete?.starte()
@@ -148,7 +166,7 @@ import WattbuchFunk
     if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; rechnePlan(); gleicheAb(); holeRouten() } }   // in der Lobby alle fünf Minuten nachsehen
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
-    if Modell.faehrt && ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); ecke.setze(z.geraete[.rolle] == .an, gemerkt: sim || geraete?.gemerkt[.rolle] != nil) }
+    if Modell.faehrt && ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); let soll = eckeImmer || z.phase == .ride || z.phase == .count; ecke.setze(soll && z.geraete[.rolle] == .an, gemerkt: soll && (sim || geraete?.gemerkt[.rolle] != nil)) }
     #if canImport(UIKit)
     let wach = z.phase == .ride || z.phase == .count
     if UIApplication.shared.isIdleTimerDisabled != wach { UIApplication.shared.isIdleTimerDisabled = wach }   // kein Bildschirmschoner in der Fahrt
@@ -243,16 +261,24 @@ import WattbuchFunk
     }
   }
   #if os(iOS)
-  /* Garmin dazulegen und ablesen, wie bereit man heute ist und was auffällt */
+  /* Garmin und Health dazulegen und ablesen, wie bereit man heute ist und was auffällt */
   func werteAus() {
-    let heute = tagNr(Date()), v = verbinde(fahrten, garmin.buch.fahrten, ftp: werte.ftp)
-    alle = v.alle; garminZu = v.zu
-    bereit = bereitschaft(garmin.buch.tage, heute: heute, form: alle.isEmpty ? nil : form(alle, heute: heute, tage: 1).form)
-    auffaelliges = auffaellig(alle, garmin.buch.tage, heute: heute)
+    let heute = tagNr(Date()), v = verbinde(fahrten, garmin.buch.fahrten.filter { !ausgeblendet.contains($0.id) }, ftp: werte.ftp)
+    let h = verbinde(v.alle, health.fahrten.filter { !ausgeblendet.contains($0.id) }, ftp: werte.ftp)
+    func mit(_ p: Double) -> [FahrtKurz] { h.alle.map { f in health.puls[f.id].flatMap { $0.isEmpty ? nil : mitPuls(f, $0, maxPuls: p) } ?? f } }
+    maxPulsGemessen = WattbuchKern.maxPuls(mit(190)); alle = mit(maxPuls)
+    garminZu = v.zu.merging(h.zu.filter { $0.key.hasPrefix("hk") }) { a, _ in a }; healthZu = h.zu.mapValues(\.id); koerper = mische(garmin.buch, health.tage)
+    bereit = bereitschaft(koerper.tage, heute: heute, form: alle.isEmpty ? nil : form(alle, heute: heute, tage: 1).form)
+    auffaelliges = auffaellig(alle, koerper.tage, heute: heute); rechneVoraus()
   }
+  private func rechneVoraus() { voraus = saison.map { fitnessVoraus($0, alle, heute: tagNr(Date()), ftp: werte.ftp, tage: 28) } ?? [] }
+  func blendeAus(_ id: String) { ausgeblendet.insert(id); werteAus() }
   #endif
   func rechnePlan() {
     plan = saison.flatMap { s in let p = tagesplan(s, fahrten, heute: tagNr(Date()), ftp: werte.ftp, mitTest: true); return p.vorbei ? nil : p }
+    #if os(iOS)
+    rechneVoraus()
+    #endif
   }
   /* Was der Coach heute als Niveau nimmt: mit Saison die Leistung des Tages (wie am Mac), sonst rechnet das Fahrwerk selbst */
   private var tagBasis: Double? { plan.flatMap { $0.art == .test ? nil : $0.watt } }
@@ -272,7 +298,7 @@ import WattbuchFunk
   struct FahrtBlick { var d: FahrtDetail; var zonen: [Double]; var bahn: Bahn?; var ueber: [Double?]; var rolle: Bool; var strava: Bool
     /* für die Kurven, die man abfahren kann: gleich viele Stützstellen je Reihe, Schritt in Sekunden */
     var schritt = 1.0; var watt: [Double] = []; var puls: [Double] = []; var kadenz: [Double] = []; var hoehe: [Double] = []; var reserve: [Double] = []
-    var beste: [(dauer: Int, von: Int, watt: Double)] = []; var kurve: [Double?] = []; var entkopplung: Double?; var effizienz: Double?
+    var beste: [(dauer: Int, von: Int, watt: Double)] = []; var kurve: [Double?] = [];
   }
   func fahrtBlick(_ id: String) -> FahrtBlick? {
     guard let r = speicher.fahrt(id) else { return nil }
@@ -289,7 +315,6 @@ import WattbuchFunk
     if !p.isEmpty {
       f.reserve = duenn(reserveKurve(p, ftp: d.ftp).map { $0 * 100 })
       f.beste = ([5] + DAUERN).compactMap { s in bestesStueck(p, s).map { (s, $0.von, $0.watt) } }; f.kurve = bestesJe(p)
-      f.entkopplung = entkopplung(p, r.hr); f.effizienz = effizienz(kurz(r, ftpJetzt: werte.ftp))
     }
     return f
   }
@@ -318,6 +343,9 @@ import WattbuchFunk
   /* Löschen (in der Oberfläche zwei Tipps): hier weg, für die anderen Geräte als gelöscht markiert; bei Strava bleibt die Fahrt */
   func loescheFahrt(_ id: String) {
     if id.hasPrefix("sv") { var st = routenStand; if !st.weg.contains(id) { st.weg.append(id); routenStand = st } }   // kommt von Strava nicht wieder
+    #if os(iOS)
+    for x in [garminZu[id]?.id, healthZu[id]].compactMap({ $0 }) { ausgeblendet.insert(x) }   // sonst käme sie von Garmin oder Health gleich wieder
+    #endif
     let n = speicher.fahrtLoeschen(id); ladeBuch()
     if let a = abgleich { Task { await a.loesche(n); gleicheAb() } }
   }

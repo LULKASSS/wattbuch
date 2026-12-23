@@ -59,47 +59,63 @@ public func bestesStueck(_ p: [Double], _ d: Int) -> (von: Int, watt: Double)? {
   return (von, runde(best / Double(d)))
 }
 
-/* ---------- Effizienz: gewichtete Leistung je Herzschlag ---------- */
-/* Zählt ab 20 Minuten mit Puls. Steigt sie über Wochen, bringt derselbe Puls mehr Watt. */
-public func effizienz(_ f: FahrtKurz) -> Double? {
-  guard f.zeit >= 1200, let n = f.np, let h = f.hr, h >= 80, n > 0 else { return nil }
-  return n / h
+/* ---------- Puls ---------- */
+/* Fünf Zonen nach dem Maximalpuls, wie Garmin sie vorgibt (50, 60, 70, 80, 90 %); was darunter liegt, zählt zur ersten */
+public let PULSZONEN: [(name: String, ab: Double)] = [("Aufwärmen", 0.5), ("Leicht", 0.6), ("Aerob", 0.7), ("Schwelle", 0.8), ("Maximum", 0.9)]
+public let PULS_AB = 60, PULS_BIS = 220
+/* Wie lange welcher Puls: Sekunden je Schlag von PULS_AB bis PULS_BIS. So lassen sich die Zonen für jeden Maximalpuls
+   ablesen, ohne die Fahrt neu zu lesen. */
+public func pulsBild(_ werte: [(puls: Double, sek: Double)]) -> [Float] {
+  var out = [Float](repeating: 0, count: PULS_BIS - PULS_AB + 1)
+  for w in werte where w.puls > 30 && w.sek > 0 { out[Int(clamp(w.puls.rounded(), Double(PULS_AB), Double(PULS_BIS))) - PULS_AB] += Float(w.sek) }
+  return out
 }
-/* Wie weit Puls und Leistung in der zweiten Hälfte auseinanderlaufen, in Prozent; unter 5 gilt als ausdauernd.
-   Die ersten fünf Minuten zählen nicht, unter 30 Minuten gibt es keinen Wert. */
-public func entkopplung(_ p: [Double], _ hr: [Double]?) -> Double? {
-  guard let hr, min(p.count, hr.count) >= 1800 + 300 else { return nil }
-  let n = min(p.count, hr.count), m = 300 + (n - 300) / 2
-  func teil(_ r: Range<Int>) -> Double? {
-    let h = hr[r].filter { $0 > 60 }; guard Double(h.count) > Double(r.count) * 0.8, let x = mittel(h) else { return nil }
-    return gewichtet(Array(p[r])) / x
-  }
-  guard let a = teil(300..<m), let b = teil(m..<n), a > 0 else { return nil }
-  return (a - b) / a * 100
+/* Einzelne Messungen (Sekunde ab Beginn, Puls) als Bild: Jede gilt bis zur nächsten, höchstens zwei Minuten. Deckt das
+   nicht wenigstens die halbe Fahrt, gibt es keins. */
+public func pulsBild(messungen: [(sek: Double, puls: Double)], dauer: Double) -> [Float]? {
+  let m = messungen.filter { $0.sek >= 0 && $0.sek < dauer }.sorted { $0.sek < $1.sek }; guard m.count > 1 else { return nil }
+  let w = m.indices.map { i in (puls: m[i].puls, sek: min(120, (i + 1 < m.count ? m[i + 1].sek : dauer) - m[i].sek)) }
+  return w.reduce(0) { $0 + $1.sek } >= dauer / 2 ? pulsBild(w) : nil
 }
-/* Schnitt der letzten vier Wochen gegen die vier davor, in Prozent; braucht je zwei Fahrten */
-public func effizienzTrend(_ fahrten: [FahrtKurz], heute: Int, _ kal: Calendar = .current) -> Double? {
-  func im(_ a: Int, _ b: Int) -> [Double] { fahrten.filter { let t = tagVon($0, kal); return t > a && t <= b }.compactMap(effizienz) }
-  let neu = im(heute - 28, heute), alt = im(heute - 56, heute - 28)
-  guard neu.count >= 2, alt.count >= 2, let a = mittel(alt), let b = mittel(neu), a > 0 else { return nil }
-  return (b / a - 1) * 100
+public func pulsMittel(_ b: [Float]) -> Double? {
+  let s = b.reduce(0, +); guard s > 0 else { return nil }
+  return b.indices.reduce(0.0) { $0 + Double(b[$1]) * Double(PULS_AB + $1) } / Double(s)
 }
+/* Sekunden je Pulszone: aus dem eigenen Bild, sonst was Garmin nennt; leer, wo es keinen Puls gibt */
+public func pulsZonen(_ f: FahrtKurz, maxPuls: Double) -> [Double] {
+  guard !f.pulsBild.isEmpty, maxPuls > 0 else { return f.pulsFertig.count == PULSZONEN.count ? f.pulsFertig : [] }
+  var out = [Double](repeating: 0, count: PULSZONEN.count)
+  for (i, s) in f.pulsBild.enumerated() where s > 0 { let a = Double(PULS_AB + i) / maxPuls; out[PULSZONEN.lastIndex { a >= $0.ab } ?? 0] += Double(s) }
+  return out
+}
+/* Der höchste Puls aus allen Fahrten; darunter (ab 150) glaubwürdig, darüber (über 215) ein Messfehler */
+public func maxPuls(_ fahrten: [FahrtKurz]) -> Double? { fahrten.compactMap(\.hrMax).filter { $0 >= 150 && $0 <= 215 }.max() }
 
 /* ---------- Intensität je Woche ---------- */
-/* locker = Erholung und Grundlage, mittel = Tempo und Schwelle, hart = VO2 und Spitze; in Sekunden */
-public struct ZonenWoche: Sendable, Equatable, Identifiable {
-  public var mo: Int, locker = 0.0, mittel = 0.0, hart = 0.0
-  public var id: Int { mo }
-  public var summe: Double { locker + mittel + hart }
-}
-public func zonenWochen(_ fahrten: [FahrtKurz], heute: Int, n: Int, _ kal: Calendar = .current) -> [ZonenWoche] {
-  var out = (0..<n).map { ZonenWoche(mo: montag(heute) - 7 * (n - 1 - $0)) }
-  for f in fahrten where f.zonen.count == ZONEN.count {
-    let k = (montag(tagVon(f, kal)) - out[0].mo) / 7
-    guard montag(tagVon(f, kal)) >= out[0].mo, out.indices.contains(k) else { continue }
-    out[k].locker += f.zonen[0] + f.zonen[1]; out[k].mittel += f.zonen[2] + f.zonen[3]; out[k].hart += f.zonen[4] + f.zonen[5]
+public struct ZonenWoche: Sendable, Equatable, Identifiable { public var mo: Int, sek: [Double]; public var id: Int { mo }; public var summe: Double { sek.reduce(0, +) } }
+/* Zeit in den Zonen Woche für Woche; `zonen` liest sie aus einer Fahrt (Watt oder Puls), leer = zählt nicht */
+public func zonenWochen(_ fahrten: [FahrtKurz], heute: Int, n: Int, stufen: Int, _ kal: Calendar = .current, zonen: (FahrtKurz) -> [Double]) -> [ZonenWoche] {
+  var out = (0..<n).map { ZonenWoche(mo: montag(heute) - 7 * (n - 1 - $0), sek: [Double](repeating: 0, count: stufen)) }
+  for f in fahrten {
+    let mo = montag(tagVon(f, kal)); guard mo >= out[0].mo, mo <= out[n - 1].mo else { continue }
+    let z = zonen(f); if z.count == stufen { for i in z.indices { out[(mo - out[0].mo) / 7].sek[i] += z[i] } }
   }
   return out
+}
+/* Wie die Zeit verteilt ist, in einem Wort: locker (Watt bis 75 % der FTP, Puls unter 80 %), mittel, hart */
+public struct Verteilung: Sendable, Equatable {
+  public var locker: Double, mittel: Double, hart: Double   // Anteile 0…1
+  public init?(_ z: [Double]) {
+    let s = z.reduce(0, +); guard s > 0, z.count == ZONEN.count || z.count == PULSZONEN.count else { return nil }
+    if z.count == ZONEN.count { locker = (z[0] + z[1]) / s; mittel = (z[2] + z[3]) / s; hart = (z[4] + z[5]) / s }
+    else { locker = (z[0] + z[1] + z[2]) / s; mittel = z[3] / s; hart = z[4] / s }
+  }
+  public var wort: String {
+    if hart >= 0.25 { return "Viel hart" }
+    if mittel >= 0.4 { return "Viel Tempo" }
+    if locker >= 0.9 { return "Fast nur locker" }
+    return hart > mittel ? "Locker und hart" : locker >= 0.7 ? "Viel Grundlage" : "Gemischt"
+  }
 }
 
 /* ---------- Zeitraum gegen den davor ---------- */
@@ -108,6 +124,14 @@ public func summe(_ fahrten: [FahrtKurz], von: Int, bis: Int, _ kal: Calendar = 
   var s = Summe()
   for f in fahrten { let t = tagVon(f, kal); if t >= von && t <= bis { s.n += 1; s.km += f.km; s.sek += f.zeit; s.hm += f.hm; s.punkte += f.tss } }
   return s
+}
+
+/* Aufgelaufen Tag für Tag, vom ersten bis zum letzten Tag des Zeitraums */
+public func aufgelaufen(_ fahrten: [FahrtKurz], von: Int, bis: Int, _ kal: Calendar = .current, wert: (FahrtKurz) -> Double) -> [Double] {
+  guard bis >= von else { return [] }
+  var je = [Double](repeating: 0, count: bis - von + 1), s = 0.0
+  for f in fahrten { let t = tagVon(f, kal); if t >= von && t <= bis { je[t - von] += wert(f) } }
+  return je.map { s += $0; return s }
 }
 
 /* ---------- Tageswerte (Garmin) über die Zeit ---------- */
@@ -163,7 +187,7 @@ public func bereitschaft(_ tage: [Int: GarminTag], heute: Int, form: Double?) ->
 /* ---------- Was auffällt ----------
    Kurze Sätze aus festen Regeln, das Wichtigste zuerst. gut = nil heißt weder gut noch schlecht. */
 public struct Auffaellig: Sendable, Equatable, Identifiable {
-  public enum Ziel: String, Sendable { case kurve, fitness, effizienz, hrv, puls, schlaf, vo2 }
+  public enum Ziel: String, Sendable { case kurve, fitness, hrv, puls, schlaf, vo2 }
   public var text: String, wert: String, gut: Bool, ziel: Ziel
   public var id: String { ziel.rawValue }
 }
@@ -185,7 +209,6 @@ public func auffaellig(_ fahrten: [FahrtKurz], _ tage: [Int: GarminTag], heute: 
   let neu = beste(heute - 13, heute), davor = beste(heute - 97, heute - 14), je = beste(-1_000_000, heute - 14)
   let plus = DAUERN.indices.compactMap { i -> (Int, Double)? in if let a = neu[i], let b = davor[i], a >= b * 1.02 { return (i, a / b) }; return nil }
   if let (i, _) = plus.max(by: { $0.1 < $1.1 }) { out.append(.init(text: (neu[i] ?? 0) > (je[i] ?? 0) ? "\(dauerText(DAUERN[i])) so stark wie nie" : "Stärkste \(dauerText(DAUERN[i])) seit 12 Wochen", wert: "\(fmt(neu[i]!)) W", gut: true, ziel: .kurve)) }
-  if let e = effizienzTrend(fahrten, heute: heute, kal), abs(e) >= 3 { out.append(.init(text: e > 0 ? "Mehr Watt je Herzschlag" : "Weniger Watt je Herzschlag", wert: "\(e > 0 ? "+" : "−")\(fmt(abs(e))) %", gut: e > 0, ziel: .effizienz)) }
   if let a = (heute - 13...heute).reversed().compactMap({ tage[$0]?.vo2 }).first, let b = (heute - 104...heute - 76).reversed().compactMap({ tage[$0]?.vo2 }).first, abs(a - b) >= 1 {
     out.append(.init(text: a > b ? "VO2max gestiegen" : "VO2max gesunken", wert: "\(a > b ? "+" : "−")\(fmt(abs(a - b), 1))", gut: a > b, ziel: .vo2))
   }

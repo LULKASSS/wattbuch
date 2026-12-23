@@ -24,7 +24,7 @@ import WattbuchKern
   init(ordner: URL, sim: Bool) {
     datei = ordner.appendingPathComponent("garmin.json"); self.sim = sim
     guard !sim else { return }
-    if let d = try? Data(contentsOf: datei), let b = try? JSONDecoder().decode(GarminBuch.self, from: d) { buch = b }
+    if let d = try? Data(contentsOf: datei), var b = try? JSONDecoder().decode(GarminBuch.self, from: d) { b.auffrischen(); buch = b }
     if let k = Self.lies() { abruf = Self.neu(k); verbunden = true; stand = .da }
   }
   private static func neu(_ schluessel: String) -> GarminAbruf {
@@ -87,11 +87,11 @@ import WattbuchKern
       leer = t.isEmpty ? leer + 1 : 0
       buch.nimm(tage: t); buch.ab = leer >= 2 ? grenze : von; sichern()   // acht Wochen nichts: davor gab es die Uhr nicht
     }
-    var ab = buch.alleFahrten ? nil : Optional(max(0, buch.fahrten.count / 50 * 50))
+    var ab = buch.alleFahrten ? nil : Optional(buch.weiterAb ?? max(0, buch.fahrten.count / 50 * 50))
     while let x = ab {
       let (l, ende) = try await a.fahrten(ab: x); try Task.checkCancellation()
       buch.nimm(fahrten: l)
-      if ende || (l.last.map { tagNr($0.start) < heute - 3 * 365 } ?? false) || x > 3000 { buch.alleFahrten = true; ab = nil } else { ab = x + 50 }
+      if ende || (l.last.map { tagNr($0.start) < heute - 3 * 365 } ?? false) || x > 3000 { buch.alleFahrten = true; buch.weiterAb = nil; ab = nil } else { ab = x + 50; buch.weiterAb = ab }
       sichern()
     }
   }
@@ -138,7 +138,7 @@ func beispielGarmin(_ fahrten: [FahrtKurz], heute: Int) -> GarminBuch {
   }
   for (i, f) in fahrten.enumerated() where i % 5 != 4 {
     let hz = [0.12, 0.38, 0.30, 0.15, 0.05].map { ($0 * f.zeit).rounded() }
-    b.fahrten.append(GarminFahrt(id: "ga\(i)", start: f.start, name: f.name, sport: f.rolle ? "indoor_cycling" : "road_biking", rad: true, rolle: f.rolle, zeit: f.zeit, km: f.km, hm: f.hm, hr: f.hr, hrMax: 178, watt: f.avgW, np: f.np, kadenz: 86, kcal: (f.zeit / 6).rounded(),
+    b.fahrten.append(GarminFahrt(id: "ga\(i)", start: f.start, name: f.name, sport: f.rolle ? "indoor_cycling" : "road_biking", rad: true, rolle: f.rolle, zeit: f.zeit, km: f.km, hm: f.hm, hr: f.hr, hrMax: 178, watt: f.avgW, wattMax: 640 + (z(i, 4) * 180).rounded(), np: f.np, kadenz: 86, kcal: (f.zeit / 6).rounded(),
       last: (f.tss * 1.7).rounded(), te: 2.4 + z(i, 1) * 1.8, teAnaerob: z(i, 2) * 2.4, wirkung: ["TEMPO", "AEROBIC_BASE", "LACTATE_THRESHOLD", "VO2MAX"][i % 4], bb: -(8 + z(i, 3) * 14).rounded(), vo2: 52, links: 49.4, b20: f.b20, bestes: f.bestes, zonen: f.zonen, pulsZonen: hz))
   }
   /* ältere Ausfahrten, die es nur bei Garmin gibt */

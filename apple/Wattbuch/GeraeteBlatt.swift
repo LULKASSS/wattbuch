@@ -17,7 +17,7 @@ extension View {
   }
 }
 
-private let titel: [GeraetArt: String] = [.rolle: "Rolle", .leistung: "Powermeter", .puls: "Puls", .kadenz: "Kadenz"]
+let geraetName: [GeraetArt: String] = [.rolle: "Rolle", .leistung: "Powermeter", .puls: "Puls", .kadenz: "Kadenz"]
 
 extension Modell {
   /* Was die Oberfläche als Stand zeigt: Kadenz ist auch da, wenn die Rolle sie liefert */
@@ -31,6 +31,7 @@ extension Modell {
   var arten: [GeraetArt] { GeraetArt.allCases.filter { $0 != .leistung || geraete?.gemerkt[.leistung] != nil || z.geraete[.leistung] == .an } }
 }
 
+#if os(iOS)   // am Fernseher: FernseherEinstellungen.swift
 /* Die Geräte als Knopf neben „Losfahren“: je Gerät ein Punkt (grün verbunden, bernstein gesucht) */
 struct GeraeteZeile: View {
   @Environment(Modell.self) private var m
@@ -41,7 +42,7 @@ struct GeraeteZeile: View {
         let s = m.zeigt(a)
         HStack(spacing: h * 0.009) {
           Circle().fill(s == .an ? Farbe.gut : s == .sucht ? Farbe.bernstein : Farbe.linie).frame(width: h * 0.014, height: h * 0.014)
-          Text(titel[a]!).font(.manrope(h * 0.024, .semibold))
+          Text(geraetName[a]!).font(.manrope(h * 0.024, .semibold))
         }
       }
     }
@@ -59,7 +60,7 @@ struct GeraeteBlatt: View {
         ForEach(GeraetArt.allCases, id: \.self) { a in
           let an = m.zeigt(a) == .an
           VStack(alignment: .leading, spacing: h * 0.014) {
-            Text(titel[a]!).schild(h * 0.02)
+            Text(geraetName[a]!).schild(h * 0.02)
             if let gem = m.geraete?.gemerkt[a] {
               /* Ruht = gemerkt, aber das Apple TV hat keinen Platz mehr (Rolle und Powermeter gehen vor) */
               let ruht = m.geraete?.ruht.contains(a) == true && !an
@@ -101,3 +102,4 @@ struct GeraeteBlatt: View {
     .onDisappear { m.geraete?.wahl(offen: false) }
   }
 }
+#endif

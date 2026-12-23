@@ -27,12 +27,12 @@ public struct GarminFahrt: Codable, Sendable, Equatable, Identifiable {
   public var id: String, start: String, name: String, sport: String
   public var rad: Bool, rolle: Bool
   public var zeit: Double, km: Double, hm: Double
-  public var hr: Double?, hrMax: Double?, watt: Double?, np: Double?, kadenz: Double?, kcal: Double?
+  public var hr: Double?, hrMax: Double?, watt: Double?, wattMax: Double?, np: Double?, kadenz: Double?, kcal: Double?
   public var last: Double?, te: Double?, teAnaerob: Double?, wirkung: String?   // Trainingslast und Trainingseffekt
   public var bb: Double?, vo2: Double?, links: Double?                        // Body Battery ±, Anteil des linken Beins in Prozent
   public var b20: Double?, bestes: [Double?], zonen: [Double], pulsZonen: [Double]
-  public init(id: String, start: String, name: String, sport: String, rad: Bool, rolle: Bool, zeit: Double, km: Double, hm: Double, hr: Double? = nil, hrMax: Double? = nil, watt: Double? = nil, np: Double? = nil, kadenz: Double? = nil, kcal: Double? = nil, last: Double? = nil, te: Double? = nil, teAnaerob: Double? = nil, wirkung: String? = nil, bb: Double? = nil, vo2: Double? = nil, links: Double? = nil, b20: Double? = nil, bestes: [Double?], zonen: [Double], pulsZonen: [Double]) {
-    self.id = id; self.start = start; self.name = name; self.sport = sport; self.rad = rad; self.rolle = rolle; self.zeit = zeit; self.km = km; self.hm = hm; self.hr = hr; self.hrMax = hrMax; self.watt = watt; self.np = np; self.kadenz = kadenz; self.kcal = kcal; self.last = last; self.te = te; self.teAnaerob = teAnaerob; self.wirkung = wirkung; self.bb = bb; self.vo2 = vo2; self.links = links; self.b20 = b20; self.bestes = bestes; self.zonen = zonen; self.pulsZonen = pulsZonen
+  public init(id: String, start: String, name: String, sport: String, rad: Bool, rolle: Bool, zeit: Double, km: Double, hm: Double, hr: Double? = nil, hrMax: Double? = nil, watt: Double? = nil, wattMax: Double? = nil, np: Double? = nil, kadenz: Double? = nil, kcal: Double? = nil, last: Double? = nil, te: Double? = nil, teAnaerob: Double? = nil, wirkung: String? = nil, bb: Double? = nil, vo2: Double? = nil, links: Double? = nil, b20: Double? = nil, bestes: [Double?], zonen: [Double], pulsZonen: [Double]) {
+    self.id = id; self.start = start; self.name = name; self.sport = sport; self.rad = rad; self.rolle = rolle; self.zeit = zeit; self.km = km; self.hm = hm; self.hr = hr; self.hrMax = hrMax; self.watt = watt; self.wattMax = wattMax; self.np = np; self.kadenz = kadenz; self.kcal = kcal; self.last = last; self.te = te; self.teAnaerob = teAnaerob; self.wirkung = wirkung; self.bb = bb; self.vo2 = vo2; self.links = links; self.b20 = b20; self.bestes = bestes; self.zonen = zonen; self.pulsZonen = pulsZonen
   }
 }
 public struct GarminBuch: Codable, Sendable, Equatable {
@@ -41,7 +41,12 @@ public struct GarminBuch: Codable, Sendable, Equatable {
   public var ab: Int?                // so weit zurück sind die Tage schon geholt
   public var bis: Int?               // und bis zu diesem Tag
   public var alleFahrten = false     // die Liste der Aktivitäten ist einmal ganz durch
-  public init() {}
+  public var weiterAb: Int?          // sonst: ab dieser Stelle der Liste geht es weiter
+  public var stand: Int?             // was beim Holen gelesen wurde; kommt ein Feld dazu, geht die Liste noch einmal durch
+  public static let jetzt = 2
+  public init() { stand = Self.jetzt }
+  /* Aus einer älteren Fassung: alles behalten, die Aktivitäten aber noch einmal von vorn lesen */
+  public mutating func auffrischen() { if stand != Self.jetzt { stand = Self.jetzt; alleFahrten = false; weiterAb = 0 } }
   public mutating func nimm(tage neu: [Int: GarminTag]) { for (t, g) in neu { tage[t, default: GarminTag()].nimm(g) } }
   public mutating func nimm(fahrten neu: [GarminFahrt]) {
     let ids = Set(neu.map(\.id)); fahrten = (fahrten.filter { !ids.contains($0.id) } + neu).sorted { $0.start > $1.start }
@@ -125,7 +130,7 @@ public enum GarminLesen {
       let pz = (1...7).map { z(e["powerTimeInZone_\($0)"]) ?? 0 }, hz = (1...5).map { z(e["hrTimeInZone_\($0)"]) ?? 0 }
       return GarminFahrt(id: "ga" + id, start: isoText(start), name: name, sport: sport, rad: raeder.contains(sport), rolle: rollen.contains(sport),
         zeit: runde(plus(e["movingDuration"]) ?? dauer), km: (z(e["distance"]) ?? 0) / 1000, hm: runde(z(e["elevationGain"]) ?? 0),
-        hr: plus(e["averageHR"]).map(runde), hrMax: plus(e["maxHR"]).map(runde), watt: plus(e["avgPower"]).map(runde), np: plus(e["normPower"]).map(runde),
+        hr: plus(e["averageHR"]).map(runde), hrMax: plus(e["maxHR"]).map(runde), watt: plus(e["avgPower"]).map(runde), wattMax: plus(e["maxPower"]).map(runde), np: plus(e["normPower"]).map(runde),
         kadenz: plus(e["averageBikingCadenceInRevPerMinute"]).map(runde), kcal: plus(e["calories"]).map(runde),
         last: plus(e["activityTrainingLoad"]).map(runde), te: plus(e["aerobicTrainingEffect"]), teAnaerob: plus(e["anaerobicTrainingEffect"]), wirkung: e["trainingEffectLabel"] as? String,
         bb: z(e["differenceBodyBattery"]), vo2: plus(e["vO2MaxValue"]), links: plus(e["avgLeftBalance"]) ?? plus(e["leftBalance"]),
@@ -151,7 +156,15 @@ public func verbinde(_ eigene: [FahrtKurz], _ garmin: [GarminFahrt], ftp: Double
       let ueber = min(a + g.zeit, b + f.zeit) - max(a, b)
       return abs(a - b) <= 600 || ueber > min(g.zeit, f.zeit) * 0.5
     }
-    if let treffer { zu[treffer.0.id] = g; continue }
+    if let treffer {
+      zu[treffer.0.id] = g
+      /* was der eigenen Fahrt fehlt, kommt dazu: der Puls (am Apple TV misst ihn oft nur die Uhr) */
+      if let i = alle.firstIndex(where: { $0.id == treffer.0.id }) {
+        alle[i].hr = alle[i].hr ?? g.hr; alle[i].hrMax = alle[i].hrMax ?? g.hrMax; if alle[i].pulsBild.isEmpty && alle[i].pulsFertig.isEmpty { alle[i].pulsFertig = g.pulsZonen }
+        alle[i].spitze = alle[i].spitze ?? g.wattMax
+      }
+      continue
+    }
     if g.zeit < 300 { continue }
     let gilt = mein.last { $0.1 <= a }?.0.ftp ?? mein.first?.0.ftp ?? ftp
     alle.append(kurz(g, ftp: gilt)); zu[g.id] = g
@@ -160,11 +173,11 @@ public func verbinde(_ eigene: [FahrtKurz], _ garmin: [GarminFahrt], ftp: Double
   return (zu, alle)
 }
 /* Punkte je Stunde in den fünf Pulszonen, für Fahrten ohne Leistungsmessung (grobe Übersetzung in Punkte an der FTP) */
-private let PULSPUNKTE = [30.0, 50, 70, 95, 120]
+let PULSPUNKTE = [30.0, 50, 70, 95, 120]
 public func kurz(_ g: GarminFahrt, ftp: Double) -> FahrtKurz {
   let n = g.np ?? g.watt, tss = n.map { g.zeit * $0 * $0 / (ftp * ftp) / 36 } ?? zip(g.pulsZonen, PULSPUNKTE).reduce(0) { $0 + $1.0 / 3600 * $1.1 }
   var k = FahrtKurz(id: g.id, start: g.start, name: g.name, zeit: g.zeit, km: g.km, hm: g.hm, avgW: g.watt, tss: runde(tss), b20: g.b20, ftp: ftp, rolle: g.rolle)
-  k.np = g.np; k.hr = g.hr; k.bestes = g.bestes; k.zonen = g.zonen; k.tag = tagNr(g.start); return k
+  k.np = g.np; k.hr = g.hr; k.hrMax = g.hrMax; k.spitze = g.wattMax; k.pulsFertig = g.pulsZonen; k.bestes = g.bestes; k.zonen = g.zonen; k.tag = tagNr(g.start); return k
 }
 
 /* ---------- Abruf ---------- */

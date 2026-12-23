@@ -39,6 +39,10 @@ public struct FahrtKurz: Sendable, Equatable, Identifiable {
   /* nur Apple, für die Auswertung am iPhone: */
   public var np: Double?, hr: Double?   // gewichtete Leistung und mittlerer Puls
   public var zonen: [Double] = []       // Sekunden je Zone aus ZONEN
+  public var hrMax: Double?, spitze: Double?   // höchster Puls und höchste Leistung einer Sekunde
+  public var pulsBild: [Float] = []     // Sekunden je Pulsschlag ab PULS_AB, daraus entstehen die Pulszonen
+  public var hoehen: [Float] = []       // Höhe in 24 Stücken über die Zeit, für das Bild der Fahrt
+  public var pulsFertig: [Double] = []  // Pulszonen, wie Garmin sie nennt (nur wo es kein Bild gibt)
   public init(id: String, start: String, name: String, zeit: Double, km: Double, hm: Double, avgW: Double? = nil, tss: Double, b20: Double? = nil, ftpTest: Double? = nil, ftp: Double = 200, rolle: Bool = true) {
     self.id = id; self.start = start; self.name = name; self.zeit = zeit; self.km = km; self.hm = hm; self.avgW = avgW; self.tss = tss; self.b20 = b20; self.ftpTest = ftpTest; self.ftp = ftp; self.rolle = rolle
   }
@@ -50,8 +54,10 @@ public func kurz(_ r: Fahrt, ftpJetzt: Double = 200) -> FahrtKurz {
                    ftpTest: r.ftpTest?.ftp, ftp: r.ftp > 0 ? r.ftp : ftpJetzt, rolle: r.trainer)
   k.routeId = r.routeId; k.rev = r.rev ?? false; k.tag = tagNr(r.start)
   if n > 0 { k.bestes = bestesJe(p); k.np = runde(gewichtet(p)); k.zonen = WattbuchKern.zonen(p, ftp: k.ftp) }
-  if let h = r.hr?.filter({ $0 > 0 }), h.count > 60 { k.hr = runde(h.reduce(0, +) / Double(h.count)) }
+  k.spitze = p.max().flatMap { $0 > 0 ? runde($0) : nil }
+  if let h = r.hr?.filter({ $0 > 0 }), h.count > 60 { k.hr = runde(h.reduce(0, +) / Double(h.count)); k.hrMax = besterSchnitt(h, 5).map(runde); k.pulsBild = WattbuchKern.pulsBild(h.map { ($0, 1) }) }
   if n >= 64 { let st = n / 32; k.spur = (0..<32).map { i in runde(p[(i * st)..<((i + 1) * st)].reduce(0, +) / Double(st)) } }
+  if let a = r.alt?.compactMap({ $0 }), a.count >= 48 { let st = Double(a.count) / 24; k.hoehen = (0..<24).map { i in let t = a[Int(Double(i) * st)..<Int(Double(i + 1) * st)]; return Float(t.reduce(0, +) / Double(t.count)) } }
   return k
 }
 

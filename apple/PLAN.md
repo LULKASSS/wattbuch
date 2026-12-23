@@ -291,3 +291,10 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Ansehen: `-sim -beispiel`, dazu `-ohnegarmin`, `-seite 0…4`, `-weg kurve|belastung|effizienz|bereit|hrv|schlaf|…|<Fahrt>`.
 - Geprüft: Swift-Tests gegen ein nachgebautes Garmin, alle Seiten im iPhone-Simulator mit erfundenen Werten. **Nicht geprüft:** ein echter Schlüssel und echte Antworten von Garmin (Namen der Felder stammen aus der Beschreibung der Schnittstelle, die Schlafnote `overall` und die Namen der Radarten sind angenommen), echte Fahrten, echtes iPhone.
 - Am 23.12.2026 als Build 2612230020 fürs iPhone zu TestFlight hochgeladen (Upload angenommen, Verarbeitung bei Apple nicht abgewartet). Das Apple TV hat weiter seinen alten Build.
+
+## Neues Aussehen, Apple Health, Fernseher mit Menü, neue Fahrwelt (Wunsch von Lukas, 23.12.2026)
+- **iPhone:** alle Seiten neu gestaltet. Analyse: Umfang nach oben (km, Höhenmeter, Stunden), eigene Seite Intensität mit Puls- und Wattzonen, FTP nur als Zahl, Watt je Herzschlag weg. Apple Health liest mit (nur lesend, nichts wird gespeichert). Ansehen auch mit `-weg umfang|intensitaet`.
+- **Apple TV:** Menü oben (Fahren, Fahrten, Stand, Einstellungen), Pillen wie am iPhone, Fahrten ansehen, löschen und nochmal fahren, Saison und Coach am Fernseher einstellen. In der Fahrt steht der Tacho unten links, der Fuchs fährt rechts daneben.
+- **Welt:** komplett neu, kantig und bunt, mit Fuchs als Fahrer (Lukas will ihn erst sehen), Tageszeiten bis in die Nacht, Dörfern, Tunneln, Brücken, Viadukt mit Zug, Schafen, Publikum, Baustellen, umgestürzten Bäumen, Ballons. Kein Springen.
+- Laden: Netze gehen über `LowLevelMesh` statt `MeshDescriptor`, das Straßenraster liegt in festen Listen statt in einem Wörterbuch.
+- Geprüft: Swift-Tests, iPhone und Apple TV bauen, iPhone-Seiten und Welt im iPhone-Simulator (51 bis 60 Bilder/s vor dem Kürzen der Sicht), Seiten des Apple TV nur in einer Vorschau am Mac mit eingesetzten Standbildern der Welt. **Nicht geprüft:** Apple-TV-Simulator (Zugriff kam nicht), Bedienung mit der Fernbedienung, Bildrate, Ladezeit und Speicher auf echten Geräten, Health mit echten Daten, echte Rolle.

@@ -80,15 +80,11 @@ private func abruf(_ n: Nachbau, jetzt: Double = 1000) -> GarminAbruf { GarminAb
   #expect(kritisch([nil, nil, nil, 300, 280, nil, nil, nil]) == nil)            // zu wenige Punkte
   #expect(kritisch([200, 200, 200, 200, 200, 200, 200, 200]) == nil)            // flach: keine vollen Versuche
 }
-@Test func bestesStueckReserveUndEntkopplung() {
+@Test func bestesStueckUndReserve() {
   let p = (0..<3900).map { $0 >= 1000 && $0 < 1300 ? 300.0 : 150.0 }
   #expect(bestesStueck(p, 300)?.von == 1000 && bestesStueck(p, 300)?.watt == 300 && bestesStueck(p, 5000) == nil)
   let r = reserveKurve(p, ftp: 240)
   #expect(r[999] == 1 && abs(r[1299] - 0) < 0.001 && r[3899] > 0.9)              // 300 s × 60 W = 18 kJ: leer
-  let gleich = [Double](repeating: 180, count: 3900)
-  #expect(abs(entkopplung(gleich, gleich.map { _ in 140 })!) < 0.001)
-  #expect(entkopplung(gleich, (0..<3900).map { $0 < 2100 ? 140 : 154 })! > 8)
-  #expect(entkopplung(Array(gleich.prefix(1500)), Array(gleich.prefix(1500))) == nil)
 }
 @Test func formVerlaufRechnetWieForm() {
   let heute = tagAus("2026-12-22"), f = (0..<40).map { i in rad("r\(i)", isoTag(heute - i * 3) + "T12:00:00.000Z", tss: 40 + Double(i)) }
@@ -96,16 +92,57 @@ private func abruf(_ n: Nachbau, jetzt: Double = 1000) -> GarminAbruf { GarminAb
   #expect(abs(v.last!.fitness - alt.fitness) < 0.0001 && abs(v.last!.form - alt.form) < 0.0001 && v.count == 90)
   let s = summe(f, von: heute - 27, bis: heute); #expect(s.n == 10 && s.km == 300)
 }
-@Test func zonenWochenUndEffizienz() {
+@Test func zonenJeWocheAusWattUndPuls() throws {
   let heute = tagAus("2026-12-22")   // ein Dienstag
-  var a = rad("a", "2026-12-21T12:00:00.000Z"); a.zonen = [600, 600, 300, 300, 60, 40]; a.np = 180; a.hr = 144
-  var b = rad("b", "2026-12-20T12:00:00.000Z"); b.zonen = [100, 0, 0, 0, 0, 0]
-  let w = zonenWochen([a, b], heute: heute, n: 4)
-  #expect(w.count == 4 && w[3].locker == 1200 && w[3].mittel == 600 && w[3].hart == 100 && w[2].locker == 100 && w[0].summe == 0)
-  #expect(effizienz(a) == 1.25 && effizienz(b) == nil)
-  func e(_ vor: Int, _ np: Double) -> FahrtKurz { var f = rad("e\(vor)", isoTag(heute - vor) + "T12:00:00.000Z"); f.np = np; f.hr = 100; return f }
-  #expect(abs(effizienzTrend([e(2, 110), e(9, 110), e(30, 100), e(40, 100)], heute: heute)! - 10) < 0.001)
-  #expect(effizienzTrend([e(2, 110), e(30, 100), e(40, 100)], heute: heute) == nil)
+  var a = rad("a", "2026-12-21T12:00:00.000Z"); a.zonen = [600, 600, 300, 300, 60, 40]
+  a.pulsBild = pulsBild([(100, 60), (120, 600), (150, 300), (180, 120), (40, 5), (250, 5)])
+  var b = rad("b", "2026-12-20T12:00:00.000Z"); b.zonen = [100, 0, 0, 0, 0, 0]; b.pulsFertig = [1, 2, 3, 4, 5]
+  let w = zonenWochen([a, b], heute: heute, n: 4, stufen: 6) { $0.zonen }
+  #expect(w.count == 4 && w[3].sek == a.zonen && w[2].summe == 100 && w[0].summe == 0)
+  /* Maximalpuls 200: 100 → erste, 120 → zweite, 150 → dritte, 180 → fünfte; unter 50 % zählt zur ersten */
+  #expect(pulsZonen(a, maxPuls: 200) == [65, 600, 300, 0, 125])
+  #expect(pulsZonen(a, maxPuls: 180) == [60 + 5, 600, 0, 300, 125])
+  #expect(pulsZonen(b, maxPuls: 200) == [1, 2, 3, 4, 5] && pulsZonen(rad("c", "2026-12-20T12:00:00.000Z"), maxPuls: 200).isEmpty)
+  a.hrMax = 188; b.hrMax = 231; #expect(maxPuls([a, b]) == 188 && maxPuls([b]) == nil)
+  let v = try #require(Verteilung([600, 600, 100, 100, 0, 0])); #expect(abs(v.locker - 6.0 / 7) < 0.001 && v.wort == "Viel Grundlage")
+  #expect(Verteilung([0, 0, 0, 0, 0]) == nil && Verteilung([10, 10, 10, 50, 5])?.wort == "Viel Tempo" && Verteilung([1, 1, 1, 0, 3])?.wort == "Viel hart")
+  #expect(aufgelaufen([a, b], von: heute - 2, bis: heute) { $0.km } == [30, 60, 60])
+}
+@Test func pulsAusMessungen() throws {
+  #expect(pulsBild(messungen: [(0, 120)], dauer: 600) == nil)
+  let b = try #require(pulsBild(messungen: [(0, 120), (60, 140), (120, 140), (500, 130)], dauer: 600))
+  #expect(b.reduce(0, +) == 60 + 60 + 120 + 100 && b[140 - PULS_AB] == 180)     // die Lücke zählt nur zwei Minuten
+  #expect(pulsBild(messungen: [(0, 120), (10, 120)], dauer: 3600) == nil)        // zu dünn
+  /* eine Fahrt ohne Watt bekommt ihre Punkte aus dem Puls, eine mit Punkten behält sie */
+  let voll = pulsBild([(130, 3600)]), ohne = mitPuls(rad("a", "2026-12-20T12:00:00.000Z", tss: 0), voll, maxPuls: 200)
+  #expect(ohne.hr == 130 && ohne.tss == 50 && mitPuls(rad("b", "2026-12-20T12:00:00.000Z", tss: 80), voll, maxPuls: 200).tss == 80)
+}
+@Test func naechteAusHealth() throws {
+  var kal = Calendar(identifier: .gregorian); kal.timeZone = TimeZone(identifier: "Europe/Berlin")!
+  func z(_ s: String) -> Date { datum(s)! }
+  let uhr = [SchlafStueck(von: z("2026-12-19T22:10:00.000Z"), bis: z("2026-12-20T00:10:00.000Z"), art: .leicht, quelle: "uhr"), SchlafStueck(von: z("2026-12-20T00:10:00.000Z"), bis: z("2026-12-20T01:10:00.000Z"), art: .tief, quelle: "uhr"),
+             SchlafStueck(von: z("2026-12-20T01:10:00.000Z"), bis: z("2026-12-20T01:20:00.000Z"), art: .wach, quelle: "uhr"), SchlafStueck(von: z("2026-12-20T01:20:00.000Z"), bis: z("2026-12-20T04:20:00.000Z"), art: .rem, quelle: "uhr"),
+             SchlafStueck(von: z("2026-12-20T04:00:00.000Z"), bis: z("2026-12-20T04:20:00.000Z"), art: .rem, quelle: "uhr")]
+  let handy = [SchlafStueck(von: z("2026-12-19T21:30:00.000Z"), bis: z("2026-12-20T06:00:00.000Z"), art: .schlaf, quelle: "handy")]
+  let n = naechte(uhr + handy, kal), g = try #require(n[tagAus("2026-12-20")])
+  #expect(n.count == 1 && g.schlaf == 6 * 3600 && g.tief == 3600 && g.rem == 3 * 3600 && g.wach == 600)   // die Uhr mit Phasen, nichts doppelt
+  #expect(g.schlafVon == 23 * 60 + 10 && g.schlafBis == 5 * 60 + 20)
+  #expect(naechte(handy, kal)[tagAus("2026-12-20")]?.schlaf == 8.5 * 3600)
+}
+@Test func healthFuelltWasGarminFehlt() {
+  var b = GarminBuch(), g = GarminTag(); g.hrv = 60; g.ruhepuls = 50; b.tage[10] = g
+  var h = GarminTag(); h.hrv = 40; h.ruhepuls = 55; h.schlaf = 25000; h.gewicht = 74
+  let m = mische(b, [10: h, 11: h])
+  #expect(m.tage[10]?.hrv == 60 && m.tage[10]?.ruhepuls == 50 && m.tage[10]?.schlaf == 25000 && m.tage[10]?.gewicht == 74)
+  #expect(m.tage[11]?.hrv == nil && m.tage[11]?.ruhepuls == 55)                 // zwei Arten HRV kommen nie in eine Reihe
+  #expect(mische(GarminBuch(), [11: h]).tage[11]?.hrv == 40)
+  func f(_ id: String, _ start: String, km: Double) -> GarminFahrt { GarminFahrt(id: id, start: start, name: "Rad", sport: "cycling", rad: true, rolle: false, zeit: 3600, km: km, hm: 0, bestes: [], zonen: [], pulsZonen: []) }
+  #expect(ohneDoppelte([f("a", "2026-12-20T10:00:00.000Z", km: 0), f("b", "2026-12-20T10:05:00.000Z", km: 30), f("c", "2026-12-21T10:00:00.000Z", km: 0)]).map(\.id) == ["c", "b"])
+  /* Puls von der Uhr kommt an die eigene Fahrt, die keinen hat */
+  var y = f("ga1", "2026-12-20T10:00:00.000Z", km: 30); y.hr = 140; y.hrMax = 181; y.wattMax = 812; y.pulsZonen = [0, 600, 2400, 600, 0]
+  let v = verbinde([rad("r", "2026-12-20T10:01:00.000Z")], [y], ftp: 200).alle
+  #expect(v.count == 1 && v[0].hr == 140 && v[0].spitze == 812 && pulsZonen(v[0], maxPuls: 190)[2] == 2400)
+  var alt = GarminBuch(); alt.alleFahrten = true; alt.stand = nil; alt.auffrischen(); #expect(!alt.alleFahrten && alt.weiterAb == 0)
 }
 @Test func bereitschaftUndAuffaelliges() throws {
   let heute = 20000
@@ -124,4 +161,15 @@ private func abruf(_ n: Nachbau, jetzt: Double = 1000) -> GarminAbruf { GarminAb
   let n = auffaellig([k(3, 280), k(30, 260), k(200, 300)], [:], heute: t)
   #expect(n.first?.text == "Stärkste 5 min seit 12 Wochen" && n.first?.wert == "280 W")
   #expect(auffaellig([k(3, 310), k(30, 260), k(200, 300)], [:], heute: t).first?.text == "5 min so stark wie nie")
+}
+/* Der Weg voraus: Wer nach Plan fährt, dessen Fitness steigt; das Bild einer Fahrt trägt ihre Höhe */
+@Test func fitnessNachPlan() {
+  let heute = tagAus("2026-12-23"), F = (0..<20).map { rad("f\($0)", isoTag(heute - 1 - $0 * 4) + "T12:00:00.000Z", tss: 45) }
+  let s = Saison(art: .ftp, ziel: 220, bis: isoTag(heute + 30), von: isoTag(heute - 7), ftp0: 200, last0: 100, tage: 4, minuten: 60)
+  let v = fitnessVoraus(s, F, heute: heute, ftp: 200, tage: 60), jetzt = form(F, heute: heute).fitness
+  #expect(v.count == 30 && v.last! > jetzt && zip(v, v.dropFirst()).allSatisfy { abs($1 - $0) < 4 })
+  #expect(fitnessVoraus(s, F, heute: heute, ftp: 200, tage: 10).count == 10 && fitnessVoraus(s, F, heute: heute + 40, ftp: 200, tage: 10).isEmpty)
+  var r = Fahrt(id: "h", start: "2026-12-20T10:00:00.000Z", name: "Berg", p: [Double](repeating: 200, count: 2400), gain: 100, trainer: true, ftp: 200, weight: 75)
+  r.alt = (0..<2400).map { Double($0) / 10 }
+  let k = kurz(r).hoehen; #expect(k.count == 24 && k.first! < 6 && k.last! > 233)
 }

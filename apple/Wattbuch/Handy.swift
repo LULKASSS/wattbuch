@@ -1,13 +1,15 @@
 /* Das iPhone fährt nicht (Wunsch von Lukas, 10.12.2026). Es ist der Ort für alles um die Fahrt herum (Wunsch von Lukas,
    13.12.2026) und seit dem 22.12.2026 das Werkzeug zum Auswerten: alle Fahrten, dazu die Tageswerte von Garmin. Fünf
    Seiten: Heute, Analyse, Körper, Fahrten, Profil. Gefahren wird am Apple TV; was dort gefahren wurde, kommt über iCloud.
-   Diese Datei: der Rahmen und die Bausteine (Himmel, Karten, Kurven), die Seiten liegen in Handy*.swift. */
+   Aussehen seit dem 23.12.2026: Jede Seite beginnt mit einer Landschaft aus ihren eigenen Daten (HandyLandschaft.swift),
+   darunter stehen offene Abschnitte ohne Kästen, Kurven laufen bis an den Rand, Glas gibt es nur zum Bedienen.
+   Diese Datei: der Rahmen und die Bausteine, die Seiten liegen in Handy*.swift. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
 
 /* Wohin man von einer Seite aus hineingehen kann */
-enum Wohin: Hashable { case fahrt(String), strecke(String), saison, mess(Messart), bereit, belastung, kurve, effizienz }
+enum Wohin: Hashable { case fahrt(String), bild(String), strecke(String), saison, mess(Messart), bereit, belastung, kurve, umfang, intensitaet }
 
 struct Handy: View {
   @Environment(Modell.self) private var m
@@ -15,145 +17,144 @@ struct Handy: View {
   @State private var seite = Handy.start
   /* -seite 0…4 öffnet eine Seite direkt (nur zum Ansehen im Simulator) */
   private static var start: Int { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-seite").flatMap { a.indices.contains($0 + 1) ? Int(a[$0 + 1]) : nil } ?? 0 }
-  /* -weg kurve|belastung|effizienz|bereit|hrv|schlaf|… geht gleich hinein */
+  /* -weg kurve|belastung|umfang|intensitaet|bereit|hrv|schlaf|… geht gleich hinein */
   static var weg: [Wohin] {
     let a = ProcessInfo.processInfo.arguments; guard let i = a.firstIndex(of: "-weg"), a.indices.contains(i + 1) else { return [] }
-    switch a[i + 1] { case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "effizienz": return [.effizienz]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
+    switch a[i + 1] { case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "umfang": return [.umfang]; case "intensitaet": return [.intensitaet]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
   }
   var body: some View {
     TabView(selection: $seite) {
-      Tab("Heute", systemImage: "sun.horizon.fill", value: 0) { Seite(himmel: true) { HeuteSeite(seite: $seite) } }
+      Tab("Heute", systemImage: "sun.horizon.fill", value: 0) { Seite { HeuteSeite(seite: $seite) } }
       Tab("Analyse", systemImage: "chart.line.uptrend.xyaxis", value: 1) { Seite { AnalyseSeite() } }
-      Tab("Körper", systemImage: "heart.fill", value: 2) { Seite(himmel: true) { KoerperSeite() } }
+      Tab("Körper", systemImage: "heart.fill", value: 2) { Seite { KoerperSeite() } }
       Tab("Fahrten", systemImage: "bicycle", value: 3) { Seite { FahrtenSeite() } }
       Tab("Profil", systemImage: "slider.horizontal.3", value: 4) { Seite { ProfilSeite() } }
     }
-    .tint(Farbe.bernstein).foregroundStyle(Farbe.fg).monospacedDigit()
+    .tint(Farbe.bernstein).foregroundStyle(Farbe.fg).monospacedDigit().sensoryFeedback(.selection, trigger: seite)
     .overlay(alignment: .top) {
       if let e = m.hinweis {
         VStack(spacing: 2) { if let k = e.kopf { Text(k).schild(11) }; Text(e.text).font(.manrope(16, .semibold)) }
-          .padding(.horizontal, 22).padding(.vertical, 12).background(Ton.karte, in: Capsule()).overlay(Capsule().stroke(Farbe.linie))
+          .padding(.horizontal, 22).padding(.vertical, 12).glassEffect(.regular, in: Capsule())
           .padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity))
       }
     }
     .animation(.easeOut(duration: 0.3), value: m.hinweis)
-    .onChange(of: lage) { _, neu in if neu == .active { m.rechnePlan(); m.werteAus(); m.gleicheAb(); m.garmin.hole() } }   // beim Öffnen nachsehen, was der Fernseher gebracht hat
+    .onChange(of: lage) { _, neu in if neu == .active { m.rechnePlan(); m.werteAus(); m.gleicheAb(); m.garmin.hole(); m.health.hole() } }   // beim Öffnen nachsehen, was der Fernseher gebracht hat
   }
 }
 
-/* Farben des iPhones: das Weinrot und der Abendhimmel der Welt, nicht das kühle Lila der ersten Fassung */
+/* Farben des iPhones: das Weinrot und der Abendhimmel der Welt */
 enum Ton {
-  static let grund = Color(red: 0.050, green: 0.026, blue: 0.052)
-  static let karte = Color(red: 0.118, green: 0.052, blue: 0.094)
-  static let karte2 = Color(red: 0.165, green: 0.070, blue: 0.122)
-  static let mulde = Color(red: 0.075, green: 0.036, blue: 0.066)
+  static let boden = RGB(0.062, 0.026, 0.054)
+  static let grund = Color(boden)
+  static let feld = Color(red: 0.125, green: 0.062, blue: 0.108)     // Fläche zum Antippen
+  static let mulde = Color(red: 0.140, green: 0.074, blue: 0.122)    // leere Bahn eines Balkens
   static let glut = Color(red: 0.90, green: 0.39, blue: 0.33)
   static let rose = Color(red: 0.66, green: 0.27, blue: 0.42)
   static let zonen: [Color] = [Farbe.kuehl, Farbe.gut, Farbe.hell, Farbe.bernstein, Farbe.rot, glut]
 }
+/* Rand links und rechts, Luft zwischen zwei Abschnitten */
+let RAND: CGFloat = 20, LUFT: CGFloat = 42
 
-/* Jede Seite: dunkler Grund, eigener Stapel zum Hineingehen, zum Auffrischen ziehen */
+extension EnvironmentValues { @Entry var bilder: Namespace.ID? = nil }
+
+/* Jede der fünf Seiten: eigener Stapel zum Hineingehen, zum Auffrischen ziehen */
 struct Seite<Inhalt: View>: View {
   @Environment(Modell.self) private var m
-  var himmel = false
   @ViewBuilder let inhalt: Inhalt
   @State private var weg = Handy.weg
+  @Namespace private var bilder
   var body: some View {
     NavigationStack(path: $weg) {
-      ScrollView {
-        inhalt.padding(.horizontal, 18).padding(.bottom, 36).frame(maxWidth: 640).frame(maxWidth: .infinity)
-          .background(alignment: .top) { if himmel { Abendhimmel().frame(height: 470).padding(.top, -200) } }
-      }
-      .refreshable { m.gleicheAb(); m.holeRouten(sofort: true); m.garmin.hole(sofort: true); try? await Task.sleep(for: .seconds(1.2)) }
-      .background(Ton.grund.ignoresSafeArea())
+      ScrollView { inhalt }.scrollIndicators(.hidden)
+      .refreshable { m.gleicheAb(); m.holeRouten(sofort: true); m.garmin.hole(sofort: true); m.health.hole(sofort: true); try? await Task.sleep(for: .seconds(1.2)) }
+      .modifier(Obenrand()).background(Ton.grund.ignoresSafeArea())
       .navigationDestination(for: Wohin.self) { w in
         switch w {
         case let .fahrt(id): FahrtSeite(id: id)
+        case let .bild(id): FahrtSeite(id: id).navigationTransition(.zoom(sourceID: id, in: bilder))
         case let .strecke(id): StreckeSeite(id: id)
         case .saison: SaisonSeite()
         case let .mess(a): MesswertSeite(a: a)
         case .bereit: BereitSeite()
         case .belastung: BelastungSeite()
         case .kurve: KurveSeite()
-        case .effizienz: EffizienzSeite()
+        case .umfang: UmfangSeite()
+        case .intensitaet: IntensitaetSeite()
         }
       }
       .toolbar(.hidden, for: .navigationBar)
+    }.environment(\.bilder, bilder)
+  }
+}
+/* Ist das Bild oben weggescrollt, bekommt die Statusleiste einen dunklen Schleier, damit nichts durch sie hindurchläuft */
+private struct Obenrand: ViewModifier {
+  @State private var weit = false
+  func body(content: Content) -> some View {
+    content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 150 } action: { _, n in weit = n }
+      .overlay(alignment: .top) {
+        LinearGradient(stops: [.init(color: Ton.grund, location: 0.35), .init(color: Ton.grund.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 92).ignoresSafeArea()
+          .opacity(weit ? 1 : 0).animation(.easeOut(duration: 0.25), value: weit).allowsHitTesting(false).frame(height: 0, alignment: .top)
+      }
+  }
+}
+/* Aufbau aller Seiten: oben das Bild mit dem Wichtigsten im Himmel, darunter die Abschnitte */
+struct Blatt<Oben: View, Inhalt: View>: View {
+  let bild: Landschaft; var hoehe: CGFloat = 400
+  @ViewBuilder let oben: Oben
+  @ViewBuilder let inhalt: Inhalt
+  var body: some View {
+    VStack(spacing: 0) {
+      oben.padding(.horizontal, RAND).frame(maxWidth: 680, maxHeight: .infinity, alignment: .topLeading).frame(maxWidth: .infinity).frame(height: hoehe).background { bild }
+      VStack(spacing: LUFT) { inhalt }.padding(.horizontal, RAND).padding(.top, 18).padding(.bottom, 44).frame(maxWidth: 680).frame(maxWidth: .infinity)
     }
   }
 }
-/* Eine Seite, in die man hineingegangen ist: eigener Zurück-Knopf (die Leiste des Systems bleibt weg) */
-struct Unterseite<Inhalt: View>: View {
+/* Eine Seite, in die man hineingegangen ist: Der Zurück-Knopf bleibt beim Scrollen stehen (die Leiste des Systems ist weg) */
+struct Unterseite<Oben: View, Inhalt: View>: View {
   @Environment(\.dismiss) private var zurueck
-  var himmel = false
+  let bild: Landschaft; var hoehe: CGFloat = 330
+  @ViewBuilder let oben: Oben
   @ViewBuilder let inhalt: Inhalt
   var body: some View {
-    ScrollView {
-      VStack(spacing: 14) {
-        HStack { Button { zurueck() } label: { Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()).overlay(Circle().stroke(Farbe.linie)) }.buttonStyle(.plain); Spacer() }
-        inhalt
+    ScrollView { Blatt(bild: bild, hoehe: hoehe) { oben.padding(.top, 58) } inhalt: { inhalt } }.scrollIndicators(.hidden)
+      .modifier(Obenrand()).background(Ton.grund.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar).foregroundStyle(Farbe.fg)
+      .overlay(alignment: .topLeading) {
+        Button { zurueck() } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).contentShape(Circle()) }
+          .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).padding(.leading, RAND - 4).padding(.top, 2)
       }
-      .padding(.horizontal, 18).padding(.bottom, 36).frame(maxWidth: 640).frame(maxWidth: .infinity)
-      .background(alignment: .top) { if himmel { Abendhimmel(flach: true).frame(height: 380).padding(.top, -200) } }
-    }
-    .background(Ton.grund.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar).foregroundStyle(Farbe.fg)
+  }
+}
+/* Das Wort im Himmel einer Unterseite: klein worum es geht, groß die Auskunft, darunter eine Zeile */
+struct Himmelwort: View {
+  var klein = "", unter = ""; let gross: String; var einheit = ""; var pt: CGFloat = 52
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if !klein.isEmpty { Text(klein).font(.manrope(15, .semibold)).foregroundStyle(Farbe.fg.opacity(0.82)).lineLimit(1) }
+      HStack(alignment: .firstTextBaseline, spacing: 7) { Text(gross).gross(pt).contentTransition(.numericText()); if !einheit.isEmpty { Text(einheit).font(.manrope(pt * 0.38, .semibold)).foregroundStyle(Farbe.fg.opacity(0.8)) } }.lineLimit(1).minimumScaleFactor(0.45)
+      if !unter.isEmpty { Text(unter).font(.manrope(16.5, .semibold)).foregroundStyle(Farbe.hell).lineLimit(1).minimumScaleFactor(0.7) }
+    }.shadow(color: Color(RGB(0.10, 0.03, 0.08)).opacity(0.35), radius: 14).frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
 /* ---------- Bausteine ---------- */
-/* Der Himmel der Welt als Bild: Abendrot, davor kantige Bergkämme im Dunst. Unten läuft er in den Grund aus. */
-struct Abendhimmel: View {
-  var flach = false
-  var body: some View {
-    Canvas { c, g in
-      let w = g.width, h = g.height
-      c.fill(Path(CGRect(origin: .zero, size: g)), with: .linearGradient(Gradient(stops: [
-        .init(color: Color(red: 0.86, green: 0.52, blue: 0.16), location: 0), .init(color: Color(red: 0.80, green: 0.36, blue: 0.22), location: 0.38),
-        .init(color: Color(red: 0.60, green: 0.24, blue: 0.36), location: 0.62), .init(color: Color(red: 0.36, green: 0.13, blue: 0.27), location: 1)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
-      func z(_ i: Int, _ k: Double) -> Double { let v = sin(Double(i) * 12.9898 + k * 78.233) * 43758.5453; return v - v.rounded(.down) }
-      /* drei Kämme, der fernste hell und im Dunst; jeder eine dunkle Fläche, auf der die Flanken zur Sonne hin heller sind */
-      let lagen: [(fuss: Double, hoch: Double, n: Int, hell: Color, dunkel: Color)] = [
-        (0.52, 0.10, 4, Color(red: 0.66, green: 0.29, blue: 0.40), Color(red: 0.58, green: 0.24, blue: 0.38)),
-        (0.63, 0.13, 3, Color(red: 0.47, green: 0.16, blue: 0.29), Color(red: 0.38, green: 0.12, blue: 0.25)),
-        (0.76, 0.15, 2, Color(red: 0.27, green: 0.085, blue: 0.17), Color(red: 0.20, green: 0.062, blue: 0.14))]
-      for (l, lage) in lagen.enumerated() {
-        let n = lage.n * 2 + 2, fuss = h * lage.fuss, hoch = h * lage.hoch * (flach ? 0.7 : 1), k = Double(l) * 9 + 1
-        var pts: [CGPoint] = []
-        for i in 0...n {
-          let gipfel = i % 2 == 1, x = w * ((Double(i) - 0.6 + (z(i, k) - 0.5) * 0.7) / Double(n - 1) + (z(l, 5) - 0.5) * 0.1)
-          pts.append(CGPoint(x: x, y: fuss - hoch * (gipfel ? 0.5 + 0.5 * z(i, k + 2) : 0.08 + 0.3 * z(i, k + 4))))
-        }
-        var kamm = Path(); kamm.move(to: CGPoint(x: pts[0].x, y: h)); pts.forEach { kamm.addLine(to: $0) }; kamm.addLine(to: CGPoint(x: pts[n].x, y: h)); kamm.closeSubpath()
-        c.fill(kamm, with: .color(lage.dunkel))
-        for i in stride(from: 1, to: n, by: 2) {   // die Flanke links vom Gipfel liegt im Licht
-          let fall = CGPoint(x: pts[i].x + (pts[i + 1].x - pts[i].x) * 0.45, y: h)
-          var p = Path(); p.move(to: pts[i]); p.addLine(to: pts[i - 1]); p.addLine(to: CGPoint(x: pts[i - 1].x - (pts[i].x - pts[i - 1].x) * 0.35, y: h)); p.addLine(to: fall); p.closeSubpath()
-          c.fill(p, with: .color(lage.hell))
-        }
-      }
-      c.fill(Path(CGRect(origin: .zero, size: g)), with: .linearGradient(Gradient(stops: [.init(color: .clear, location: 0.45), .init(color: Ton.grund.opacity(0.75), location: 0.8), .init(color: Ton.grund, location: 1)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
-    }
-    .allowsHitTesting(false)
-  }
+/* Alles zum Antippen gibt unter dem Finger nach */
+struct Griff: ButtonStyle {
+  func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.97 : 1).opacity(c.isPressed ? 0.8 : 1).animation(c.isPressed ? .easeOut(duration: 0.08) : .spring(duration: 0.35, bounce: 0.35), value: c.isPressed) }
 }
-struct Titel: View { let text: String; var body: some View { Text(text).gross(34).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 14).padding(.bottom, 4) } }
-struct Karte<Inhalt: View>: View {
-  var eng = false
-  @ViewBuilder let inhalt: Inhalt
-  var body: some View {
-    inhalt.padding(eng ? 14 : 18).frame(maxWidth: .infinity, alignment: .leading)
-      .background(LinearGradient(colors: [Ton.karte2, Ton.karte], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(LinearGradient(colors: [Farbe.fg.opacity(0.16), Farbe.fg.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
-  }
-}
-/* Überschrift einer Karte, rechts auf Wunsch ein Wert oder ein Pfeil */
+/* Ein Abschnitt steht offen auf dem Grund, ohne Kasten */
+struct Abschnitt<Inhalt: View>: View { @ViewBuilder let inhalt: Inhalt; var body: some View { inhalt.frame(maxWidth: .infinity, alignment: .leading) } }
+/* Eine Fläche gibt es nur, wo man etwas tun kann */
+struct Feld<Inhalt: View>: View { @ViewBuilder let inhalt: Inhalt; var body: some View { inhalt.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Ton.feld, in: RoundedRectangle(cornerRadius: 22, style: .continuous)) } }
+/* Überschrift eines Abschnitts, der Pfeil steht am Wort; rechts auf Wunsch ein Wert */
 struct Kopf: View {
   let text: String; var rechts: String? = nil; var farbe = Farbe.fg2; var pfeil = false
   var body: some View {
-    HStack(spacing: 6) {
-      Text(text).schild(10.5); Spacer()
-      if let r = rechts { Text(r).font(.manrope(13, .semibold)).foregroundStyle(farbe) }
-      if pfeil { Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Farbe.fg2.opacity(0.7)) }
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      Text(text).font(.sora(21, .semibold)).tracking(-0.5).lineLimit(1).minimumScaleFactor(0.8)
+      if pfeil { Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(Farbe.fg2.opacity(0.6)) }
+      Spacer(minLength: 8)
+      if let r = rechts { Text(r).font(.manrope(14, .semibold)).foregroundStyle(farbe).lineLimit(1).contentTransition(.numericText()) }
     }
   }
 }
@@ -161,54 +162,51 @@ struct Kennwert: View {
   let zahl: String, einheit: String, schild: String; var farbe = Farbe.fg; var pt: CGFloat = 30
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(schild).font(.manrope(11.5, .semibold)).foregroundStyle(Farbe.fg2.opacity(0.8))
-      HStack(alignment: .firstTextBaseline, spacing: 3) { Text(zahl).gross(pt).foregroundStyle(farbe); Text(einheit).font(.manrope(pt * 0.42)).foregroundStyle(Farbe.fg2) }.lineLimit(1).minimumScaleFactor(0.6)
+      Text(schild).font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.8)
+      HStack(alignment: .firstTextBaseline, spacing: 3) { Text(zahl).gross(pt).foregroundStyle(farbe).contentTransition(.numericText()); Text(einheit).font(.manrope(max(12.5, pt * 0.42))).foregroundStyle(Farbe.fg2) }.lineLimit(1).minimumScaleFactor(0.6)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
-struct Trenner: View { var body: some View { Rectangle().fill(Farbe.fg.opacity(0.08)).frame(height: 1) } }
-/* Auswahl aus wenigen Möglichkeiten, als Reihe von Pillen */
+struct Trenner: View { var body: some View { Rectangle().fill(Farbe.fg.opacity(0.09)).frame(height: 1) } }
+/* Auswahl aus wenigen Möglichkeiten: Die Pille gleitet unter das gewählte Wort */
 struct Wahlreihe: View {
   let namen: [String]; @Binding var wahl: Int
+  @Namespace private var pille
   var body: some View {
-    HStack(spacing: 4) {
+    HStack(spacing: 2) {
       ForEach(Array(namen.enumerated()), id: \.offset) { i, n in
-        Button { withAnimation(.easeOut(duration: 0.18)) { wahl = i } } label: {
-          Text(n).font(.manrope(13, .bold)).foregroundStyle(i == wahl ? Ton.grund : Farbe.fg2).frame(maxWidth: .infinity).padding(.vertical, 8)
-            .background(i == wahl ? Farbe.hell : .clear, in: Capsule())
+        Button { withAnimation(.spring(duration: 0.32, bounce: 0.22)) { wahl = i } } label: {
+          Text(n).font(.manrope(14, .bold)).foregroundStyle(i == wahl ? Ton.grund : Farbe.fg).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity).frame(height: 38)
+            .background { if i == wahl { Capsule().fill(Farbe.fg).matchedGeometryEffect(id: "p", in: pille) } }.contentShape(Capsule())
         }.buttonStyle(.plain)
       }
     }
-    .padding(3).background(Ton.mulde, in: Capsule())
+    .padding(3).glassEffect(.regular, in: Capsule()).sensoryFeedback(.selection, trigger: wahl)
   }
 }
 /* − Zahl + */
 struct Stufen: View {
   let zahl: String, einheit: String; var pt: CGFloat = 26; let um: (Double) -> Void
+  @State private var n = 0
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 8) {
       knopf(-1)
-      HStack(alignment: .firstTextBaseline, spacing: 3) { Text(zahl).gross(pt); Text(einheit).font(.manrope(pt * 0.5)).foregroundStyle(Farbe.fg2) }.lineLimit(1).minimumScaleFactor(0.6).frame(minWidth: 84)
+      HStack(alignment: .firstTextBaseline, spacing: 3) { Text(zahl).gross(pt).contentTransition(.numericText()); Text(einheit).font(.manrope(pt * 0.5)).foregroundStyle(Farbe.fg2) }.lineLimit(1).minimumScaleFactor(0.6).frame(minWidth: 84).animation(.snappy(duration: 0.18), value: zahl)
       knopf(1)
-    }
+    }.sensoryFeedback(.selection, trigger: n)
   }
   private func knopf(_ r: Double) -> some View {
-    Button { um(r) } label: { Image(systemName: r < 0 ? "minus" : "plus").font(.system(size: 15, weight: .bold)).frame(width: 40, height: 40).background(Ton.mulde, in: Circle()).overlay(Circle().stroke(Farbe.linie)) }
-      .buttonStyle(.plain).buttonRepeatBehavior(.enabled)
+    Button { um(r); n += 1 } label: { Image(systemName: r < 0 ? "minus" : "plus").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(Circle()) }
+      .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).buttonRepeatBehavior(.enabled).accessibilityLabel(r < 0 ? "weniger" : "mehr")
   }
 }
 struct Schalter: View {
   let name: String; var unter: String? = nil; let an: Bool; let tipp: () -> Void
   var body: some View {
-    Button(action: tipp) {
-      HStack {
-        VStack(alignment: .leading, spacing: 2) { Text(name).font(.manrope(16, .semibold)); if let u = unter { Text(u).font(.manrope(12.5)).foregroundStyle(Farbe.fg2) } }
-        Spacer()
-        Capsule().fill(an ? Farbe.bernstein : Ton.mulde).frame(width: 50, height: 30).overlay(Capsule().stroke(Farbe.linie))
-          .overlay(alignment: an ? .trailing : .leading) { Circle().fill(an ? Ton.grund : Farbe.fg2).padding(4) }
-      }.contentShape(Rectangle())
-    }.buttonStyle(.plain).animation(.easeOut(duration: 0.18), value: an)
+    Toggle(isOn: Binding(get: { an }, set: { _ in tipp() })) {
+      VStack(alignment: .leading, spacing: 2) { Text(name).font(.manrope(16.5, .semibold)); if let u = unter { Text(u).font(.manrope(13.5)).foregroundStyle(Farbe.fg2) } }
+    }.tint(Farbe.bernstein).sensoryFeedback(.selection, trigger: an)
   }
 }
 
@@ -312,7 +310,7 @@ func beispielFahrten(_ speicher: Speicher, runden: [Strecke]) {
     let p = (0..<n).map { s -> Double in (130 + Double(i) + 45 * sin(Double(s) / 60 + Double(i)) + Double((s * 7 + i) % 23) + (s > n / 2 && s < n / 2 + 90 ? 70 : 0)).rounded() }
     var r = Fahrt(id: "b\(i)", start: isoText(Date().addingTimeInterval(-vor)), name: i % 3 == 0 ? "Freie Fahrt" : runden.isEmpty ? "Runde" : runden[i % runden.count].name, p: p, gain: Double((i * 37) % 260), trainer: i % 7 != 5, ftp: 200 + Double(i / 12) * 4, weight: 75)
     var weg = 0.0; r.dist = p.map { w in weg += 5.5 + w / 60; return (weg * 10).rounded() / 10 }
-    r.alt = (0..<n).map { 180 + 30 * sin(Double($0) / 400) }; r.hr = p.map { 100 + $0 / 4 }; r.cad = p.map { _ in 86 }
+    r.alt = (0..<n).map { 180 + 30 * sin(Double($0) / 400) }; r.hr = i % 4 == 1 ? nil : p.map { 100 + $0 / 4 }; r.cad = p.map { _ in 86 }
     if i % 3 != 0, !runden.isEmpty { r.routeId = runden[i % runden.count].id; r.rev = false }
     if i == 20 { r.ftpTest = Fahrt.FtpTest(ftp: 204, best: 272, before: 200); r.name = "FTP-Test" }
     speicher.fahrtSpeichern(r)

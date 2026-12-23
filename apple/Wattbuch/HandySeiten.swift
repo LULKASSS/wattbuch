@@ -4,124 +4,57 @@
 import SwiftUI
 import WattbuchKern
 
-struct Treppe: View {
-  let punkte: [FtpPunkt]
-  var body: some View {
-    Canvas { c, g in
-      let t = punkte.map { datum($0.start)?.timeIntervalSince1970 ?? 0 }, t0 = t.first ?? 0, t1 = max(Date().timeIntervalSince1970, t.last ?? 1), sp = max(t1 - t0, 1)
-      let lo = (punkte.map(\.ftp).min() ?? 0) - 6, hi = (punkte.map(\.ftp).max() ?? 1) + 4
-      func x(_ z: Double) -> CGFloat { g.width * CGFloat((z - t0) / sp) }
-      func y(_ w: Double) -> CGFloat { g.height * (1 - CGFloat((w - lo) / max(hi - lo, 1))) }
-      var l = Path(); l.move(to: CGPoint(x: 0, y: y(punkte[0].ftp)))
-      for i in 1..<punkte.count { l.addLine(to: CGPoint(x: x(t[i]), y: y(punkte[i - 1].ftp))); l.addLine(to: CGPoint(x: x(t[i]), y: y(punkte[i].ftp))) }
-      l.addLine(to: CGPoint(x: g.width, y: y(punkte.last!.ftp)))
-      var f = l; f.addLine(to: CGPoint(x: g.width, y: g.height)); f.addLine(to: CGPoint(x: 0, y: g.height)); f.closeSubpath()
-      c.fill(f, with: .linearGradient(Gradient(colors: [Farbe.gut.opacity(0.28), .clear]), startPoint: .zero, endPoint: CGPoint(x: 0, y: g.height)))
-      c.stroke(l, with: .color(Farbe.gut), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
-    }
-  }
-}
-
-/* ---------- Fahrten ---------- */
+/* ---------- Fahrten: oben die letzte als großes Bild, darunter alle nach Monat, jede mit ihrer eigenen Landschaft ---------- */
 struct FahrtenSeite: View {
   @Environment(Modell.self) private var m
   @State private var filter = 0
   @State private var was = 0
   var body: some View {
-    VStack(spacing: 10) {
-      Titel(text: was == 0 ? "Fahrten" : "Strecken")
-      Wahlreihe(namen: ["Fahrten", "Strecken"], wahl: $was)
-      if was == 0 { liste } else { StreckenListe() }
-    }
+    let f = m.alle.first, b = m.profile.first
+    let bild = was == 0 ? f.map { Landschaft(licht: .um($0.start), zug: $0.zug, hitze: $0.hitze, kamm: 224, saat: $0.saat, spalten: 22) } : b.map { Landschaft(licht: .um(Date()), zug: $0.zug, hitze: [0.6, 0.6], kamm: 224, saat: 4, spalten: 22) }
+    Blatt(bild: bild ?? Landschaft(licht: .um(Date()), zug: .huegel(3), kamm: 200, linie: false), hoehe: 420) {
+      VStack(alignment: .leading, spacing: 26) {
+        Wahlreihe(namen: ["Fahrten", "Strecken"], wahl: $was).padding(.top, 4)
+        if was == 0, let f {
+          NavigationLink(value: Wohin.fahrt(f.id)) { Himmelwort(klein: "\(f.name), \(wann(f.start))", unter: [zeit(f.zeit), f.avgW.map { "\(fmt($0)) W" }].compactMap { $0 }.joined(separator: " mit "), gross: fmt(f.km, 1), einheit: "km", pt: 74).frame(maxHeight: .infinity, alignment: .top).contentShape(Rectangle()) }.buttonStyle(Griff())
+        } else if was == 1, let b, let r = m.runden.first {
+          NavigationLink(value: Wohin.strecke(r.id)) { Himmelwort(klein: "\(fmt(b.dist / 1000, 1)) km, \(fmt(b.gain)) Hm", unter: stand(r.id), gross: b.name).frame(maxHeight: .infinity, alignment: .top).contentShape(Rectangle()) }.buttonStyle(Griff())
+        } else { Himmelwort(gross: was == 0 ? "Noch keine Fahrt" : "Noch keine Strecke") }
+      }
+    } inhalt: { if was == 0 { liste } else { strecken } }
+    .id(was)
   }
   private var liste: some View {
     let f = DateFormatter(); let _ = (f.locale = Locale(identifier: "de_DE"), f.dateFormat = "MMMM yyyy")
-    let liste = filter == 0 ? m.alle : m.alle.filter { $0.rolle == (filter == 1) }
-    let monate = Dictionary(grouping: liste) { String($0.start.prefix(7)) }.sorted { $0.key > $1.key }
-    return LazyVStack(spacing: 10) {
-      if m.alle.contains(where: { !$0.rolle }) {
-        HStack(spacing: 8) {
-          ForEach(["Alle", "Rolle", "Draußen"].indices, id: \.self) { i in
-            Button { filter = i } label: { Text(["Alle", "Rolle", "Draußen"][i]).font(.manrope(13, .bold)).foregroundStyle(i == filter ? Farbe.fg : Farbe.fg2.opacity(0.7)).padding(.horizontal, 14).padding(.vertical, 7).background(i == filter ? Farbe.fg.opacity(0.14) : .clear, in: Capsule()) }.buttonStyle(.plain)
-          }
-          Spacer()
-        }.padding(.top, 2)
-      }
-      if liste.isEmpty { Text("Noch keine Fahrt").font(.manrope(16)).foregroundStyle(Farbe.fg2).padding(.top, 40) }
+    let alle = filter == 0 ? m.alle : m.alle.filter { $0.rolle == (filter == 1) }, erste = m.alle.first?.id
+    let monate = Dictionary(grouping: alle) { String($0.start.prefix(7)) }.sorted { $0.key > $1.key }
+    return LazyVStack(alignment: .leading, spacing: 12) {
+      if m.alle.contains(where: { !$0.rolle }) && m.alle.contains(where: \.rolle) { Wahlreihe(namen: ["Alle", "Rolle", "Draußen"], wahl: $filter) }
       ForEach(monate, id: \.key) { monat in
-        HStack(alignment: .firstTextBaseline) {
-          Text(datum(monat.value[0].start).map { f.string(from: $0) } ?? monat.key).schild(11)
-          Spacer()
-          Text("\(fmt(monat.value.reduce(0) { $0 + $1.km })) km · \(stunden(monat.value.reduce(0) { $0 + $1.zeit })) h").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2)
-        }.padding(.top, 14).padding(.horizontal, 4)
-        ForEach(monat.value) { r in NavigationLink(value: Wohin.fahrt(r.id)) { FahrtZeile(r: r) }.buttonStyle(.plain) }
+        Kopf(text: datum(monat.value[0].start).map { f.string(from: $0) } ?? monat.key, rechts: "\(fmt(monat.value.reduce(0) { $0 + $1.km })) km, \(stunden(monat.value.reduce(0) { $0 + $1.zeit })) h").padding(.top, 22).padding(.bottom, 2)
+        ForEach(monat.value.filter { filter != 0 || $0.id != erste }) { FahrtBild(f: $0) }
       }
     }
   }
-}
-struct FahrtZeile: View {
-  let r: FahrtKurz
-  var body: some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text(r.name).font(.sora(16, .semibold)).lineLimit(1)
-        Text(wann(r.start) + (r.rolle ? "" : " · draußen")).font(.manrope(12.5)).foregroundStyle(Farbe.fg2).lineLimit(1).minimumScaleFactor(0.8)
-      }
-      Spacer(minLength: 6)
-      Funke(spur: r.spur, farbe: Farbe.hell.opacity(0.8)).frame(width: 52, height: 28)
-      VStack(alignment: .trailing, spacing: 3) {
-        Text("\(fmt(r.km, 1)) km").font(.sora(16, .semibold))
-        Text(zeit(r.zeit) + (r.avgW.map { " · \(fmt($0)) W" } ?? "")).font(.manrope(12.5)).foregroundStyle(Farbe.fg2)
-      }.frame(minWidth: 96, alignment: .trailing)
-    }
-    .padding(.horizontal, 16).padding(.vertical, 13).background(Ton.karte, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Farbe.fg.opacity(0.07)))
+  private func stand(_ id: String) -> String {
+    let st = m.rundenStand[id], n = st?.n ?? 0
+    return n == 0 ? "Noch nicht gefahren" : (n == 1 ? "1 Fahrt" : "\(n) Fahrten") + (st?.best.map { ", Bestzeit \(zeit(Double($0)))" } ?? "")
   }
-}
-/* Zeit in den Zonen: Name, Bereich in Watt, Balken, Zeit */
-struct ZonenListe: View {
-  let sek: [Double], ftp: Double
-  var body: some View {
-    let hoch = max(sek.max() ?? 1, 1)
-    VStack(spacing: 8) {
-      ForEach(ZONEN.indices, id: \.self) { i in
-        let von = i == 0 ? 0 : runde(ZONEN[i - 1].bis * ftp), bis = ZONEN[i].bis.isFinite ? runde(ZONEN[i].bis * ftp) : 0
-        HStack(spacing: 10) {
-          VStack(alignment: .leading, spacing: 0) {
-            Text(ZONEN[i].name).font(.manrope(13, .bold))
-            Text(bis > 0 ? "\(fmt(von))–\(fmt(bis)) W" : "ab \(fmt(von)) W").font(.manrope(11)).foregroundStyle(Farbe.fg2)
-          }.frame(width: 92, alignment: .leading)
-          Bahnbalken(anteil: sek[i] / hoch, farbe: sek[i] > 0 ? Ton.zonen[i] : .clear, hoehe: 10)
-          Text(sek[i] > 0 ? zeit(sek[i]) : "–").font(.sora(13, .semibold)).foregroundStyle(sek[i] > 0 ? Farbe.fg : Farbe.fg2.opacity(0.5)).frame(width: 56, alignment: .trailing)
-        }
-      }
-    }
-  }
-}
-
-/* ---------- Strecken ---------- */
-struct StreckenListe: View {
-  @Environment(Modell.self) private var m
-  var body: some View {
-    VStack(spacing: 10) {
-      ForEach(Array(m.runden.enumerated()), id: \.element.id) { i, r in
-        let st = m.rundenStand[r.id]
+  private var strecken: some View {
+    LazyVStack(spacing: 12) {
+      ForEach(Array(m.runden.enumerated()).dropFirst(), id: \.element.id) { i, r in
+        let form = RoundedRectangle(cornerRadius: 26, style: .continuous)
         NavigationLink(value: Wohin.strecke(r.id)) {
-          Karte(eng: true) {
-            VStack(alignment: .leading, spacing: 10) {
-              HStack(alignment: .firstTextBaseline) {
-                Text(r.name).font(.sora(18, .semibold)).lineLimit(1)
-                Spacer(minLength: 8)
-                Text("\(fmt(r.dist / 1000, 1)) km · \(fmt(r.gain)) Hm").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2)
-              }
-              if m.profile.indices.contains(i) { Hoehe(ele: m.profile[i].ele).frame(height: 52) }
-              HStack {
-                Text((st?.n ?? 0) == 0 ? "Noch nicht gefahren" : (st?.n == 1 ? "1 Fahrt" : "\(st?.n ?? 0) Fahrten")).font(.manrope(12.5, .semibold)).foregroundStyle(Farbe.fg2)
-                Spacer()
-                if let b = st?.best { Text("Bestzeit \(zeit(Double(b)))").font(.manrope(12.5, .bold)).foregroundStyle(Farbe.hell) }
-              }
+          Bildchen(licht: .um(Date()), zug: m.profile.indices.contains(i) ? m.profile[i].zug : .huegel(Double(i)), hitze: [0.6, 0.6], saat: Double(i) * 1.7 + 4).equatable().frame(height: 138)
+            .overlay(alignment: .top) {
+              HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 1) { Text(r.name).font(.sora(18, .semibold)).tracking(-0.3).lineLimit(1); Text(stand(r.id)).font(.manrope(13.5, .semibold)).foregroundStyle(Farbe.fg.opacity(0.85)).lineLimit(1) }
+                Spacer(minLength: 8); HStack(alignment: .firstTextBaseline, spacing: 3) { Text(fmt(r.dist / 1000, 1)).gross(25); Text("km").font(.manrope(13.5, .semibold)) }.fixedSize()
+              }.padding(.horizontal, 18).padding(.top, 14).shadow(color: .black.opacity(0.35), radius: 8)
             }
-          }
-        }.buttonStyle(.plain)
+            .overlay(alignment: .bottomLeading) { Text("\(fmt(r.gain)) Hm").font(.manrope(13.5, .bold)).padding(.horizontal, 18).padding(.bottom, 12).shadow(color: .black.opacity(0.5), radius: 5) }
+            .clipShape(form).contentShape(form)
+        }.buttonStyle(Griff())
       }
     }
   }
@@ -134,21 +67,19 @@ struct StreckeSeite: View {
   @State private var b: Modell.StreckeBlick?
   @State private var sicher = false
   var body: some View {
-    Unterseite(himmel: true) {
+    Unterseite(bild: Landschaft(licht: .um(Date()), zug: b?.bahn.zug ?? .huegel(4), hitze: [0.6, 0.6], kamm: 224, saat: 4, linie: b != nil, spalten: 22), hoehe: 380) {
+      Himmelwort(klein: "Strecke", gross: b?.bahn.name ?? "", pt: 44)
+    } inhalt: {
       if let b {
         let bahn = b.bahn, best = b.laeufe.first?.zeit
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Strecke").schild(11)
-          Text(bahn.name).gross(34).lineLimit(2).minimumScaleFactor(0.7)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 30).padding(.bottom, 12)
-        Karte {
+        Abschnitt {
           HStack(alignment: .top) {
-            Kennwert(zahl: fmt(bahn.dist / 1000, 1), einheit: "km", schild: "Länge", pt: 26)
-            Kennwert(zahl: fmt(bahn.gain), einheit: "Hm", schild: "Höhe", pt: 26)
-            if let best { Kennwert(zahl: zeit(best), einheit: "", schild: "Bestzeit", farbe: Farbe.gut, pt: 26) } else { Kennwert(zahl: fmt(b.minuten), einheit: "min", schild: "Etwa", pt: 26) }
+            Kennwert(zahl: fmt(bahn.dist / 1000, 1), einheit: "km", schild: "Länge", pt: 30)
+            Kennwert(zahl: fmt(bahn.gain), einheit: "Hm", schild: "Höhe", pt: 30)
+            if let best { Kennwert(zahl: zeit(best), einheit: "", schild: "Bestzeit", farbe: Farbe.gut, pt: 30) } else { Kennwert(zahl: fmt(b.minuten), einheit: "min", schild: "Etwa", pt: 30) }
           }
         }
-        Karte {
+        Abschnitt {
           VStack(alignment: .leading, spacing: 10) {
             let hoch = (b.beste + b.letzte).compactMap { $0 }.max().map { $0 * 1.08 }
             Kopf(text: b.beste.isEmpty ? "Profil" : "Leistung auf der Strecke")
@@ -160,21 +91,21 @@ struct StreckeSeite: View {
             AchseText(texte: ["0", "\(fmt(bahn.dist / 2000, 1))", "\(fmt(bahn.dist / 1000, 1)) km"])
             if !b.beste.isEmpty {
               HStack(spacing: 14) {
-                HStack(spacing: 6) { Capsule().fill(Farbe.bernstein).frame(width: 14, height: 3); Text("Beste").font(.manrope(12, .semibold)).foregroundStyle(Farbe.fg2) }
-                if !b.letzte.isEmpty { HStack(spacing: 6) { Capsule().fill(Farbe.fg.opacity(0.45)).frame(width: 14, height: 3); Text("Letzte").font(.manrope(12, .semibold)).foregroundStyle(Farbe.fg2) } }
+                HStack(spacing: 6) { Capsule().fill(Farbe.bernstein).frame(width: 14, height: 3); Text("Beste").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2) }
+                if !b.letzte.isEmpty { HStack(spacing: 6) { Capsule().fill(Farbe.fg.opacity(0.45)).frame(width: 14, height: 3); Text("Letzte").font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2) } }
               }
             }
           }
         }
         if !b.anstiege.isEmpty {
-          Karte {
+          Abschnitt {
             VStack(alignment: .leading, spacing: 12) {
               Kopf(text: "Anstiege")
               ForEach(Array(b.anstiege.enumerated()), id: \.element.seg.id) { i, a in
                 HStack(alignment: .firstTextBaseline) {
                   VStack(alignment: .leading, spacing: 1) {
                     Text("Anstieg \(i + 1) · km \(fmt(a.seg.von / 1000, 1))").font(.manrope(15, .semibold))
-                    Text("\(fmt(a.seg.len / 1000, 1)) km · \(fmt(a.seg.gain)) Hm · \(fmt(a.seg.g, 1)) %").font(.manrope(12.5)).foregroundStyle(a.seg.g >= 6 ? Farbe.rot : a.seg.g >= 2.5 ? Farbe.bernstein : Farbe.fg2)
+                    Text("\(fmt(a.seg.len / 1000, 1)) km · \(fmt(a.seg.gain)) Hm · \(fmt(a.seg.g, 1)) %").font(.manrope(13.5)).foregroundStyle(a.seg.g >= 6 ? Farbe.rot : a.seg.g >= 2.5 ? Farbe.bernstein : Farbe.fg2)
                   }
                   Spacer()
                   if let z = a.best { Text(zeit(z)).gross(20) } else { Text("–").gross(20).foregroundStyle(Farbe.fg2) }
@@ -184,7 +115,7 @@ struct StreckeSeite: View {
           }
         }
         if !b.laeufe.isEmpty {
-          Karte {
+          Abschnitt {
             VStack(alignment: .leading, spacing: 12) {
               Kopf(text: b.laeufe.count == 1 ? "1 Fahrt" : "\(b.laeufe.count) Fahrten")
               ForEach(Array(b.laeufe.prefix(12).enumerated()), id: \.element.id) { i, l in
@@ -196,7 +127,7 @@ struct StreckeSeite: View {
                     Text(l.watt.map { "\(fmt($0)) W" } ?? "").font(.manrope(13)).foregroundStyle(Farbe.fg2)
                     Text(l.zeit.map { zeit($0) } ?? "\(fmt(l.km, 1)) km").font(.sora(16, .semibold)).foregroundStyle(l.zeit == nil ? Farbe.fg2 : i == 0 ? Farbe.gut : Farbe.fg).frame(width: 84, alignment: .trailing)
                   }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(Griff())
               }
             }
           }

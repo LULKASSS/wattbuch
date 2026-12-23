@@ -2,6 +2,7 @@
 import SwiftUI
 import WattbuchKern
 
+#if os(iOS)   // am Fernseher: FernseherFahren.swift
 struct Lobby: View {
   @Environment(Modell.self) private var m
   @State private var blatt = false
@@ -96,6 +97,8 @@ struct Lobby: View {
     .onAppear { if let g = m.geraete, g.gemerkt[.rolle] == nil { blatt = true } }   // erster Start: gleich die Rolle wählen
   }
 }
+
+#endif
 
 /* Große Zahl mit der Einheit darunter, wie in der Lobby am Mac */
 struct Stapel: View {

@@ -128,6 +128,17 @@ public func planTage(_ s: Saison, _ fahrten: [FahrtKurz], heute: Int, ftp: Doubl
 public func wochenplan(_ s: Saison, _ fahrten: [FahrtKurz], heute: Int, ftp: Double, mitTest: Bool = false, _ kal: Calendar = .current) -> [Plantag] {
   planTage(s, fahrten, heute: heute, ftp: ftp, von: montag(heute), bis: montag(heute) + 6, mitTest: mitTest, kal)
 }
+/* Wie sich die Fitness weiter entwickelt, wenn jede geplante Fahrt gefahren wird: ein Wert je Tag ab morgen, höchstens
+   bis zum Ende der Saison (nur Apple, für den Weg vor einem am iPhone) */
+public func fitnessVoraus(_ s: Saison, _ fahrten: [FahrtKurz], heute: Int, ftp: Double, tage: Int, _ kal: Calendar = .current) -> [Double] {
+  let bis = min(tagAus(s.bis), heute + tage); guard bis > heute else { return [] }
+  var c = form(fahrten, heute: heute, tage: 1, kal).fitness, out: [Double] = []
+  for t in planTage(s, fahrten, heute: heute, ftp: ftp, von: heute, bis: bis, kal) {
+    let p = t.gefahren ? 0 : t.minuten / 60 * pow(t.watt / max(ftp, 1), 2) * 100
+    if t.tag == heute { c += p / 42 } else { c += (p - c) / 42; out.append(c) }   // die Punkte von heute fehlen noch, der Tag selbst ist schon gerechnet
+  }
+  return out
+}
 /* Wohin die FTP mit einer Vorgabe (Fahrten pro Woche, Minuten je Fahrt) bis zum Zieltag etwa kommt. Bewusst vorsichtig
    und nur eine Schätzung: je Punkt Fitness mehr 0,6 % FTP, höchstens 20 % und höchstens 1 % je Woche; je Punkt weniger
    0,4 % Verlust, höchstens 10 %. */
