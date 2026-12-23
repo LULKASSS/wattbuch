@@ -314,3 +314,4 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - Weg sind die Erklärsätze, die Fitnesskurve in der Analyse, doppelte Kurven auf den Unterseiten und die Zeilen mit Üblich-Balken. Ein erster Entwurf mit dem Fuchs als Marke in den Grafiken gefiel Lukas nicht und ist wieder draußen.
 - „Gleichauf“ stand über vier gesunkenen Gipfeln, weil eine gleich gebliebene FTP jedes Minus aufhob. `Fortschritt.kraft` nimmt jetzt die Mitte der vier Dauern, eine gestiegene FTP nur, wenn sie mehr sagt.
 - Geprüft: Swift-Tests, iPhone und Apple TV bauen, alle Seiten im iPhone-Simulator mit erfundenen Fahrten, dazu ohne Garmin und ohne Saison. **Nicht geprüft:** mit echten Fahrten und am echten iPhone.
+- Am 23.12.2026 fürs iPhone als Build 2612232157 zu TestFlight hochgeladen (Upload angenommen, Verarbeitung bei Apple nicht abgewartet). Das Apple TV behält Build 2612231502.
