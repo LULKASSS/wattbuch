@@ -307,3 +307,10 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - **Faustregeln, keine Wissenschaft:** Stufen ab 2,0 / 2,6 / 3,2 / 3,8 / 4,5 W/kg; Woche unter 0,8 zu wenig, bis 1,1 hält, bis 1,5 baut auf, darüber zu viel, jeweils gegen das Gewohnte.
 - Geprüft: Swift-Tests (56, davon 8 neue in `FortschrittTests.swift`), iPhone und Apple TV bauen, Seiten im iPhone-Simulator mit erfundenen Fahrten, Analyse und Heute auch ohne Garmin. **Nicht geprüft:** echte Fahrten und Werte, die Ansicht mit ganz wenigen Fahrten.
 - Am 23.12.2026 fürs iPhone als Build 2612231644 zu TestFlight hochgeladen (Upload angenommen, Verarbeitung bei Apple nicht abgewartet). Das Apple TV behält Build 2612231502.
+
+## iPhone: Bilder, die von selbst sprechen (Wunsch von Lukas, 23.12.2026)
+- Lukas: Was ausgewertet wird, ist gut, aber zu viel Erklärtext, und die Art der Grafik sagt ihm nichts: „ich sehe irgendwie alles, aber halt auch gleichzeitig nichts“.
+- Ursache: Alles hatte dieselbe Form (Name, Balken, Zahl) und war gleich laut. Jetzt hat jede Frage ihr eigenes Bild (`HandyBilder.swift`): Berg, Gipfel, Tacho, Perlen, Farbgebirge, Pult, Steine, dazu das Rennen „jetzt gegen davor“ auf der Umfang-Seite und der erste Versuch gegen die Bestzeit auf der Strecke. Bedeutung und Farben stehen in `CLAUDE.md`.
+- Weg sind die Erklärsätze, die Fitnesskurve in der Analyse, doppelte Kurven auf den Unterseiten und die Zeilen mit Üblich-Balken. Ein erster Entwurf mit dem Fuchs als Marke in den Grafiken gefiel Lukas nicht und ist wieder draußen.
+- „Gleichauf“ stand über vier gesunkenen Gipfeln, weil eine gleich gebliebene FTP jedes Minus aufhob. `Fortschritt.kraft` nimmt jetzt die Mitte der vier Dauern, eine gestiegene FTP nur, wenn sie mehr sagt.
+- Geprüft: Swift-Tests, iPhone und Apple TV bauen, alle Seiten im iPhone-Simulator mit erfundenen Fahrten, dazu ohne Garmin und ohne Saison. **Nicht geprüft:** mit echten Fahrten und am echten iPhone.

@@ -51,6 +51,7 @@ enum Ton {
   static let mulde = Color(red: 0.140, green: 0.074, blue: 0.122)    // leere Bahn eines Balkens
   static let glut = Color(red: 0.90, green: 0.39, blue: 0.33)
   static let rose = Color(red: 0.66, green: 0.27, blue: 0.42)
+  static let geist = Color(red: 0.74, green: 0.82, blue: 1)            // überall: du damals
   static let zonen: [Color] = [Farbe.kuehl, Farbe.gut, Farbe.hell, Farbe.bernstein, Farbe.rot, glut]
 }
 /* Rand links und rechts, Luft zwischen zwei Abschnitten */

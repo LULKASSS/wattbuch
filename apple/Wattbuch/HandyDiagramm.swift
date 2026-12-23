@@ -202,20 +202,6 @@ struct Kalenderbild: View {
   }
 }
 
-/* ---------- Ein Wert als Zeile: links was es ist und was es heißt, in der Mitte ob das üblich ist, rechts die Zahl ---------- */
-struct Wertzeile: View {
-  let schild: String, zahl: String; var einheit = ""; var unter = ""; var farbe = Farbe.fg; var band: Einordnung? = nil; var wort = false   // wort: rechts steht ein Wort statt einer Zahl
-  var body: some View {
-    HStack(spacing: 14) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(schild).font(.manrope(17, .semibold)).lineLimit(1)
-        if !unter.isEmpty { Text(unter).font(.manrope(13.5)).foregroundStyle(Farbe.fg2).lineLimit(wort ? 2 : 1).minimumScaleFactor(wort ? 1 : 0.75) }
-      }.frame(maxWidth: .infinity, alignment: .leading)
-      if let b = band { Normalband(e: b, farbe: farbe) }
-      HStack(alignment: .firstTextBaseline, spacing: 3) { Text(zahl).gross(wort ? 21 : 27).foregroundStyle(farbe); if !einheit.isEmpty { Text(einheit).font(.manrope(13.5)).foregroundStyle(Farbe.fg2) } }.lineLimit(1).minimumScaleFactor(0.6).frame(width: wort ? 134 : 104, alignment: .trailing)
-    }.padding(.vertical, 13).contentShape(Rectangle())
-  }
-}
 /* +4, −3 mit Farbe nach Bedeutung (gutHoch nil = ohne Wertung) */
 func wandel(_ d: Double, _ stellen: Int = 0) -> String { (d > 0 ? "+" : d < 0 ? "−" : "±") + fmt(abs(d), stellen) }
 #endif

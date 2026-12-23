@@ -1,6 +1,6 @@
 /* Heute: oben der Weg. Der Kamm ist die eigene Fitness der letzten zwölf Wochen, der helle Punkt ist heute, gepunktet geht
    es weiter, wenn man nach Plan fährt. Im Himmel steht, was der Tag vorsieht, und die Sonne (nachts der Mond) trägt die
-   Bereitschaft. Darunter die Woche, was auffällt, der Stand als Zeilen (Zahl, was sie heißt, ob sie üblich ist), die letzten Fahrten, Saison. Und die
+   Bereitschaft. Darunter die Woche, was auffällt, das Training als Tacho, der Körper als Pult, die letzten Fahrten, Saison. Und die
    Saison selbst: alle Wochen, das Ziel einstellen. */
 #if os(iOS)
 import SwiftUI
@@ -30,7 +30,9 @@ struct HeuteSeite: View {
     } inhalt: {
       woche(heute)
       if !m.auffaelliges.isEmpty { auffaellig }
-      werte(heute, v)
+      LastKarte(pfeil: true)
+      let r = [Messart.hrv, .schlaf, .puls, .bb].compactMap { m.koerper.regler($0, heute: heute) }
+      if !r.isEmpty { VStack(alignment: .leading, spacing: 16) { Button { seite = 2 } label: { Kopf(text: "Körper", pfeil: true).contentShape(Rectangle()) }.buttonStyle(Griff()); Pult(regler: r) } }
       if m.health.anzubieten || (!m.garmin.verbunden && !m.sim) { VStack(spacing: 10) { Verbinden(garmin: $garmin) } }
       if !m.alle.isEmpty { zuletzt }
       if let s = m.saison, m.plan != nil { NavigationLink(value: Wohin.saison) { SaisonKarte(s: s, heute: heute) }.buttonStyle(Griff()) }
@@ -79,6 +81,13 @@ struct HeuteSeite: View {
         })
         if m.bereit != nil { saisonKnopf }
       }
+      let w = summe(m.alle, von: montag(heute), bis: heute), folge = serie(m.alle, heute: heute)
+      if w.n > 0 || folge > 1 {
+        HStack {
+          NavigationLink(value: Wohin.umfang) { HStack(spacing: 12) { Text("\(fmt(w.km)) km").foregroundStyle(Farbe.fg); Text("\(stunden(w.sek)) h") } }.buttonStyle(Griff()); Spacer()
+          if folge > 1 { HStack(spacing: 6) { Image(systemName: "flame.fill").foregroundStyle(Farbe.bernstein); Text("\(folge) Wochen in Folge") } }
+        }.font(.manrope(15, .bold))
+      }
     }
   }
 
@@ -94,22 +103,6 @@ struct HeuteSeite: View {
     }
   }
   private func weg(_ z: Auffaellig.Ziel) -> Wohin { switch z { case .kurve: .kurve; case .fitness: .belastung; case .hrv: .mess(.hrv); case .puls: .mess(.puls); case .schlaf: .mess(.schlaf); case .vo2: .mess(.vo2) } }
-
-  private func werte(_ heute: Int, _ v: [FormTag]) -> some View {
-    let t = v.last, woche = summe(m.alle, von: montag(heute), bis: heute), folge = serie(m.alle, heute: heute), b = m.koerper, l = wochenlast(m.alle, heute: heute), s = stand(ftp: m.werte.ftp, gewicht: m.werte.weight)
-    return VStack(alignment: .leading, spacing: 4) {
-      Kopf(text: "Dein Stand")
-      VStack(spacing: 0) {
-        NavigationLink(value: Wohin.belastung) { Wertzeile(schild: "Form", zahl: anfangGross(formWort(t?.form ?? 0)), unter: formRat(t?.form ?? 0), farbe: formFarbe(t?.form ?? 0), wort: true) }.buttonStyle(Griff()); Trenner()
-        NavigationLink(value: Wohin.belastung) { Wertzeile(schild: "Training", zahl: l.lage.name, unter: l.satz, farbe: l.lage == .haelt ? Farbe.fg : l.lage.farbe, wort: true) }.buttonStyle(Griff()); Trenner()
-        NavigationLink(value: Wohin.kurve) { Wertzeile(schild: "FTP", zahl: fmt(m.werte.ftp), einheit: "W", unter: s.naechste.map { "\(s.name), noch \(fmt(s.fehlt)) W bis „\($0)“" } ?? s.name) }.buttonStyle(Griff()); Trenner()
-        NavigationLink(value: Wohin.umfang) { Wertzeile(schild: "Diese Woche", zahl: fmt(woche.km), einheit: "km", unter: folge > 1 ? "\(folge) Wochen in Folge" : "\(stunden(woche.sek)) h") }.buttonStyle(Griff())
-        ForEach([Messart.hrv, .schlaf, .puls, .vo2], id: \.self) { a in
-          if let w = b.letzter(a, heute: heute, tage: a == .vo2 ? 60 : 2) { Trenner(); NavigationLink(value: Wohin.mess(a)) { MessZeile(a: a, jetzt: w, b: b, heute: heute) }.buttonStyle(Griff()) }
-        }
-      }
-    }
-  }
 
   private var zuletzt: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -143,19 +136,6 @@ struct WocheReihe: View {
     }.padding(.horizontal, -4)
   }
 }
-struct MeilensteinZeile: View {
-  let x: Meilenstein
-  var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: x.art == .test ? "bolt.fill" : x.art == .km ? "road.lanes" : x.art == .watt ? "flame.fill" : "rosette").font(.system(size: 15, weight: .bold)).foregroundStyle(Ton.grund).frame(width: 34, height: 34).background(Farbe.gut, in: Circle())
-      let t = x.text.components(separatedBy: ": ")
-      VStack(alignment: .leading, spacing: 1) { Text(t[0]).font(.manrope(15.5, .semibold)).lineLimit(1); Text(wann(x.start)).font(.manrope(12.5)).foregroundStyle(Farbe.fg2) }
-      Spacer()
-      if t.count > 1 { Text(t[1]).font(.sora(17, .bold)).foregroundStyle(Farbe.gut) }
-    }.contentShape(Rectangle())
-  }
-}
-
 /* ---------- Saison ---------- */
 /* Was eine Saison bis heute gebracht hat */
 struct SaisonStand {
@@ -195,15 +175,15 @@ struct SaisonKarte: View {
   }
 }
 
-/* Der Weg zum Ziel: was geschafft ist, leuchtet, der Rest ist gepunktet, am Ende die Fahne */
+/* Der Weg zum Ziel: Der helle Punkt steht, wo man heute ist, am Ende die Fahne */
 struct Zielweg: View {
   let anteil: Double
   var body: some View {
-    let a = CGFloat(min(max(anteil, 0.0), 1)), zug = Zug([CGPoint(x: 0.02, y: 0.22), CGPoint(x: 0.25, y: 0.34), CGPoint(x: 0.45, y: 0.30), CGPoint(x: 0.7, y: 0.52), CGPoint(x: 0.95, y: 0.62)]), x = 0.02 + 0.93 * a
+    let zug = Zug([CGPoint(x: 0, y: 0.20), CGPoint(x: 0.25, y: 0.34), CGPoint(x: 0.45, y: 0.32), CGPoint(x: 0.7, y: 0.60), CGPoint(x: 0.92, y: 0.86), CGPoint(x: 1, y: 0.80)])
     ZStack {
-      Weiter(zug: Zug((0...20).map { k in let u = x + (0.95 - x) * CGFloat(k) / 20; return CGPoint(x: u, y: zug.y(u)) }), ziel: true)
-      Leuchtlinie(zug: zug, hitze: [0.3, 0.9], bis: Double(a), dick: 3)
-    }.frame(height: 62)
+      Kamm(zug: zug, hell: FELS.hell, dunkel: FELS.dunkel, spalten: 18, reihen: 3, saat: 3).equatable()
+      Wegbild(zug: zug, r: Wegstand(heute: 0.07 + 0.85 * CGFloat(min(max(anteil, 0), 1)), posten: [.init(x: 0.92, name: "", fahne: true)], neu: ""), bis: 1)
+    }.frame(height: 96).padding(.top, 14).padding(.horizontal, -RAND)
   }
 }
 /* Die ganze Saison: Ziel, alle Wochen als Balken (Soll und Ist), die Tage der gewählten Woche */

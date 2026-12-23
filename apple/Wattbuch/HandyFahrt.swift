@@ -1,6 +1,6 @@
 /* Eine Fahrt im Einzelnen: alle Kurven übereinander und mit einem Finger gemeinsam abzufahren, die besten Stücke zum
    Antippen (leuchten in den Kurven auf) und wie nah sie am Besten der 90 Tage davor lagen, dazu was Garmin weiß. Zuerst
-   steht da, was die Fahrt gebracht hat. Fahrten, die es nur bei Garmin gibt, haben keine Sekundenwerte und zeigen nur Kennzahlen und Zonen. */
+   stehen da vier Gipfel: wie nah die Fahrt am eigenen Besten war, und wo sie es überragt. Fahrten, die es nur bei Garmin gibt, haben keine Sekundenwerte und zeigen nur Kennzahlen und Zonen. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -144,32 +144,31 @@ struct Bestzeile: View {
     }.lineLimit(1).padding(.vertical, 6).opacity(blass ? 0.4 : 1).contentShape(Rectangle())
   }
 }
-/* Was die Fahrt gebracht hat: Wort und Nutzen, darunter was an ihr besonders war */
+/* Was die Fahrt war und gebracht hat: ein Wort, vier Gipfel gegen das Beste der 90 Tage davor, was besonders war */
 struct WirkungKarte: View {
   @Environment(Modell.self) private var m
   let f: FahrtKurz, bahn: String?
   var body: some View {
-    let w = wirkung(f, m.alle)
-    Abschnitt {
-      VStack(alignment: .leading, spacing: 14) {
-        Antwort(wort: w.wort, farbe: Farbe.hell, satz: w.wofuer, pt: 36)
-        ForEach(punkte(w), id: \.text) { x in
-          HStack(spacing: 12) {
-            Image(systemName: x.bild).font(.system(size: 14, weight: .bold)).foregroundStyle(x.gut ? Farbe.gut : Farbe.hell).frame(width: 34, height: 34).background((x.gut ? Farbe.gut : Farbe.hell).opacity(0.15), in: Circle())
-            Text(x.text).font(.manrope(16, .semibold)).lineLimit(2).minimumScaleFactor(0.85)
-          }
+    let w = wirkung(f, m.alle), da = Gipfelwerk.stellen.filter { f.bestes.indices.contains($0) && f.bestes[$0] != nil }.count >= 3
+    VStack(alignment: .leading, spacing: 18) {
+      HStack(alignment: .firstTextBaseline) { Text(w.wort).gross(36).foregroundStyle(Farbe.hell); Spacer(); if da { Text("gegen dein Bestes").font(.manrope(14, .semibold)).foregroundStyle(Ton.geist) } }
+      if da { Gipfelwerk(alt: w.davor, neu: f.bestes, anteil: true, hoehe: 190) }
+      ForEach(punkte(w), id: \.text) { x in
+        HStack(spacing: 12) {
+          Image(systemName: x.bild).font(.system(size: 14, weight: .bold)).foregroundStyle(x.gut ? Farbe.gut : Farbe.hell).frame(width: 34, height: 34).background((x.gut ? Farbe.gut : Farbe.hell).opacity(0.15), in: Circle())
+          Text(x.text).font(.manrope(16, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
       }
     }
   }
   private func punkte(_ w: Wirkung) -> [(bild: String, text: String, gut: Bool)] {
     var out: [(bild: String, text: String, gut: Bool)] = []
-    if let i = w.staerkste.last { out.append(("arrow.up.right", w.staerkste.count > 3 ? "So stark wie seit 90 Tagen nicht" : "Stärkste \(dauerText(DAUERN[i])) seit 90 Tagen", true)) }
+    if let i = w.staerkste.last { out.append(("arrow.up.right", "Stärkste \(dauerText(DAUERN[i])) seit 90 Tagen", true)) }
     if let bahn {
       let l = m.streckeBlick(bahn)?.laeufe.filter { $0.zeit != nil } ?? []
-      if l.count > 1, let i = l.firstIndex(where: { $0.id == f.id }) { out.append(("flag.checkered", i == 0 ? "Deine schnellste von \(l.count) auf dieser Strecke" : "Platz \(i + 1) von \(l.count) auf dieser Strecke, \(zeit(l[i].zeit! - l[0].zeit!)) hinter der Bestzeit", i == 0)) }
+      if l.count > 1, let i = l.firstIndex(where: { $0.id == f.id }) { out.append(("flag.checkered", i == 0 ? "Bestzeit auf dieser Strecke" : "Platz \(i + 1) von \(l.count), \(zeit(l[i].zeit! - l[0].zeit!)) zurück", i == 0)) }
     }
-    if let a = w.haerterAls { let n = Int((a * 10).rounded()); out.append(("flame.fill", n >= 9 ? "Eine deiner anstrengendsten der letzten 90 Tage" : n <= 1 ? "Eine deiner leichtesten der letzten 90 Tage" : "Anstrengender als \(n) von 10 deiner Fahrten", false)) }
+    if let a = w.haerterAls { let n = Int((a * 10).rounded()); out.append(("flame.fill", n >= 9 ? "Eine deiner härtesten" : n <= 1 ? "Eine deiner leichtesten" : "Härter als \(n) von 10", false)) }
     return out
   }
 }

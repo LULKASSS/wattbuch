@@ -15,7 +15,7 @@ private func reihe(_ bis: Int, _ was: (Int) -> (Double, Double)) -> [FahrtKurz] 
   let gleich = fortschritt(reihe(300) { _ in (60, 200) }, [:], heute: H, tage: 91, ftp: 200)
   #expect(gleich.urteil == .haelt && gleich.mehrTraining == nil)
   let stark = fortschritt(reihe(300) { $0 < 50 ? (90, 212) : (60, 200) }, [:], heute: H, tage: 91, ftp: 200)
-  #expect(stark.urteil == .staerker && stark.mehrTraining == true)
+  #expect(stark.urteil == .staerker && stark.mehrTraining == true && abs(stark.kraft - 0.06) < 0.004)
   let berg = stark.schritte.first { $0.art == .berg }
   #expect(berg?.damals == 230 && berg?.jetzt == 244 && abs((berg?.besser ?? 0) - 0.061) < 0.001)
   #expect(fortschritt(reihe(300) { $0 < 50 ? (90, 200) : (60, 200) }, [:], heute: H, tage: 91, ftp: 200).urteil == .aufbau)
@@ -63,4 +63,18 @@ private func reihe(_ bis: Int, _ was: (Int) -> (Double, Double)) -> [FahrtKurz] 
   let w = wirkung(f, alt + [f])
   #expect(w.wort == "Hart" && w.staerkste.count == DAUERN.count && w.haerterAls == 1)
   #expect(wirkung(fahrt(0, punkte: 36), alt).wort == "Erholung")
+}
+@Test func gleicheFtpHebtEinMinusNichtAuf() {
+  let gleichViel = fortschritt(reihe(300) { $0 < 50 ? (60, 170) : (60, 200) }, [:], heute: H, tage: 91, ftp: 200)
+  #expect(abs(gleichViel.kraft + 0.15) < 0.01 && gleichViel.mehrTraining != false)
+  let weniger = fortschritt(reihe(300) { $0 < 50 ? (15, 170) : (60, 200) }, [:], heute: H, tage: 91, ftp: 170)
+  #expect(weniger.kraft < -0.1 && weniger.mehrTraining == false)
+}
+@Test func haerteAlsGebirge() {
+  var f = fahrt(3); f.zonen = [0, 600, 0, 0, 0, 0]; f.pulsBild = pulsBild([(puls: 150, sek: 600)])
+  let w = haerteBild([f], maxPuls: nil), p = haerteBild([f], maxPuls: 200)
+  #expect(w.count == ZONEN.count * 8 && p.count == PULSZONEN.count * 8)
+  #expect((8..<16).contains(w.indices.max { w[$0] < w[$1] }!))        // zweite Zone
+  #expect((16..<24).contains(p.indices.max { p[$0] < p[$1] }!))       // 75 % des Maximalpulses: dritte Zone
+  #expect(Verteilung([0, 0, 0, 100, 0])?.rat.weniger == 1 && Verteilung([100, 0, 0, 0, 0])?.rat.mehr == 2)
 }

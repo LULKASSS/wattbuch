@@ -64,29 +64,36 @@ struct UmfangOben: View {
     }
   }
 }
-/* In der Analyse: Kilometer, Höhenmeter und Sattel des Zeitraums, jeweils gegen den Zeitraum davor */
+/* In der Analyse: Kilometer, Höhenmeter und Sattel gegen den Zeitraum davor, darunter jede Fahrt als Perle an ihrem Tag */
 struct UmfangKarte: View {
   @Environment(Modell.self) private var m
   let s: Spanne, heute: Int
+  @State private var wahl: Int?
   var body: some View {
-    let b = UmfangBlick(m, s, .km, nil, heute), neu = b.ganz, alt = b.davor, w = max(1, Double(heute - b.von + 1) / 7)   // dieselben Wochen wie auf der Seite dahinter
-    NavigationLink(value: Wohin.umfang) {
-      Abschnitt {
+    let b = UmfangBlick(m, s, .km, nil, heute), wochen = s == .wochen6 ? 6 : s == .monate3 ? 13 : s == .jahr ? 52 : min(104, max(13, (heute - b.von) / 7 + 1)), am = wahl.map { t in m.alle.filter { tagVon($0) == t } } ?? []
+    VStack(alignment: .leading, spacing: 16) {
+      NavigationLink(value: Wohin.umfang) {
         VStack(alignment: .leading, spacing: 14) {
-          Kopf(text: "Umfang", rechts: s == .alles ? "alle Fahrten" : "letzte \(s == .wochen6 ? "6 Wochen" : s == .monate3 ? "3 Monate" : "12 Monate")", pfeil: true)
+          Kopf(text: "Umfang", pfeil: true)
           HStack(alignment: .top, spacing: 8) {
             ForEach(Mass.allCases, id: \.self) { a in
-              let x = a.von(neu), y = a.von(alt), d = y > 0 ? runde((x / y - 1) * 100) : 0
-              VStack(alignment: .leading, spacing: 3) {
-                Kennwert(zahl: a.text(x), einheit: a.einheit, schild: a.name, pt: 28)
-                if s != .alles && y > 0 { Text(d == 0 ? "wie davor" : "\(wandel(d)) %").font(.manrope(14, .bold)).foregroundStyle(d > 0 ? Farbe.gut : Farbe.fg2) }
-              }
+              let x = a.von(b.ganz), y = a.von(b.davor), d = y > 0 ? runde((x / y - 1) * 100) : 0
+              Richtungswert(zahl: a.text(x), einheit: a.einheit, schild: a.name, um: s == .alles || y <= 0 || d == 0 ? nil : "\(fmt(abs(d))) %", hoch: d > 0, gut: d > 0 ? true : nil)
             }
           }
-          Text("Im Schnitt \(fmt(neu.km / w)) km und \(stunden(neu.sek / w)) h je Woche").font(.manrope(15, .semibold)).foregroundStyle(Farbe.fg2)
         }.contentShape(Rectangle())
-      }
-    }.buttonStyle(Griff())
+      }.buttonStyle(Griff())
+      Perlen(fahrten: m.alle, heute: heute, wochen: wochen, wahl: $wahl).id(s).padding(.top, 4)
+      ZStack {
+        if wahl == nil { if wochen <= 26 { AchseText(texte: tagAchse(montag(heute) - 7 * (wochen - 1), heute)) } else { PerlenFarben().frame(maxWidth: .infinity, alignment: .leading) } }
+        if let t = wahl, let f = am.first {
+          NavigationLink(value: Wohin.fahrt(f.id)) {
+            HStack(spacing: 8) { Text(tagText(t, "EE d. MMM")).foregroundStyle(Farbe.fg2); Text(f.name).lineLimit(1); Spacer(); Text("\(fmt(am.reduce(0) { $0 + $1.km }, 1)) km"); Text("\(stunden(am.reduce(0) { $0 + $1.zeit })) h"); Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Farbe.fg2.opacity(0.6)) }.font(.manrope(15, .bold)).contentShape(Rectangle())
+          }.buttonStyle(Griff())
+        }
+      }.frame(height: 24)
+      if wochen <= 26 { PerlenFarben() }
+    }.onChange(of: s) { wahl = nil }
   }
 }
 /* Die drei Maße nebeneinander: Antippen baut das Gebirge um */
@@ -107,6 +114,34 @@ struct Massreihe: View {
     }.sensoryFeedback(.selection, trigger: was)
   }
 }
+/* Der Zeitraum gegen den davor als Rennen: Es läuft einmal ab, danach zieht der Finger die beiden durch die Tage */
+struct Rennen: View {
+  let neu: [Double], alt: [Double], was: Mass; @Binding var wahl: Int?
+  @State private var p = 0.0
+  var body: some View {
+    let n = neu.count, t = wahl.map { Double($0) / Double(max(1, n - 1)) } ?? p, i = min(n - 1, wahl ?? n - 1), d = was == .sek ? neu[i] - alt[i] : runde(neu[i]) - runde(alt[i])
+    VStack(spacing: 12) {
+      RennenBild(neu: neu, alt: alt, t: t).frame(height: 84).padding(.top, 18).padding(.horizontal, -RAND).abfahren(n, $wahl)
+      HStack(alignment: .bottom) {
+        Kennwert(zahl: was.text(neu[i]), einheit: was.einheit, schild: "heute", pt: 34)
+        Kennwert(zahl: was.text(alt[i]), einheit: was.einheit, schild: "damals", farbe: Ton.geist, pt: 24).padding(.bottom, 2)
+        Kennwert(zahl: (d >= 0 ? "+" : "−") + was.text(abs(d)), einheit: was.einheit, schild: d >= 0 ? "Vorsprung" : "Rückstand", farbe: d >= 0 ? Farbe.gut : Farbe.fg2, pt: 24).padding(.bottom, 2)
+      }
+    }.waechst($p, 2.6)
+  }
+}
+private struct RennenBild: View, Animatable {
+  let neu: [Double], alt: [Double]; nonisolated var t: Double
+  nonisolated var animatableData: Double { get { t } set { t = newValue } }
+  private static let zug = Zug((0...9).map { CGPoint(x: CGFloat($0) / 9, y: 0.62 + 0.26 * (CGFloat(wurf($0, 12)) - 0.5)) })
+  var body: some View {
+    let hi = max(neu.last ?? 1, alt.last ?? 1, 0.001), wo = { (w: [Double]) -> Double in let x = t * Double(w.count - 1), i = min(w.count - 1, Int(x)), j = min(w.count - 1, i + 1); return 0.12 + 0.76 * (w[i] + (w[j] - w[i]) * (x - Double(i))) / hi }
+    ZStack {
+      Kamm(zug: Self.zug, hell: FELS.hell, dunkel: FELS.dunkel, spalten: 20, reihen: 3, saat: 12).equatable()
+      Wegbild(zug: Self.zug, r: Wegstand(heute: CGFloat(wo(neu)), damals: CGFloat(wo(alt))), bis: 1)
+    }
+  }
+}
 struct UmfangSeite: View {
   @Environment(Modell.self) private var m
   @State private var s = Spanne.monate3
@@ -115,21 +150,14 @@ struct UmfangSeite: View {
   @State private var wahl: Int?
   var body: some View {
     let heute = heuteTag(), b = UmfangBlick(m, s, was, wahl, heute), von = b.von, n = heute - von + 1, im = m.alle.filter { tagVon($0) >= von }, ganz = b.ganz
-    let neu = aufgelaufen(m.alle, von: von, bis: heute, wert: was.von), alt = aufgelaufen(m.alle, von: von - n, bis: von - 1, wert: was.von), i = min(tag ?? n - 1, n - 1), d = neu[i] - alt[i]
+    let neu = aufgelaufen(m.alle, von: von, bis: heute, wert: was.von), alt = aufgelaufen(m.alle, von: von - n, bis: von - 1, wert: was.von), i = min(tag ?? n - 1, n - 1)
     Unterseite(bild: b.bild, hoehe: 500) { UmfangOben(b: b, s: $s, wahl: $wahl) } inhalt: {
       Massreihe(b: b, was: $was)
       if s != .alles, let ziel = alt.last, ziel > 0 {
-        Abschnitt {
-          VStack(alignment: .leading, spacing: 14) {
-            Kopf(text: "Rennen gegen davor", rechts: tag == nil ? "Heute" : "Tag \(i + 1)", farbe: tag == nil ? Farbe.fg2 : Farbe.hell)
-            HStack(alignment: .top) {
-              Kennwert(zahl: was.text(neu[i]), einheit: was.einheit, schild: "Jetzt", pt: 30); Kennwert(zahl: was.text(alt[i]), einheit: was.einheit, schild: "Davor", pt: 22)
-              Kennwert(zahl: (d >= 0 ? "+" : "−") + was.text(abs(d)), einheit: was.einheit, schild: d >= 0 ? "Vorsprung" : "Rückstand", farbe: d >= 0 ? Farbe.gut : Farbe.fg, pt: 22)
-            }
-            Diagramm(reihen: [Reihe(werte: alt, farbe: Farbe.hell.opacity(0.42), breite: 1.8), Reihe(werte: neu, farbe: Farbe.bernstein, breite: 2.8, flaeche: true)], unten: tagAchse(von, heute), lo: 0, zahl: was == .sek ? { fmt($0 / 3600) } : nil, wahl: $tag).frame(height: 170)
-            Schluessel(teile: [("Jetzt", Farbe.bernstein), ("\(s.name) davor", Farbe.hell.opacity(0.42))])
-          }
-        }.id(s)
+        VStack(alignment: .leading, spacing: 12) {
+          Kopf(text: "Rennen gegen davor", rechts: tag == nil ? "Heute" : "Tag \(i + 1)", farbe: tag == nil ? Farbe.fg2 : Farbe.hell)
+          Rennen(neu: neu, alt: alt, was: was, wahl: $tag)
+        }.id("\(s.rawValue)\(was.rawValue)")
       }
       if ganz.n > 0 {
         let innen = im.filter(\.rolle).reduce(0) { $0 + was.von($1) }, aussen = im.filter { !$0.rolle }.reduce(0) { $0 + was.von($1) }, w = Double(ganz.n)

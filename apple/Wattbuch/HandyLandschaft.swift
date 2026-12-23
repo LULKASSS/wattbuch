@@ -10,7 +10,7 @@ typealias RGB = SIMD3<Double>
 extension Color { init(_ c: RGB) { self.init(red: c.x, green: c.y, blue: c.z) } }
 func misch(_ a: RGB, _ b: RGB, _ t: Double) -> RGB { a + (b - a) * min(max(t, 0), 1) }
 /* Zufall, der bei gleicher Stelle gleich bleibt */
-private func wurf(_ i: Int, _ k: Double) -> Double { let v = sin(Double(i) * 12.9898 + k * 78.233) * 43758.5453; return v - v.rounded(.down) }
+func wurf(_ i: Int, _ k: Double) -> Double { let v = sin(Double(i) * 12.9898 + k * 78.233) * 43758.5453; return v - v.rounded(.down) }
 
 /* ---------- Licht der Tageszeit ---------- */
 struct Licht: Equatable {
@@ -124,7 +124,7 @@ struct Kamm: View, Equatable {
 }
 /* Die leuchtende Linie. bis = wie weit sie schon gezogen ist (0…1 der Breite). hitze je Stützstelle 0…1: dunkle Glut bis weiß. */
 struct Leuchtlinie: View, Animatable {
-  let zug: Zug; var hitze: [Double] = []; nonisolated var bis: Double; var dick: CGFloat = 3.2; var punkt = true
+  let zug: Zug; var hitze: [Double] = []; nonisolated var bis: Double; var dick: CGFloat = 3.2; var punkt = true; var ton: RGB? = nil   // ton: eine feste Farbe statt der Glut
   nonisolated var animatableData: Double { get { bis } set { bis = newValue } }
   static func glut(_ h: Double) -> RGB {
     let s: [RGB] = [RGB(0.62, 0.20, 0.30), RGB(0.90, 0.38, 0.30), RGB(0.953, 0.71, 0.42), RGB(1, 0.90, 0.70)], x = min(max(h, 0), 1) * 3, i = min(2, Int(x)); return misch(s[i], s[i + 1], x - Double(i))
@@ -135,7 +135,7 @@ struct Leuchtlinie: View, Animatable {
       let ende = min(e, a + (e - a) * CGFloat(bis)), n = max(2, Int((ende - a) * g.width / 2.5))
       func ort(_ x: CGFloat) -> CGPoint { CGPoint(x: x * g.width, y: (1 - zug.y(x)) * g.height) }
       var p = Path(); for k in 0...n { let q = ort(a + (ende - a) * CGFloat(k) / CGFloat(n)); if k == 0 { p.move(to: q) } else { p.addLine(to: q) } }
-      let farben = hitze.count > 1 ? hitze.map { Color(Self.glut($0)) } : [Color(Self.glut(0.66)), Color(Self.glut(0.66))]
+      let farben = ton.map { [Color($0), Color($0)] } ?? (hitze.count > 1 ? hitze.map { Color(Self.glut($0)) } : [Color(Self.glut(0.66)), Color(Self.glut(0.66))])
       let mal = GraphicsContext.Shading.linearGradient(Gradient(colors: farben), startPoint: CGPoint(x: a * g.width, y: 0), endPoint: CGPoint(x: e * g.width, y: 0))
       c.drawLayer { k in k.addFilter(.blur(radius: dick * 3.2)); k.opacity = 0.75; k.stroke(p, with: mal, style: StrokeStyle(lineWidth: dick * 3, lineCap: .round, lineJoin: .round)) }
       c.stroke(p, with: mal, style: StrokeStyle(lineWidth: dick, lineCap: .round, lineJoin: .round))
@@ -188,7 +188,7 @@ struct Landschaft: View {
   @Environment(\.accessibilityReduceMotion) private var ruhig
   let licht: Licht; let zug: Zug
   var hitze: [Double] = []; var voraus: Zug? = nil; var ziel = false; var stelle: CGFloat? = nil
-  var kamm: CGFloat = 210; var saat = 1.0; var linie = true; var spalten = 18
+  var kamm: CGFloat = 210; var saat = 1.0; var linie = true; var spalten = 18; var weg: Wegstand? = nil
   @State private var bis = 0.0
   private static let drueber: CGFloat = 240
   var body: some View {
@@ -204,7 +204,7 @@ struct Landschaft: View {
           Kamm(zug: hinten, hell: licht.hell, dunkel: licht.dunkel, spalten: spalten, reihen: 5, saat: saat + 6).equatable()
           if linie {
             if let v = voraus { Weiter(zug: v, ziel: ziel).opacity(bis >= 1 ? 1 : 0).animation(.easeOut(duration: 0.5), value: bis >= 1) }
-            Leuchtlinie(zug: zug, hitze: hitze, bis: bis, punkt: stelle == nil)
+            if let w = weg { Wegbild(zug: zug, r: w, bis: bis) } else { Leuchtlinie(zug: zug, hitze: hitze, bis: bis, punkt: stelle == nil) }
             if let x = stelle { Canvas { c, s in
               let q = CGPoint(x: x * s.width, y: (1 - zug.y(x)) * s.height); var l = Path(); l.move(to: CGPoint(x: q.x, y: q.y)); l.addLine(to: CGPoint(x: q.x, y: s.height)); c.stroke(l, with: .color(Farbe.fg.opacity(0.45)), lineWidth: 1); stern(c, q, 3.2)
             } }

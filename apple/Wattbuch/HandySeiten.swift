@@ -67,28 +67,19 @@ struct StreckeSeite: View {
   @State private var b: Modell.StreckeBlick?
   @State private var sicher = false
   var body: some View {
-    Unterseite(bild: Landschaft(licht: .um(Date()), zug: b?.bahn.zug ?? .huegel(4), hitze: [0.6, 0.6], kamm: 224, saat: 4, linie: b != nil, spalten: 22), hoehe: 380) {
-      Himmelwort(klein: "Strecke", gross: b?.bahn.name ?? "", pt: 44)
+    /* Der erste ganze Versuch gegen die Bestzeit: Wo man damals nach der Bestzeit von heute erst war */
+    let ganz = (b?.laeufe.filter { $0.zeit != nil } ?? []).sorted { $0.start < $1.start }, erste = ganz.first?.zeit, best = b?.laeufe.first?.zeit, schneller = ganz.count > 1 ? erste.flatMap { e in best.map { e - $0 } } ?? 0 : 0
+    let ziel: CGFloat = 0.90, zug = (b?.bahn.zug ?? .huegel(4)).gestaucht(ziel), weg = schneller >= 1 ? erste.flatMap { e in best.map { Wegstand(heute: ziel, damals: ziel * CGFloat($0 / e), alt: "erstes Mal", neu: "Bestzeit") } } : nil
+    Unterseite(bild: Landschaft(licht: .um(Date()), zug: zug, hitze: [0.6, 0.6], kamm: 224, saat: 4, linie: b != nil, spalten: 22, weg: weg), hoehe: 460) {
+      Himmelwort(klein: b?.bahn.name ?? "", unter: schneller >= 1 ? "schneller als beim ersten Mal" : "", gross: schneller >= 1 ? zeit(schneller) : b?.bahn.name ?? "", pt: schneller >= 1 ? 76 : 44).id(b == nil)
     } inhalt: {
       if let b {
-        let bahn = b.bahn, best = b.laeufe.first?.zeit
+        let bahn = b.bahn
         Abschnitt {
           HStack(alignment: .top) {
             Kennwert(zahl: fmt(bahn.dist / 1000, 1), einheit: "km", schild: "Länge", pt: 30)
             Kennwert(zahl: fmt(bahn.gain), einheit: "Hm", schild: "Höhe", pt: 30)
             if let best { Kennwert(zahl: zeit(best), einheit: "", schild: "Bestzeit", farbe: Farbe.gut, pt: 30) } else { Kennwert(zahl: fmt(b.minuten), einheit: "min", schild: "Etwa", pt: 30) }
-          }
-        }
-        /* der erste ganze Versuch gegen die Bestzeit */
-        let ganz = b.laeufe.filter { $0.zeit != nil }.sorted { $0.start < $1.start }
-        if ganz.count > 1, let erste = ganz.first?.zeit, let best {
-          let letzte = ganz.last?.zeit ?? best
-          Abschnitt {
-            VStack(alignment: .leading, spacing: 14) {
-              Kopf(text: "Dein Fortschritt hier")
-              Antwort(wort: best < erste ? "\(zeit(erste - best)) schneller" : "Noch wie am Anfang", farbe: best < erste ? Farbe.gut : Farbe.fg, satz: letzte == best ? "Die letzte ganze Runde war deine schnellste" : "Zuletzt \(zeit(letzte - best)) hinter deiner Bestzeit")
-              VonBis(damals: zeit(erste), jetzt: zeit(best), wann: "Zum ersten Mal", jetztName: "Bestzeit", wandel: "\(ganz.count) Fahrten")
-            }
           }
         }
         if !b.beste.isEmpty { Abschnitt {   // ungefahren steht das Profil schon oben im Bild

@@ -1,6 +1,6 @@
 /* Körper: was die Uhr über Nacht und Tag misst (Garmin, dazu Apple Health). Hier ist immer Nacht: Der Kamm ist der
    Schlaf der letzten zwei Wochen, der Mond trägt die Bereitschaft. Darunter HRV, Ruhepuls und der Rest als
-   Zeilen, jede zum Hineingehen. Ohne Verbindung steht hier nur der Weg dorthin. */
+   Pult: im Streifen ist üblich, was herausragt, fällt auf; jeder Wert führt hinein. Ohne Verbindung steht hier nur der Weg dorthin. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -17,18 +17,16 @@ enum Messart: String, Hashable, CaseIterable {
   /* kleinste halbe Breite des Üblichen, damit ruhige Werte nicht dauernd auffallen */
   var spiel: Double { switch self { case .hrv: 3; case .puls: 1.5; case .schlaf: 1800; case .bb, .stress: 5; case .vo2: 0.5; case .gewicht: 0.5; case .atem: 0.7; case .schritte: 1500 } }
   /* was eine Änderung heißt; hoch = Schnitt des Zeitraums liegt höher als davor, nil = etwa gleich */
-  func heisst(_ hoch: Bool?) -> (wort: String, satz: String) {
-    guard let hoch else { return ("Bleibt gleich", "Kaum ein Unterschied zum Zeitraum davor") }
+  func heisst(_ hoch: Bool?) -> String {
+    guard let hoch else { return "Bleibt gleich" }
     switch self {
-    case .hrv: return hoch ? ("Steigt", "Du erholst dich besser als davor") : ("Sinkt", "Dein Körper hat mehr zu verarbeiten als davor")
-    case .puls: return hoch ? ("Steigt", "Oft ein Zeichen für Müdigkeit, Stress oder Infekt") : ("Sinkt", "Dein Herz arbeitet ruhiger, das kommt vom Training")
-    case .schlaf: return hoch ? ("Du schläfst mehr", "Das hilft beim Stärkerwerden") : ("Du schläfst weniger", "Im Schlaf wirst du stärker, nicht auf dem Rad")
-    case .bb: return hoch ? ("Voller geladen", "Du startest erholter in den Tag") : ("Weniger geladen", "Du startest müder in den Tag als davor")
-    case .stress: return hoch ? ("Mehr Stress", "Lockere Fahrten tun jetzt gut") : ("Weniger Stress", "Gute Zeit für harte Fahrten")
-    case .vo2: return hoch ? ("Steigt", "Deine Ausdauer wächst") : ("Sinkt", "Mehr oder härtere Fahrten bringen sie zurück")
-    case .gewicht: return hoch ? ("Etwas schwerer", "Bergauf zählt jedes Kilo, im Flachen kaum") : ("Etwas leichter", "Gleiche Watt bringen dich bergauf schneller hoch")
-    case .atem: return hoch ? ("Etwas schneller", "Einzelne Nächte sagen wenig") : ("Etwas ruhiger", "Einzelne Nächte sagen wenig")
-    case .schritte: return hoch ? ("Mehr auf den Beinen", "Auch das kostet Erholung") : ("Weniger auf den Beinen", "Mehr Ruhe neben dem Rad")
+    case .hrv, .puls, .vo2: return hoch ? "Steigt" : "Sinkt"
+    case .schlaf: return hoch ? "Du schläfst mehr" : "Du schläfst weniger"
+    case .bb: return hoch ? "Voller geladen" : "Weniger geladen"
+    case .stress: return hoch ? "Mehr Stress" : "Weniger Stress"
+    case .gewicht: return hoch ? "Schwerer" : "Leichter"
+    case .atem: return hoch ? "Schneller" : "Ruhiger"
+    case .schritte: return hoch ? "Mehr Schritte" : "Weniger Schritte"
     }
   }
   /* Farbe für „besser oder schlechter als sonst“; kleine Schwankungen bleiben ohne */
@@ -91,11 +89,23 @@ struct KoerperSeite: View {
   @ViewBuilder private func inhalt(_ b: GarminBuch, _ g: GarminTag?, _ heute: Int) -> some View {
     if let g, let t = phasen(g) { NavigationLink(value: Wohin.mess(.schlaf)) { Phasen(t: t).contentShape(Rectangle()) }.buttonStyle(Griff()) }
     if m.garmin.stand == .schluessel { Button { blatt = true } label: { Feld { Hinweiszeile(bild: "key.fill", text: "Garmin-Schlüssel abgelaufen", wert: "Neu", farbe: Farbe.bernstein) } }.buttonStyle(Griff()) }
-    let arten: [Messart] = [.hrv, .puls, .bb, .stress, .vo2, .gewicht, .schritte, .atem].filter { b.letzter($0, heute: heute, tage: $0 == .vo2 || $0 == .gewicht ? 60 : 3) != nil }
-    VStack(spacing: 0) {
-      ForEach(arten, id: \.self) { a in
-        if a != arten[0] { Trenner() }
-        if let w = b.letzter(a, heute: heute, tage: 60) { NavigationLink(value: Wohin.mess(a)) { MessZeile(a: a, jetzt: w, b: b, heute: heute) }.buttonStyle(Griff()) }
+    let r = [Messart.hrv, .puls, .bb, .stress, .atem, .schritte].compactMap { b.regler($0, heute: heute) }, je = r.count > 4 ? 3 : max(1, r.count)
+    if !r.isEmpty {
+      VStack(spacing: 26) {
+        ForEach(Array(stride(from: 0, to: r.count, by: je)), id: \.self) { k in Pult(regler: Array(r[k..<min(k + je, r.count)])) }
+        Schluessel(teile: [("dein Üblich", Farbe.fg.opacity(0.28))]).frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+    /* was sich nur langsam ändert, gegen den Wert vor drei Monaten; dazu alles, was noch kein Übliches hat */
+    let rest = Messart.allCases.filter { a in a != .schlaf && !r.contains { $0.a == a } && b.letzter(a, heute: heute, tage: 60) != nil }
+    if !rest.isEmpty {
+      LazyVGrid(columns: Array(repeating: GridItem(alignment: .topLeading), count: min(3, rest.count)), alignment: .leading, spacing: 22) {
+        ForEach(rest, id: \.self) { a in
+          if let w = b.letzter(a, heute: heute, tage: 60) {
+            let alt = schnitt(b.werte(a, von: heute - 105, bis: heute - 76)), d = alt.map { w.wert - $0 }, zahl = d.map { fmt(abs($0), a.stellen) }
+            NavigationLink(value: Wohin.mess(a)) { Richtungswert(zahl: a.text(w.wert), einheit: a.einheit, schild: a.name, um: d.map { abs($0) >= a.spiel * 0.4 } == true ? zahl : nil, hoch: (d ?? 0) > 0, gut: a.gutHoch.flatMap { g in d.map { ($0 > 0) == g } }, pt: 34).contentShape(Rectangle()) }.buttonStyle(Griff())
+          }
+        }
       }
     }
     if m.garmin.stand == .laedt { HStack(spacing: 10) { ProgressView().tint(Farbe.hell); Text("Garmin wird geholt").font(.manrope(14, .semibold)).foregroundStyle(Farbe.fg2) } }
@@ -151,22 +161,6 @@ struct Hinweiszeile: View {
     }.contentShape(Rectangle())
   }
 }
-struct MessZeile: View {
-  let a: Messart, jetzt: Tageswert, b: GarminBuch, heute: Int
-  var body: some View {
-    let breit = a == .vo2 || a == .gewicht, e = band(b.werte(a, von: heute - (breit ? 180 : 62), bis: jetzt.tag))
-    Wertzeile(schild: a.name, zahl: a.text(jetzt.wert), einheit: a.einheit, unter: e.map { anfangGross($0.wort) } ?? "", farbe: farbe(e), band: e)
-  }
-  /* die HRV am Bereich von Garmin, alles andere am eigenen Schnitt */
-  private func band(_ w: [Tageswert]) -> Einordnung? {
-    if a == .hrv, let r = hrvBereich(b.tage, am: jetzt.tag) { return Einordnung(tief: r.tief, hoch: r.hoch, wert: jetzt.wert) }
-    return einordnung(w, mindestens: a.spiel)
-  }
-  private func farbe(_ e: Einordnung?) -> Color {
-    guard let e, abs(e.lage) > 1, let g = a.gutHoch else { return Farbe.fg }
-    return (e.lage > 0) == g ? Farbe.gut : Farbe.bernstein
-  }
-}
 /* Eine Nacht: Dauer, Note, Phasen, von wann bis wann */
 struct Nacht: View {
   let g: GarminTag, tag: Int, heute: Int; var pfeil = true
@@ -196,25 +190,28 @@ struct MesswertSeite: View {
     let w = b.werte(a, von: von, bis: heute), vor = b.werte(a, von: von - tage, bis: von - 1), Ø = schnitt(w), ØVor = vor.count >= 5 ? schnitt(vor) : nil
     let selten = a == .vo2 || a == .gewicht, glatt = Dictionary(uniqueKeysWithValues: geglaettet(w, tage: selten ? 21 : spanne == 2 ? 14 : 7).map { ($0.tag, $0.wert) })
     let stelle = wahl.map { von + $0 }, jetzt = stelle != nil ? stelle.flatMap { b.tage[$0].flatMap(a.wert) } : w.last?.wert, tagJetzt = stelle ?? w.last?.tag
-    let bogen = duenner((von...heute).compactMap { glatt[$0] }, 30), spiel = (bogen.max() ?? 1) * (a == .gewicht ? 0.05 : 0.25)
     let d = Ø.flatMap { x in ØVor.map { x - $0 } }, urteil = d.map { a.heisst(abs($0) < a.spiel * 0.4 ? nil : $0 > 0) }, normal = Self.normal(a, b, von, heute)
-    Unterseite(bild: Landschaft(licht: .nacht, zug: .ruhig(bogen, mindestens: spiel, bis: 0.86), kamm: 190, saat: Double(a.name.count) * 3, linie: bogen.count > 2), hoehe: 340) {
+    Unterseite(bild: Landschaft(licht: .nacht, zug: .huegel(Double(a.name.count)), kamm: 120, saat: Double(a.name.count) * 3, linie: false), hoehe: 285) {
       Himmelwort(klein: a.name, unter: tagJetzt.map { $0 == heute ? "Heute" : tagText($0, "EEEE, d. MMMM") } ?? "", gross: jetzt.map(a.text) ?? "–", einheit: a.einheit, pt: 68)
     } inhalt: {
       Wahlreihe(namen: ["4 Wochen", "3 Monate", "1 Jahr"], wahl: Binding(get: { spanne }, set: { spanne = $0; wahl = nil }))
       Abschnitt {
         VStack(alignment: .leading, spacing: 14) {
-          if let u = urteil, let d { Antwort(wort: u.wort, farbe: a.farbe(d, ab: a.spiel * 0.4) == Farbe.fg2 ? Farbe.fg : a.farbe(d, ab: 0), satz: a == .schlaf && abs(d) < a.spiel * 0.4 ? ((Ø ?? 0) >= 25200 ? "Im Schnitt über 7 Stunden, das passt" : "Im Schnitt unter 7 Stunden, mehr täte dir gut") : u.satz) }
+          if let u = urteil, let d { Text(u).gross(33).foregroundStyle(a.farbe(d, ab: a.spiel * 0.4) == Farbe.fg2 ? Farbe.fg : a.farbe(d, ab: 0)) }
           if let x = Ø, let y = ØVor, let d { VonBis(damals: a.text(y), jetzt: a.text(x), einheit: a.einheit, wann: ["4 Wochen davor", "3 Monate davor", "Jahr davor"][spanne], jetztName: "Schnitt", wandel: a.delta(d), farbe: a.farbe(d, ab: a.spiel * 0.4)) }
           else { Kennwert(zahl: Ø.map(a.text) ?? "–", einheit: a.einheit, schild: "Schnitt", pt: 38) }
           if a == .schlaf && spanne < 2 {
             Saeulen(werte: (von...heute).map { t in let g = b.tage[t]; return [g?.tief, g?.rem, g?.leicht].map { $0 ?? 0 } }, farben: SCHLAF.map(\.farbe), namen: tagAchse(von, heute), wahl: $wahl, marke: Ø).frame(height: 190)
             Schluessel(teile: SCHLAF.prefix(3).map { ($0.name, $0.farbe) } + [("Schnitt", Farbe.fg2)])
           } else {
-            Diagramm(reihen: [Reihe(werte: b.reihe(a, von: von, bis: heute), farbe: Farbe.hell.opacity(0.42), breite: selten || spanne < 2 ? 1.8 : 1.3, punkte: true),
-                              Reihe(werte: (von...heute).map { glatt[$0] }, farbe: Farbe.bernstein, breite: 2.4, flaeche: normal.isEmpty, bruecke: true)],
+            /* Tage außerhalb des Üblichen leuchten: grün auf der guten Seite, bernstein auf der anderen */
+            let tag = b.reihe(a, von: von, bis: heute), r: CGFloat = selten || spanne < 2 ? 1.8 : 1.3
+            let lage = { (gut: Bool) -> [Double?] in tag.indices.map { i in guard normal.indices.contains(i), let n = normal[i], let v = tag[i], let g = a.gutHoch, v > n.hoch || v < n.tief else { return nil }; return ((v > n.hoch) == g) == gut ? v : nil } }
+            Diagramm(reihen: [Reihe(werte: tag, farbe: Farbe.hell.opacity(0.42), breite: r, punkte: true),
+                              Reihe(werte: lage(true), farbe: Farbe.gut, breite: r * 1.9, punkte: true), Reihe(werte: lage(false), farbe: Farbe.bernstein, breite: r * 1.9, punkte: true),
+                              Reihe(werte: (von...heute).map { glatt[$0] }, farbe: Farbe.fg, breite: 2.6, flaeche: normal.isEmpty, bruecke: true)],
                      band: normal, unten: tagAchse(von, heute), stellen: a.stellen, zahl: a == .schlaf ? { stunden($0) } : nil, wahl: $wahl).frame(height: 200)
-            Schluessel(teile: [("Tag", Farbe.hell.opacity(0.5)), ("Trend", Farbe.bernstein)] + (normal.isEmpty ? [] : [("Dein Üblich", Farbe.fg.opacity(0.25))]))
+            if !normal.isEmpty { Schluessel(teile: [("dein Üblich", Farbe.fg.opacity(0.28))]) }
           }
         }
       }
@@ -223,10 +220,9 @@ struct MesswertSeite: View {
       if a != .vo2, a != .gewicht, let n = nachFahrten(b.werte(a, von: heute - 180, bis: heute), m.alle) {
         Abschnitt {
           VStack(alignment: .leading, spacing: 12) {
-            let d = n.gefahren - n.frei, gleich = abs(d) < a.spiel * 0.3
-            Kopf(text: "Was Fahrten ausmachen", rechts: "halbes Jahr")
-            Text(gleich ? "Nach einer Fahrt ist es wie sonst" : "\(a == .schlaf ? "In der Nacht" : a == .stress || a == .schritte ? "Am Tag" : "Am Morgen") nach einer Fahrt \(d > 0 ? "höher" : "niedriger")").font(.manrope(15.5, .semibold)).foregroundStyle(gleich ? Farbe.fg2 : a.farbe(d, ab: 0))
-            HStack { Kennwert(zahl: a.text(n.gefahren), einheit: a.einheit, schild: "einer Fahrt", pt: 28); Kennwert(zahl: a.text(n.frei), einheit: a.einheit, schild: "einem freien Tag", pt: 28); Kennwert(zahl: a.delta(n.gefahren - n.frei), einheit: "", schild: "Unterschied", farbe: a.farbe(n.gefahren - n.frei, ab: abs(n.frei) * 0.02), pt: a == .schlaf ? 20 : 28) }
+            let d = n.gefahren - n.frei
+            Kopf(text: a == .schlaf ? "Nacht nach einer Fahrt" : a == .stress || a == .schritte ? "An Fahrtagen danach" : "Morgen nach einer Fahrt")
+            HStack(alignment: .bottom) { Kennwert(zahl: a.text(n.gefahren), einheit: a.einheit, schild: "nach Fahrt", pt: 34); Kennwert(zahl: a.text(n.frei), einheit: a.einheit, schild: "sonst", farbe: Farbe.fg2, pt: 24).padding(.bottom, 2); Text(a.delta(d)).gross(22).foregroundStyle(a.farbe(d, ab: a.spiel * 0.3)).padding(.bottom, 3) }
           }
         }
       }

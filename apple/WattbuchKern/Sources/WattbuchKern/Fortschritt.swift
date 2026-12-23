@@ -17,17 +17,10 @@ public struct Fortschritt: Sendable, Equatable {
   public enum Urteil: String, Sendable { case staerker, aufbau, haelt, abbau, frueh }
   public var urteil: Urteil, schritte: [Schritt], tag: Int   // tag = das Damals, an dem gemessen wird
   public var mehrTraining: Bool?                             // Fitness deutlich höher, deutlich niedriger, sonst nil
-  public var wort: String { switch urteil { case .staerker: "Du wirst stärker"; case .aufbau: "Du baust auf"; case .haelt: "Du hältst dein Niveau"; case .abbau: "Du baust ab"; case .frueh: "Noch zu früh" } }
-  /* womit: „vor 3 Monaten“ */
-  public func satz(_ womit: String) -> String {
-    switch urteil {
-    case .staerker: mehrTraining == true ? "Mehr Kraft und mehr Training als \(womit)" : mehrTraining == false ? "Mehr Kraft als \(womit), obwohl du weniger fährst" : "Mehr Kraft als \(womit), bei gleichem Training"
-    case .aufbau: "Du trainierst mehr als \(womit), die Kraft folgt meist später"
-    case .haelt: "Kraft und Training etwa wie \(womit)"
-    case .abbau: "Du trainierst weniger als \(womit)"
-    case .frueh: "Ab etwa zwei Monaten mit Fahrten siehst du hier, was sich ändert"
-    }
-  }
+  /* Um wie viel stärker (Anteil): die Mitte der vier Dauern, eine gestiegene FTP zählt, wenn sie mehr sagt. Eine gleich
+     gebliebene FTP hebt ein Minus nicht auf (sie sinkt nie von selbst). Ein Minus ohne weniger Training heißt nur, dass
+     zuletzt nichts voll ausgefahren wurde; das sagt die Anzeige anders als „schwächer“. */
+  public var kraft = 0.0
 }
 /* Das Beste je Dauer aus den sechs Wochen bis zu einem Tag */
 public func kurveUm(_ fahrten: [FahrtKurz], _ bis: Int, _ kal: Calendar = .current) -> [Double?] { leistungskurve(fahrten.filter { let t = tagVon($0, kal); return t > bis - FENSTER && t <= bis }, ab: nil, kal) }
@@ -49,9 +42,9 @@ public func fortschritt(_ fahrten: [FahrtKurz], _ werte: [Int: GarminTag], heute
   if let x = schnitt(damals, 14, \.ruhepuls, ab: 5), let y = schnitt(heute, 14, \.ruhepuls, ab: 5) { out.append(Schritt(art: .puls, damals: runde(x), jetzt: runde(y))) }
   if let x = schnitt(damals, 30, \.vo2, ab: 1), let y = schnitt(heute, 30, \.vo2, ab: 1) { out.append(Schritt(art: .vo2, damals: x, jetzt: y)) }
   kraft.sort()
-  let mitte = kraft.isEmpty ? 0 : (kraft[(kraft.count - 1) / 2] + kraft[kraft.count / 2]) / 2, k = max(mitte, ftpDamals.map { ftp / $0 - 1 } ?? 0)
+  let mitte = kraft.isEmpty ? 0 : (kraft[(kraft.count - 1) / 2] + kraft[kraft.count / 2]) / 2, k = max(mitte, ftpDamals.map { ftp / $0 - 1 } ?? 0), mehrFtp = ftp > 0 ? ftpDamals.map { ftp / $0 - 1 } ?? 0 : 0
   let mehr: Bool? = b - a >= max(3, a * 0.1) ? true : a - b >= max(3, a * 0.12) ? false : nil
-  return Fortschritt(urteil: k >= 0.02 ? .staerker : mehr == true ? .aufbau : mehr == false ? .abbau : .haelt, schritte: out, tag: damals, mehrTraining: mehr)
+  return Fortschritt(urteil: k >= 0.02 ? .staerker : mehr == true ? .aufbau : mehr == false ? .abbau : .haelt, schritte: out, tag: damals, mehrTraining: mehr, kraft: kraft.isEmpty ? mehrFtp : mehrFtp > 0.005 ? max(mitte, mehrFtp) : mitte)
 }
 
 /* ---------- Wo man steht ---------- */
@@ -96,12 +89,28 @@ public func wochenlast(_ fahrten: [FahrtKurz], heute: Int, _ kal: Calendar = .cu
   let v = formVerlauf(fahrten, heute: heute, tage: 8, kal)
   return Wochenlast(punkte: v.suffix(7).reduce(0) { $0 + $1.punkte }, gewohnt: 7 * max(15, v.count == 8 ? v[0].fitness : 0))
 }
+/* Wovon mehr und wovon weniger gut täte (0 = locker, 1 = mittel, 2 = hart) */
 extension Verteilung {
-  public var rat: String {
-    if hart >= 0.25 { return "Viel Reiz, dazwischen brauchst du ruhige Tage" }
-    if mittel >= 0.4 { return "Oft mittelhart: lieber locker, dafür selten richtig hart" }
-    if locker >= 0.9 { return "Gute Basis, einmal je Woche hart bringt dich weiter" }
-    return "Gute Mischung aus Ausdauer und Reiz"
+  public var rat: (mehr: Int?, weniger: Int?) { hart >= 0.25 ? (0, 2) : mittel >= 0.4 ? (0, 1) : locker >= 0.9 ? (2, nil) : (nil, nil) }
+}
+/* Wie hart eine Fahrt im Schnitt war: Anteil der FTP = √(Punkte je Stunde / 100) */
+extension FahrtKurz { public var haerte: Double { zeit > 0 ? (tss / (zeit / 36)).squareRoot() : 0 } }
+/* Die Zeit über der Härte als Gebirge: je Zone gleich viele Felder, nach Puls so fein wie der Puls selbst, nach Watt je Zone
+   gleichmäßig; danach geglättet. Was unter der ersten Zone liegt, zählt zu ihrem Anfang. */
+public func haerteBild(_ fahrten: [FahrtKurz], maxPuls: Double?, je: Int = 8) -> [Double] {
+  let n = maxPuls == nil ? ZONEN.count : PULSZONEN.count; var out = [Double](repeating: 0, count: n * je)
+  for f in fahrten {
+    if let m = maxPuls, !f.pulsBild.isEmpty {
+      for (i, s) in f.pulsBild.enumerated() where s > 0 { out[Int(clamp((Double(PULS_AB + i) / max(m, 1) - 0.5) * 10 * Double(je), 0, Double(n * je - 1)))] += Double(s) }
+    } else {
+      let z = maxPuls == nil ? f.zonen : f.pulsFertig; if z.count == n { for i in z.indices { for k in 0..<je { out[i * je + k] += z[i] / Double(je) } } }
+    }
+  }
+  let weit = Double(je) * (maxPuls == nil ? 0.36 : 0.2)
+  return out.indices.map { i in
+    var s = 0.0, g = 0.0
+    for j in out.indices { let w = exp(-pow(Double(i - j) / weit, 2) / 2); s += out[j] * w; g += w }
+    return s / g
   }
 }
 
@@ -123,16 +132,14 @@ public func einordnung(_ werte: [Tageswert], mindestens: Double) -> Einordnung? 
 
 /* ---------- Was eine Fahrt gebracht hat ---------- */
 public struct Wirkung: Sendable, Equatable {
-  public var wort: String, wofuer: String
+  public var wort: String
   public var staerkste: [Int]        // Stellen aus DAUERN, an denen sie alles aus den 90 Tagen davor übertraf
   public var haerterAls: Double?     // Anteil der Fahrten der 90 Tage davor mit weniger Punkten
   public var davor: [Double?]        // das Beste je Dauer aus den 90 Tagen davor
 }
 public func wirkung(_ f: FahrtKurz, _ alle: [FahrtKurz], _ kal: Calendar = .current) -> Wirkung {
   let t = tagVon(f, kal), v = alle.filter { $0.id != f.id && $0.start < f.start && tagVon($0, kal) >= t - 90 }, davor = leistungskurve(v, ab: nil, kal)
-  /* die Punkte sagen, wie hart es im Schnitt war: Anteil der FTP = √(Punkte je Stunde / 100) */
-  let a = f.zeit > 0 ? (f.tss / (f.zeit / 36)).squareRoot() : 0
-  let (w, z) = a < 0.65 ? ("Erholung", "Macht locker, kostet kaum Kraft") : a < 0.78 ? ("Grundlage", "Macht dich ausdauernd") : a < 0.9 ? ("Zügig", "Macht dich auf langen Stücken schneller") : ("Hart", "Hebt deine Leistung, braucht danach Ruhe")
-  return Wirkung(wort: w, wofuer: z, staerkste: DAUERN.indices.filter { i in f.bestes.indices.contains(i) && f.bestes[i].map { x in davor[i].map { x > $0 } ?? false } ?? false },
+  let a = f.haerte, w = a < 0.65 ? "Erholung" : a < 0.78 ? "Grundlage" : a < 0.9 ? "Zügig" : "Hart"
+  return Wirkung(wort: w, staerkste: DAUERN.indices.filter { i in f.bestes.indices.contains(i) && f.bestes[i].map { x in davor[i].map { x > $0 } ?? false } ?? false },
                  haerterAls: v.count >= 5 ? Double(v.filter { $0.tss < f.tss }.count) / Double(v.count) : nil, davor: davor)
 }
