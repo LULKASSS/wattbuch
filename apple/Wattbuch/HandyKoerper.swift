@@ -1,6 +1,6 @@
-/* Körper: was die Uhr über Nacht und Tag misst (Garmin, dazu Apple Health). Hier ist immer Nacht: Der Kamm ist der
-   Schlaf der letzten zwei Wochen, der Mond trägt die Bereitschaft. Darunter HRV, Ruhepuls und der Rest als
-   Pult: im Streifen ist üblich, was herausragt, fällt auf; jeder Wert führt hinein. Ohne Verbindung steht hier nur der Weg dorthin. */
+/* Körper: was die Uhr über Nacht und Tag misst (Garmin, dazu Apple Health). Der Held ist die letzte Nacht, dahinter die zwei
+   Wochen davor. Darunter hat jeder Wert seine eigene Kachel: die Zahl, ob das üblich ist, die letzten vierzehn Tage vor dem
+   eigenen Bereich. Jeder führt hinein. Ohne Verbindung steht hier nur der Weg dorthin. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -16,21 +16,9 @@ enum Messart: String, Hashable, CaseIterable {
   func delta(_ d: Double) -> String { self == .schlaf ? "\(d >= 0 ? "+" : "−")\(fmt(abs(d) / 60)) min" : wandel(d, stellen) }
   /* kleinste halbe Breite des Üblichen, damit ruhige Werte nicht dauernd auffallen */
   var spiel: Double { switch self { case .hrv: 3; case .puls: 1.5; case .schlaf: 1800; case .bb, .stress: 5; case .vo2: 0.5; case .gewicht: 0.5; case .atem: 0.7; case .schritte: 1500 } }
-  /* was eine Änderung heißt; hoch = Schnitt des Zeitraums liegt höher als davor, nil = etwa gleich */
-  func heisst(_ hoch: Bool?) -> String {
-    guard let hoch else { return "Bleibt gleich" }
-    switch self {
-    case .hrv, .puls, .vo2: return hoch ? "Steigt" : "Sinkt"
-    case .schlaf: return hoch ? "Du schläfst mehr" : "Du schläfst weniger"
-    case .bb: return hoch ? "Voller geladen" : "Weniger geladen"
-    case .stress: return hoch ? "Mehr Stress" : "Weniger Stress"
-    case .gewicht: return hoch ? "Schwerer" : "Leichter"
-    case .atem: return hoch ? "Schneller" : "Ruhiger"
-    case .schritte: return hoch ? "Mehr Schritte" : "Weniger Schritte"
-    }
-  }
   /* Farbe für „besser oder schlechter als sonst“; kleine Schwankungen bleiben ohne */
-  func farbe(_ d: Double, ab: Double) -> Color { guard let g = gutHoch, abs(d) >= ab else { return Farbe.fg2 }; return (d > 0) == g ? Farbe.gut : Farbe.bernstein }
+  func farbe(_ d: Double, ab: Double) -> Color { guard let g = gutHoch, abs(d) >= ab else { return Ton.fg2 }; return (d > 0) == g ? Ton.gut : Ton.achtung }
+  var bild: String { switch self { case .hrv: "waveform.path.ecg"; case .puls: "heart"; case .schlaf: "moon"; case .bb: "battery.75percent"; case .stress: "gauge.with.dots.needle.50percent"; case .vo2: "lungs"; case .gewicht: "scalemass"; case .atem: "wind"; case .schritte: "figure.walk" } }
 }
 extension GarminBuch {
   func reihe(_ a: Messart, von: Int, bis: Int) -> [Double?] { (von...bis).map { tage[$0].flatMap(a.wert) } }
@@ -38,102 +26,91 @@ extension GarminBuch {
   /* der jüngste Wert, höchstens so viele Tage alt */
   func letzter(_ a: Messart, heute: Int, tage n: Int = 3) -> Tageswert? { werte(a, von: heute - n, bis: heute).last }
 }
+/* Was eine kleine Kachel über einen Messwert sagt: jüngster Wert, das eigene Übliche, die letzten zwei Wochen */
+struct Messstand: Identifiable { var a: Messart, wert: Double, e: Einordnung?, spur: [Double?], damals: Double?; var id: Messart { a } }
+extension GarminBuch {
+  func stand(_ a: Messart, heute: Int) -> Messstand? {
+    let selten = a == .vo2 || a == .gewicht; guard let w = letzter(a, heute: heute, tage: selten ? 60 : 3) else { return nil }
+    if selten { return Messstand(a: a, wert: w.wert, e: nil, spur: stride(from: 91, through: 0, by: -7).map { z in schnitt(werte(a, von: heute - z - 6, bis: heute - z)) }, damals: schnitt(werte(a, von: heute - 105, bis: heute - 76))) }
+    let e: Einordnung? = if a == .hrv, let r = hrvBereich(tage, am: w.tag) { Einordnung(tief: r.tief, hoch: r.hoch, wert: w.wert) } else { einordnung(werte(a, von: heute - 62, bis: w.tag), mindestens: a.spiel) }
+    return Messstand(a: a, wert: w.wert, e: e, spur: reihe(a, von: w.tag - 13, bis: w.tag), damals: nil)
+  }
+}
+struct Messkachel: View {
+  let s: Messstand
+  var body: some View {
+    let d = s.damals.map { s.wert - $0 } ?? 0, aus = s.e.map { abs($0.lage) > 1 } ?? false, gut = s.e.flatMap { e in s.a.gutHoch.map { (e.lage > 0) == $0 } }
+    let farbe = aus ? (gut == true ? Ton.gut : gut == false ? Ton.achtung : Ton.fg) : Ton.fg
+    Wertkachel(name: s.a.name, bild: s.a.bild, zahl: s.a.text(s.wert), einheit: s.a.einheit, wohin: .mess(s.a)) {
+      if let e = s.e { Text(aus ? e.wort : "wie sonst").font(.s(13.5, aus ? .medium : .regular)).foregroundStyle(aus && gut != nil ? farbe : Ton.fg2).lineLimit(1).minimumScaleFactor(0.8) }
+      else if s.damals != nil, abs(d) >= s.a.spiel * 0.4 { Pfeil(um: Um(text: s.a == .schlaf ? stunden(abs(d)) : fmt(abs(d), s.a.stellen), hoch: d > 0, gut: s.a.gutHoch.flatMap { $0 == (d > 0) ? true : nil }), nach: "in 3 Monaten") }
+      else { Text(s.damals == nil ? "zuletzt" : "wie vor 3 Monaten").font(.s(13.5)).foregroundStyle(Ton.fg2).lineLimit(1).minimumScaleFactor(0.8) }
+      Bandlinie(werte: s.spur, band: s.e.map { ($0.tief, $0.hoch) }, farbe: farbe).padding(.top, 12)
+    }
+  }
+}
 private func schnitt(_ w: [Tageswert]) -> Double? { w.isEmpty ? nil : w.reduce(0) { $0 + $1.wert } / Double(w.count) }
-/* Schlafphasen als Leiter von dunkel (tief) nach hell (leicht), wach in Bernstein */
-let SCHLAF: [(name: String, farbe: Color)] = [("Tief", Color(red: 0.27, green: 0.41, blue: 0.80)), ("REM", Color(red: 0.45, green: 0.62, blue: 0.93)), ("Leicht", Color(red: 0.70, green: 0.84, blue: 0.97)), ("Wach", Farbe.bernstein)]
-func bereitFarbe(_ w: Double) -> Color { w >= 75 ? Farbe.gut : w >= 50 ? Farbe.bernstein : Farbe.rot }
+/* Schlafphasen von tief nach leicht, wach extra; auf dem Helden als Stufen von Weiß */
+let SCHLAF: [(name: String, farbe: Color, auf: Color)] = [("Tief", Ton.zwei(0x0C4237, 0x8FE3C4), Auf.fg), ("REM", Ton.zwei(0x2F8069, 0x45AF90), Auf.fg.opacity(0.62)), ("Leicht", Ton.zwei(0x9FCFBE, 0x24594C), Auf.fg.opacity(0.34)), ("Wach", Ton.heute, Auf.achtung)]
+func bereitFarbe(_ w: Double) -> Color { w >= 75 ? Ton.gut : w >= 50 ? Ton.heute : Ton.rot }
 private func uhr(_ m: Double) -> String { let i = Int(m); return "\(i / 60):\(String(format: "%02d", i % 60))" }
+/* Tief, REM, leicht, wach; nil ohne Messung */
+private func phasen(_ g: GarminTag?) -> [Double]? { guard let g else { return nil }; let t = [g.tief, g.rem, g.leicht, g.wach].map { $0 ?? 0 }; return t.reduce(0, +) > 0 ? t : nil }
+/* Eine Nacht als Strich: die Phasen, wenn die Uhr sie kennt, sonst nur die Dauer */
+private func nachtStrich(_ g: GarminTag?) -> Strich {
+  if let t = phasen(g) { return Strich((0..<3).map { .init(wert: t[$0], farbe: SCHLAF[$0].auf) }) }
+  return Strich(g?.schlaf ?? 0, Auf.fg.opacity(0.62))
+}
 
 struct KoerperSeite: View {
   @Environment(Modell.self) private var m
   @State private var blatt = false
   @State private var wahl: Int?
-  private static let naechte = 14, jetztX: CGFloat = 0.9
+  private static let naechte = 14
   var body: some View {
-    let heute = heuteTag(), b = m.koerper, von = heute - Self.naechte + 1
-    let schlaf: [Double?] = (von...heute).map { b.tage[$0]?.schlaf }
-    let i = wahl ?? schlaf.lastIndex { $0 != nil }
-    Blatt(bild: bild(schlaf, i), hoehe: b.tage.isEmpty ? 330 : 440) { oben(b, i.map { von + $0 }, heute, da: schlaf.compactMap { $0 }.count > 2) } inhalt: {
-      if b.tage.isEmpty { leer } else { inhalt(b, i.flatMap { b.tage[von + $0] }, heute) }
+    let heute = heuteTag(), b = m.koerper
+    Blatt {
+      HStack(spacing: 12) {
+        Titel(klein: m.bereit == nil ? "" : "Bereitschaft", text: m.bereit?.wort ?? "Körper")
+        if let r = m.bereit { NavigationLink(value: Wohin.bereit) { Bereitring(r: r, wort: false).contentShape(Rectangle()) }.buttonStyle(Griff()) }
+      }
+    } inhalt: {
+      if b.tage.isEmpty { leer } else {
+        nacht(b, heute)
+        if m.garmin.stand == .schluessel { Button { blatt = true } label: { Kachel { Zeile(bild: "key", text: "Garmin-Schlüssel erneuern", unter: "Der alte ist abgelaufen", farbe: Ton.achtung) } }.buttonStyle(Griff()) }
+        Raster(daten: [Messart.hrv, .puls, .bb, .stress, .vo2, .gewicht, .atem, .schritte].compactMap { b.stand($0, heute: heute) }) { Messkachel(s: $0) }
+        if m.garmin.stand == .laedt { HStack(spacing: 10) { ProgressView(); Text("Garmin wird geholt").font(.s(14)).foregroundStyle(Ton.fg2) }.padding(.top, 8) }
+        if m.health.anzubieten || !m.garmin.verbunden && !m.sim { Verbinden(garmin: $blatt) }
+      }
     }
     .sheet(isPresented: $blatt) { GarminBlatt() }
   }
-  /* Je länger geschlafen, desto höher der Gipfel und desto heller die Linie */
-  private func bild(_ schlaf: [Double?], _ i: Int?) -> Landschaft {
-    guard schlaf.compactMap({ $0 }).count > 2 else { return Landschaft(licht: .nacht, zug: .huegel(6), kamm: 220, saat: 21, linie: false, spalten: 28) }
-    /* eine Nacht ohne Messung nimmt den Wert davor; vier Stunden liegen unten, neun oben */
-    var l = schlaf.compactMap { $0 }.first ?? 0; let w = schlaf.map { x in l = x ?? l; return min(32400, max(14400, l)) }
-    return Landschaft(licht: .nacht, zug: .aus(w, lo: 14400, hi: 32400, bis: Self.jetztX), hitze: w.map { 0.3 + 0.65 * min(1, max(0, ($0 / 3600 - 5) / 3)) }, stelle: i.map { Self.jetztX * CGFloat($0) / CGFloat(Self.naechte - 1) }, kamm: 220, saat: 21, spalten: 28)
-  }
-  private func oben(_ b: GarminBuch, _ tag: Int?, _ heute: Int, da: Bool) -> some View {
-    let g = tag.flatMap { b.tage[$0] }, wann = tag.map { $0 == heute ? "Letzte Nacht" : "Nacht auf \(tagText($0, "EEEE"))" } ?? "Heute"
-    return ZStack(alignment: .topLeading) {
-      if da { GeometryReader { g in Color.clear.abfahren(Self.naechte, $wahl, rechts: g.size.width * (1 - Self.jetztX)) }.frame(height: 210).padding(.horizontal, -RAND).frame(maxHeight: .infinity, alignment: .bottom) }
-      if b.tage.isEmpty { Himmelwort(gross: "Körper", pt: 60).padding(.top, 60) }
-      else {
-        HStack(alignment: .top) {
-          Text(wann).font(.manrope(15, .semibold)).foregroundStyle(Farbe.fg.opacity(0.85)).padding(.top, 10); Spacer()
-          if let r = m.bereit { NavigationLink(value: Wohin.bereit) { VStack(spacing: 7) { Gestirn(wert: r.wert, mond: true); Text(r.wort).font(.manrope(14, .bold)) }.contentShape(Rectangle()) }.buttonStyle(Griff()).padding(.top, 6) }
-        }.frame(height: 122, alignment: .top)
-        if let g, let x = g.schlaf { NavigationLink(value: Wohin.mess(.schlaf)) { Himmelwort(unter: nachtText(g, tag.flatMap { t in einordnung(b.werte(.schlaf, von: t - 60, bis: t), mindestens: Messart.schlaf.spiel) }), gross: stunden(x), einheit: "h Schlaf", pt: 60).contentShape(Rectangle()) }.buttonStyle(Griff()).padding(.top, 122) }
-        else { Himmelwort(unter: tag == nil ? "" : "Keine Messung", gross: m.bereit?.wort ?? "Körper", pt: 60).padding(.top, 122).allowsHitTesting(false) }
-      }
-    }
-  }
-  private func nachtText(_ g: GarminTag, _ e: Einordnung?) -> String {
-    var t = e.map { [$0.lage > 1 ? "Mehr als sonst" : $0.lage < -1 ? "Weniger als sonst" : "Wie sonst"] } ?? []
-    if let v = g.schlafVon, let bis = g.schlafBis { t.append("\(uhr(v)) bis \(uhr(bis))") }
-    if let n = g.schlafNote { t.append("Note \(fmt(n))") }
-    return t.joined(separator: ", ")
-  }
-  @ViewBuilder private func inhalt(_ b: GarminBuch, _ g: GarminTag?, _ heute: Int) -> some View {
-    if let g, let t = phasen(g) { NavigationLink(value: Wohin.mess(.schlaf)) { Phasen(t: t).contentShape(Rectangle()) }.buttonStyle(Griff()) }
-    if m.garmin.stand == .schluessel { Button { blatt = true } label: { Feld { Hinweiszeile(bild: "key.fill", text: "Garmin-Schlüssel abgelaufen", wert: "Neu", farbe: Farbe.bernstein) } }.buttonStyle(Griff()) }
-    let r = [Messart.hrv, .puls, .bb, .stress, .atem, .schritte].compactMap { b.regler($0, heute: heute) }, je = r.count > 4 ? 3 : max(1, r.count)
-    if !r.isEmpty {
-      VStack(spacing: 26) {
-        ForEach(Array(stride(from: 0, to: r.count, by: je)), id: \.self) { k in Pult(regler: Array(r[k..<min(k + je, r.count)])) }
-        Schluessel(teile: [("dein Üblich", Farbe.fg.opacity(0.28))]).frame(maxWidth: .infinity, alignment: .leading)
-      }
-    }
-    /* was sich nur langsam ändert, gegen den Wert vor drei Monaten; dazu alles, was noch kein Übliches hat */
-    let rest = Messart.allCases.filter { a in a != .schlaf && !r.contains { $0.a == a } && b.letzter(a, heute: heute, tage: 60) != nil }
-    if !rest.isEmpty {
-      LazyVGrid(columns: Array(repeating: GridItem(alignment: .topLeading), count: min(3, rest.count)), alignment: .leading, spacing: 22) {
-        ForEach(rest, id: \.self) { a in
-          if let w = b.letzter(a, heute: heute, tage: 60) {
-            let alt = schnitt(b.werte(a, von: heute - 105, bis: heute - 76)), d = alt.map { w.wert - $0 }, zahl = d.map { fmt(abs($0), a.stellen) }
-            NavigationLink(value: Wohin.mess(a)) { Richtungswert(zahl: a.text(w.wert), einheit: a.einheit, schild: a.name, um: d.map { abs($0) >= a.spiel * 0.4 } == true ? zahl : nil, hoch: (d ?? 0) > 0, gut: a.gutHoch.flatMap { g in d.map { ($0 > 0) == g } }, pt: 34).contentShape(Rectangle()) }.buttonStyle(Griff())
+  @ViewBuilder private func nacht(_ b: GarminBuch, _ heute: Int) -> some View {
+    let von = heute - Self.naechte + 1, da = (0..<Self.naechte).filter { b.tage[von + $0]?.schlaf != nil }
+    if let letzte = da.last {
+      let i = wahl.flatMap { da.contains($0) ? $0 : nil } ?? letzte, t = von + i, g = b.tage[t], e = einordnung(b.werte(.schlaf, von: t - 60, bis: t), mindestens: Messart.schlaf.spiel), p = phasen(g)
+      Held(name: t == heute ? "Letzte Nacht" : "Nacht auf \(tagText(t, "EEEE"))", zahl: stunden(g?.schlaf ?? 0), einheit: "h", unter: e.map { $0.lage > 1 ? "mehr als sonst" : $0.lage < -1 ? "weniger als sonst" : "wie sonst" } ?? "", wohin: .mess(.schlaf)) { EmptyView() } bild: {
+        VStack(spacing: 16) {
+          if da.count > 2 {
+            Striche(s: (0..<Self.naechte).map { nachtStrich(b.tage[von + $0]) }, wahl: $wahl, ruhe: letzte, breit: 14, stellen: da) { k in
+              guard let n = b.tage[von + k] else { return nil }; let zeiten = n.schlafVon.flatMap { v in n.schlafBis.map { "\(uhr(v)) bis \(uhr($0))" } }
+              return n.schlafNote.map { Blase(zahl: fmt($0), einheit: "von 100", unter: zeiten ?? "") } ?? zeiten.map { Blase(zahl: $0) }
+            }.frame(height: 178)
           }
-        }
+          if let p { Heldreihe(teile: (0..<4).map { (SCHLAF[$0].name, stunden(p[$0]), SCHLAF[$0].auf) }) }
+        }.padding(.top, da.count > 2 ? 0 : 18)
       }
     }
-    if m.garmin.stand == .laedt { HStack(spacing: 10) { ProgressView().tint(Farbe.hell); Text("Garmin wird geholt").font(.manrope(14, .semibold)).foregroundStyle(Farbe.fg2) } }
-    if m.health.anzubieten || !m.garmin.verbunden && !m.sim { VStack(spacing: 10) { Verbinden(garmin: $blatt) } }
   }
-  private static let bringt = [("moon.fill", "Schlaf"), ("waveform.path.ecg", "HRV"), ("heart.fill", "Ruhepuls"), ("scalemass.fill", "Gewicht"), ("lungs.fill", "VO2max"), ("applewatch", "Puls je Fahrt")]
-  private var leer: some View {
-    VStack(spacing: 26) {
-      LazyVGrid(columns: [GridItem(alignment: .leading), GridItem(alignment: .leading)], alignment: .leading, spacing: 16) {
-        ForEach(Self.bringt, id: \.1) { x in HStack(spacing: 10) { Image(systemName: x.0).font(.system(size: 16, weight: .semibold)).foregroundStyle(Farbe.bernstein).frame(width: 26); Text(x.1).font(.manrope(16.5, .semibold)) } }
+  private static let bringt = [("moon", "Schlaf"), ("waveform.path.ecg", "HRV"), ("heart", "Ruhepuls"), ("scalemass", "Gewicht"), ("lungs", "VO2max"), ("applewatch", "Puls je Fahrt")]
+  @ViewBuilder private var leer: some View {
+    Kachel {
+      VStack(alignment: .leading, spacing: 14) {
+        ForEach(0..<3, id: \.self) { z in HStack { ForEach(0..<2, id: \.self) { s in let x = Self.bringt[z * 2 + s]; HStack(spacing: 10) { Marke(bild: x.0); Text(x.1).font(.s(15.5, .medium)).lineLimit(1).minimumScaleFactor(0.8) }.frame(maxWidth: .infinity, alignment: .leading) } } }
+        if m.garmin.verbunden || m.health.verbunden { Trenner(); VStack(alignment: .leading, spacing: 4) { if m.garmin.verbunden { Text("Garmin: \(garminText(m.garmin))") }; if m.health.verbunden { Text("Health: \(healthText(m.health))") } }.font(.s(14)).foregroundStyle(Ton.fg2) }
       }
-      VStack(alignment: .leading, spacing: 4) {
-        if m.garmin.verbunden { Text("Garmin: \(garminText(m.garmin))") }
-        if m.health.verbunden { Text("Health: \(healthText(m.health))") }
-      }.font(.manrope(15, .semibold)).foregroundStyle(Farbe.fg2).frame(maxWidth: .infinity, alignment: .leading)
-      VStack(spacing: 10) { Verbinden(garmin: $blatt, immer: true) }
     }
-  }
-}
-/* Die Phasen einer Nacht als ein Band */
-private func phasen(_ g: GarminTag) -> [Double]? { let t = [g.tief, g.rem, g.leicht, g.wach].map { $0 ?? 0 }; return t.reduce(0, +) > 0 ? t : nil }
-struct Phasen: View {
-  let t: [Double]
-  var body: some View {
-    VStack(spacing: 12) {
-      Teilbalken(werte: t, farben: SCHLAF.map(\.farbe), hoehe: 18)
-      HStack(spacing: 0) { ForEach(0..<4, id: \.self) { i in VStack(alignment: .leading, spacing: 2) { Text(stunden(t[i])).font(.sora(18, .semibold)).contentTransition(.numericText()); HStack(spacing: 6) { Circle().fill(SCHLAF[i].farbe).frame(width: 8, height: 8); Text(SCHLAF[i].name).font(.manrope(13.5, .semibold)).foregroundStyle(Farbe.fg2) } }.frame(maxWidth: .infinity, alignment: .leading) } }
-    }
+    Verbinden(garmin: $blatt, immer: true)
   }
 }
 /* Was noch nicht verbunden ist, je eine Zeile zum Antippen */
@@ -141,43 +118,12 @@ struct Verbinden: View {
   @Environment(Modell.self) private var m
   @Binding var garmin: Bool; var immer = false
   var body: some View {
-    if m.health.anzubieten || (immer && m.sim && !m.health.verbunden) { Button { Task { await m.health.verbinde() } } label: { Feld { Hinweiszeile(bild: "heart.fill", text: "Apple Health verbinden", wert: "", farbe: Ton.glut) } }.buttonStyle(Griff()) }
-    if !m.garmin.verbunden && (immer || !m.sim) { Button { garmin = true } label: { Feld { Hinweiszeile(bild: "applewatch", text: "Garmin verbinden", wert: "", farbe: Farbe.bernstein) } }.buttonStyle(Griff()) }
+    if m.health.anzubieten || (immer && m.sim && !m.health.verbunden) { Button { Task { await m.health.verbinde() } } label: { Kachel { Zeile(bild: "heart", text: "Apple Health verbinden") } }.buttonStyle(Griff()) }
+    if !m.garmin.verbunden && (immer || !m.sim) { Button { garmin = true } label: { Kachel { Zeile(bild: "applewatch", text: "Garmin verbinden") } }.buttonStyle(Griff()) }
   }
 }
 @MainActor func garminText(_ g: Garmin) -> String { switch g.stand { case .aus: "Nicht verbunden"; case .laedt: "Wird geholt"; case .schluessel: "Schlüssel abgelaufen"; case .warten: "Garmin bremst, später weiter"; case .fehler: "Gerade nicht erreichbar"; case .da: g.am.map { "Geholt " + $0.formatted(.relative(presentation: .named).locale(Locale(identifier: "de_DE"))) } ?? "Verbunden" } }
 @MainActor func healthText(_ h: Health) -> String { switch h.stand { case .aus: h.verbunden ? "Verbunden" : "Nicht verbunden"; case .laedt: "Wird gelesen"; case .leer: "Keine Werte freigegeben"; case .da: "Verbunden" } }
-struct Hauptknopf: View {
-  let text: String; var bild: String? = nil; let tipp: () -> Void
-  var body: some View { Button(action: tipp) { HStack(spacing: 8) { Text(text).font(.manrope(16, .bold)); if let b = bild { Image(systemName: b).font(.system(size: 13, weight: .bold)) } }.foregroundStyle(Ton.grund).frame(maxWidth: .infinity).padding(.vertical, 14).background(Farbe.fg, in: Capsule()) }.buttonStyle(Griff()) }
-}
-struct Hinweiszeile: View {
-  let bild: String, text: String, wert: String, farbe: Color
-  var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: bild).font(.system(size: 15, weight: .bold)).foregroundStyle(farbe).frame(width: 38, height: 38).background(farbe.opacity(0.16), in: Circle())
-      Text(text).font(.manrope(16.5, .semibold)).lineLimit(1).minimumScaleFactor(0.75); Spacer(minLength: 6)
-      Text(wert).font(.sora(17, .bold)).lineLimit(1).fixedSize()
-    }.contentShape(Rectangle())
-  }
-}
-/* Eine Nacht: Dauer, Note, Phasen, von wann bis wann */
-struct Nacht: View {
-  let g: GarminTag, tag: Int, heute: Int; var pfeil = true
-  var body: some View {
-    let t = [g.tief, g.rem, g.leicht, g.wach].map { $0 ?? 0 }
-    Abschnitt {
-      VStack(alignment: .leading, spacing: 12) {
-        Kopf(text: tag == heute ? "Letzte Nacht" : tagText(tag, "EEEE, d. MMM"), rechts: g.schlafVon.flatMap { v in g.schlafBis.map { "\(uhr(v)) – \(uhr($0))" } }, pfeil: pfeil)
-        HStack(alignment: .firstTextBaseline) {
-          Text(stunden(g.schlaf ?? 0)).gross(44); Text("h").font(.manrope(18)).foregroundStyle(Farbe.fg2); Spacer()
-          if let n = g.schlafNote { Text(fmt(n)).gross(30).foregroundStyle(n >= 80 ? Farbe.gut : n >= 60 ? Farbe.fg : Farbe.bernstein); Text("/ 100").font(.manrope(13)).foregroundStyle(Farbe.fg2) }
-        }
-        if t.reduce(0, +) > 0 { Phasen(t: t) }
-      }
-    }
-  }
-}
 
 /* ---------- Ein Wert über die Zeit ---------- */
 struct MesswertSeite: View {
@@ -188,45 +134,52 @@ struct MesswertSeite: View {
   var body: some View {
     let heute = heuteTag(), b = m.koerper, tage = [28, 91, 365][spanne], von = heute - tage + 1
     let w = b.werte(a, von: von, bis: heute), vor = b.werte(a, von: von - tage, bis: von - 1), Ø = schnitt(w), ØVor = vor.count >= 5 ? schnitt(vor) : nil
-    let selten = a == .vo2 || a == .gewicht, glatt = Dictionary(uniqueKeysWithValues: geglaettet(w, tage: selten ? 21 : spanne == 2 ? 14 : 7).map { ($0.tag, $0.wert) })
-    let stelle = wahl.map { von + $0 }, jetzt = stelle != nil ? stelle.flatMap { b.tage[$0].flatMap(a.wert) } : w.last?.wert, tagJetzt = stelle ?? w.last?.tag
-    let d = Ø.flatMap { x in ØVor.map { x - $0 } }, urteil = d.map { a.heisst(abs($0) < a.spiel * 0.4 ? nil : $0 > 0) }, normal = Self.normal(a, b, von, heute)
-    Unterseite(bild: Landschaft(licht: .nacht, zug: .huegel(Double(a.name.count)), kamm: 120, saat: Double(a.name.count) * 3, linie: false), hoehe: 285) {
-      Himmelwort(klein: a.name, unter: tagJetzt.map { $0 == heute ? "Heute" : tagText($0, "EEEE, d. MMMM") } ?? "", gross: jetzt.map(a.text) ?? "–", einheit: a.einheit, pt: 68)
-    } inhalt: {
+    let stelle = wahl.map { von + $0 }, tag = stelle ?? w.last?.tag, jetzt = tag.flatMap { b.tage[$0].flatMap(a.wert) }, d = Ø.flatMap { x in ØVor.map { x - $0 } }, viel = d.map { abs($0) >= a.spiel * 0.4 } ?? false
+    Unterseite(titel: a.name) {
       Wahlreihe(namen: ["4 Wochen", "3 Monate", "1 Jahr"], wahl: Binding(get: { spanne }, set: { spanne = $0; wahl = nil }))
-      Abschnitt {
-        VStack(alignment: .leading, spacing: 14) {
-          if let u = urteil, let d { Text(u).gross(33).foregroundStyle(a.farbe(d, ab: a.spiel * 0.4) == Farbe.fg2 ? Farbe.fg : a.farbe(d, ab: 0)) }
-          if let x = Ø, let y = ØVor, let d { VonBis(damals: a.text(y), jetzt: a.text(x), einheit: a.einheit, wann: ["4 Wochen davor", "3 Monate davor", "Jahr davor"][spanne], jetztName: "Schnitt", wandel: a.delta(d), farbe: a.farbe(d, ab: a.spiel * 0.4)) }
-          else { Kennwert(zahl: Ø.map(a.text) ?? "–", einheit: a.einheit, schild: "Schnitt", pt: 38) }
-          if a == .schlaf && spanne < 2 {
-            Saeulen(werte: (von...heute).map { t in let g = b.tage[t]; return [g?.tief, g?.rem, g?.leicht].map { $0 ?? 0 } }, farben: SCHLAF.map(\.farbe), namen: tagAchse(von, heute), wahl: $wahl, marke: Ø).frame(height: 190)
-            Schluessel(teile: SCHLAF.prefix(3).map { ($0.name, $0.farbe) } + [("Schnitt", Farbe.fg2)])
-          } else {
-            /* Tage außerhalb des Üblichen leuchten: grün auf der guten Seite, bernstein auf der anderen */
-            let tag = b.reihe(a, von: von, bis: heute), r: CGFloat = selten || spanne < 2 ? 1.8 : 1.3
-            let lage = { (gut: Bool) -> [Double?] in tag.indices.map { i in guard normal.indices.contains(i), let n = normal[i], let v = tag[i], let g = a.gutHoch, v > n.hoch || v < n.tief else { return nil }; return ((v > n.hoch) == g) == gut ? v : nil } }
-            Diagramm(reihen: [Reihe(werte: tag, farbe: Farbe.hell.opacity(0.42), breite: r, punkte: true),
-                              Reihe(werte: lage(true), farbe: Farbe.gut, breite: r * 1.9, punkte: true), Reihe(werte: lage(false), farbe: Farbe.bernstein, breite: r * 1.9, punkte: true),
-                              Reihe(werte: (von...heute).map { glatt[$0] }, farbe: Farbe.fg, breite: 2.6, flaeche: normal.isEmpty, bruecke: true)],
-                     band: normal, unten: tagAchse(von, heute), stellen: a.stellen, zahl: a == .schlaf ? { stunden($0) } : nil, wahl: $wahl).frame(height: 200)
-            if !normal.isEmpty { Schluessel(teile: [("dein Üblich", Farbe.fg.opacity(0.28))]) }
+      Held(name: tag.map { $0 == heute ? "Heute" : tagText($0, "EEEE, d. MMMM") } ?? "", zahl: jetzt.map(a.text) ?? "–", einheit: a.einheit) { EmptyView() } bild: {
+        VStack(spacing: 8) {
+          if a == .schlaf && spanne < 2 { Striche(s: (von...heute).map { nachtStrich(b.tage[$0]) }, wahl: $wahl, breit: 10, marken: Ø.map { [$0] } ?? []).frame(height: 190).padding(.top, 10); AchseText(texte: tagAchse(von, heute), held: true) }
+          else { kurve(b, w, von, heute).frame(height: 210).padding(.top, 14) }
+        }
+      }.id(spanne)
+      Kachel {
+        HStack(alignment: .top) {
+          Kennwert(zahl: Ø.map(a.text) ?? "–", einheit: a.einheit, schild: "Schnitt")
+          if let y = ØVor { Kennwert(zahl: a.text(y), einheit: a.einheit, schild: ["4 Wochen davor", "3 Monate davor", "Jahr davor"][spanne], farbe: Ton.fg2) }
+          if let d { Kennwert(zahl: viel ? a.delta(d) : "gleich", einheit: "", schild: "Wandel", farbe: a.farbe(d, ab: a.spiel * 0.4) == Ton.fg2 ? Ton.fg : a.farbe(d, ab: 0)) }
+        }
+      }
+      if a == .schlaf, let t = tag, let p = phasen(b.tage[t]) {
+        Kachel {
+          VStack(alignment: .leading, spacing: 14) {
+            Kopf(text: t == heute ? "Letzte Nacht" : tagText(t, "EEEE, d. MMM"), rechts: b.tage[t].flatMap { g in g.schlafVon.flatMap { v in g.schlafBis.map { "\(uhr(v)) bis \(uhr($0))" } } })
+            Teilbalken(werte: p, farben: SCHLAF.map(\.farbe))
+            HStack { ForEach(0..<4, id: \.self) { i in VStack(alignment: .leading, spacing: 2) { Text(stunden(p[i])).font(.s(17, .medium)); HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(SCHLAF[i].farbe).frame(width: 4, height: 11); Text(SCHLAF[i].name).font(.s(13)).foregroundStyle(Ton.fg2) } }.frame(maxWidth: .infinity, alignment: .leading) } }
           }
         }
       }
-      if a == .schlaf, let t = tagJetzt, let g = b.tage[t], g.schlaf != nil { Nacht(g: g, tag: t, heute: heute, pfeil: false) }
       if a == .schlaf, w.count >= 20 { wochentage(w) }
       if a != .vo2, a != .gewicht, let n = nachFahrten(b.werte(a, von: heute - 180, bis: heute), m.alle) {
-        Abschnitt {
+        let d = n.gefahren - n.frei
+        Kachel {
           VStack(alignment: .leading, spacing: 12) {
-            let d = n.gefahren - n.frei
-            Kopf(text: a == .schlaf ? "Nacht nach einer Fahrt" : a == .stress || a == .schritte ? "An Fahrtagen danach" : "Morgen nach einer Fahrt")
-            HStack(alignment: .bottom) { Kennwert(zahl: a.text(n.gefahren), einheit: a.einheit, schild: "nach Fahrt", pt: 34); Kennwert(zahl: a.text(n.frei), einheit: a.einheit, schild: "sonst", farbe: Farbe.fg2, pt: 24).padding(.bottom, 2); Text(a.delta(d)).gross(22).foregroundStyle(a.farbe(d, ab: a.spiel * 0.3)).padding(.bottom, 3) }
+            Kopf(text: a == .schlaf ? "Nacht nach einer Fahrt" : a == .stress || a == .schritte ? "Tag nach einer Fahrt" : "Morgen nach einer Fahrt")
+            HStack(alignment: .top) { Kennwert(zahl: a.text(n.gefahren), einheit: a.einheit, schild: "nach Fahrt"); Kennwert(zahl: a.text(n.frei), einheit: a.einheit, schild: "sonst", farbe: Ton.fg2); Kennwert(zahl: a.delta(d), einheit: "", schild: "Wandel", farbe: a.farbe(d, ab: a.spiel * 0.3) == Ton.fg2 ? Ton.fg : a.farbe(d, ab: 0)) }
           }
         }
       }
     }
+  }
+  /* Punkte je Tag vor dem eigenen Bereich, darüber der geglättete Verlauf. Was herausfällt, ist grün auf der guten Seite,
+     bernstein auf der anderen. */
+  private func kurve(_ b: GarminBuch, _ w: [Tageswert], _ von: Int, _ heute: Int) -> some View {
+    let selten = a == .vo2 || a == .gewicht, glatt = Dictionary(uniqueKeysWithValues: geglaettet(w, tage: selten ? 21 : spanne == 2 ? 14 : 7).map { ($0.tag, $0.wert) })
+    let normal = Self.normal(a, b, von, heute), tag = b.reihe(a, von: von, bis: heute), r: CGFloat = selten || spanne < 2 ? 1.8 : 1.3
+    let lage = { (gut: Bool) -> [Double?] in tag.indices.map { i in guard normal.indices.contains(i), let n = normal[i], let v = tag[i], let g = a.gutHoch, v > n.hoch || v < n.tief else { return nil }; return ((v > n.hoch) == g) == gut ? v : nil } }
+    return Diagramm(reihen: [Reihe(werte: tag, farbe: Auf.fg.opacity(0.4), breite: r, punkte: true), Reihe(werte: lage(true), farbe: Auf.gut, breite: r * 1.8, punkte: true), Reihe(werte: lage(false), farbe: Auf.achtung, breite: r * 1.8, punkte: true),
+                             Reihe(werte: (von...heute).map { glatt[$0] }, farbe: Auf.fg, breite: 2.2, bruecke: true)],
+                    band: normal, unten: tagAchse(von, heute), stellen: a.stellen, zahl: a == .schlaf ? { stunden($0) } : nil, held: true, wahl: $wahl)
   }
   /* Das Übliche je Tag: bei der HRV der Bereich von Garmin, sonst Schnitt ± Streuung der 60 Tage davor. Ohne Messung gilt der
      letzte weiter. */
@@ -244,15 +197,15 @@ struct MesswertSeite: View {
   }
   private func wochentage(_ w: [Tageswert]) -> some View {
     let je = (0..<7).map { d in schnitt(w.filter { wochentag($0.tag) == d }) }, da = je.compactMap { $0 }, lo = da.min() ?? 0, hi = da.max() ?? 1
-    return Abschnitt {
-      VStack(alignment: .leading, spacing: 12) {
-        Kopf(text: "\(["Montags", "Dienstags", "Mittwochs", "Donnerstags", "Freitags", "Samstags", "Sonntags"][je.firstIndex { $0 == hi } ?? 6]) schläfst du am längsten")
-        HStack(alignment: .bottom, spacing: 8) {
+    return Kachel {
+      VStack(alignment: .leading, spacing: 14) {
+        Kopf(text: "\(["Montags", "Dienstags", "Mittwochs", "Donnerstags", "Freitags", "Samstags", "Sonntags"][je.firstIndex { $0 == hi } ?? 6]) am längsten")
+        HStack(alignment: .bottom, spacing: 6) {
           ForEach(0..<7, id: \.self) { d in
-            VStack(spacing: 5) {
-              Text(je[d].map(a.text) ?? "–").font(.sora(a == .schritte ? 10 : 12.5, .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-              RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Farbe.hell.opacity(je[d] == hi ? 0.9 : 0.4)).frame(height: je[d].map { 14 + 50 * CGFloat(($0 - lo) / max(hi - lo, 0.001)) } ?? 3).frame(maxWidth: 24)
-              Text(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][d]).font(.manrope(13, .bold)).foregroundStyle(Farbe.fg2)
+            VStack(spacing: 6) {
+              Text(je[d].map(a.text) ?? "–").font(.s(13, je[d] == hi ? .semibold : .regular)).foregroundStyle(je[d] == hi ? Ton.fg : Ton.fg2).lineLimit(1).minimumScaleFactor(0.6)
+              RoundedRectangle(cornerRadius: 8, style: .continuous).fill(je[d] == hi ? Ton.fg : Ton.mulde).frame(height: je[d].map { 18 + 46 * CGFloat(($0 - lo) / max(hi - lo, 0.001)) } ?? 3)
+              Text(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][d]).font(.s(13)).foregroundStyle(Ton.fg2)
             }.frame(maxWidth: .infinity)
           }
         }
@@ -266,25 +219,23 @@ struct BereitSeite: View {
   @Environment(Modell.self) private var m
   @State private var wahl: Int?
   var body: some View {
-    let heute = heuteTag(), b = m.koerper, v = formVerlauf(m.alle, heute: heute, tage: 42), form = Dictionary(uniqueKeysWithValues: v.map { ($0.tag, $0.form) })
-    let von = heute - 27, reihe = (von...heute).map { bereitschaft(b.tage, heute: $0, form: form[$0])?.wert }, i = wahl.map { von + $0 } ?? heute
-    let r = bereitschaft(b.tage, heute: i, form: form[i]), g = b.tage[i]
-    let kamm: [Double] = { var l = reihe.compactMap { $0 }.first ?? 50; return reihe.map { l = $0 ?? l; return l } }()   // ein Tag ohne Messung nimmt den davor
-    Unterseite(bild: Landschaft(licht: .nacht, zug: .aus(kamm, lo: 0, hi: 100, bis: 0.86, unten: 0.2, oben: 0.9), stelle: wahl.map { 0.86 * CGFloat($0) / 27 }, kamm: 200, saat: 25), hoehe: 440) {
-      ZStack(alignment: .topTrailing) {
-        Gestirn(wert: r?.wert, mond: true, gross: 118).padding(.top, -34)
-        Himmelwort(klein: i == heute ? "Bereitschaft" : tagText(i, "EEEE, d. MMMM"), unter: r.map { grund($0) } ?? "", gross: r?.wort ?? "–", pt: 60).padding(.top, 64)
-        GeometryReader { g in Color.clear.abfahren(28, $wahl, rechts: g.size.width * 0.14) }.frame(height: 190).padding(.horizontal, -RAND).frame(maxHeight: .infinity, alignment: .bottom)
+    let heute = heuteTag(), b = m.koerper, v = formVerlauf(m.alle, heute: heute, tage: 42), form = Dictionary(uniqueKeysWithValues: v.map { ($0.tag, $0.form) }), von = heute - 27
+    let reihe = (von...heute).map { bereitschaft(b.tage, heute: $0, form: form[$0]) }, i = wahl ?? reihe.lastIndex { $0 != nil } ?? 27, t = von + i, r = reihe[i], g = b.tage[t]
+    Unterseite(titel: "Bereitschaft") {
+      Held(name: t == heute ? "Heute" : tagText(t, "EEEE, d. MMMM"), zahl: r.map { fmt($0.wert) } ?? "–", einheit: r == nil ? "" : "von 100", unter: r?.wort ?? "") { EmptyView() } bild: {
+        VStack(spacing: 8) {
+          Striche(s: reihe.map { Strich($0?.wert ?? 0, Auf.fg.opacity(($0?.wert ?? 0) >= 75 ? 0.95 : 0.5)) }, wahl: $wahl, ruhe: i, hoch: 100, breit: 8).frame(height: 160).padding(.top, 18)
+          AchseText(texte: tagAchse(von, heute), held: true)
+        }
       }
-    } inhalt: {
-      Abschnitt {
+      Kachel {
         VStack(alignment: .leading, spacing: 16) {
-          Kopf(text: "Woraus")
+          Kopf(text: "Woraus", rechts: r.flatMap(bremse))
           ForEach(Bereitschaft.Teil.allCases, id: \.self) { t in
             if let x = r?.teile[t] {
               NavigationLink(value: t == .hrv ? Wohin.mess(.hrv) : t == .schlaf ? .mess(.schlaf) : t == .puls ? .mess(.puls) : .belastung) {
-                VStack(spacing: 7) {
-                  HStack { Text(t.name).font(.manrope(15.5, .semibold)); Spacer(); Text(roh(t, g, form[i])).font(.sora(15, .semibold)).foregroundStyle(Farbe.fg2); Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Farbe.fg2.opacity(0.6)) }
+                VStack(spacing: 8) {
+                  HStack { Text(t.name).font(.s(15.5, .medium)); Spacer(); Text(roh(t, g, form[von + i])).font(.s(15.5)); Image(systemName: "chevron.right").font(.s(12, .semibold)).foregroundStyle(Ton.fg3) }
                   Bahnbalken(anteil: x / 100, farbe: bereitFarbe(x))
                 }.contentShape(Rectangle())
               }.buttonStyle(Griff())
@@ -295,12 +246,9 @@ struct BereitSeite: View {
     }
   }
   /* was am meisten drückt */
-  private func grund(_ r: Bereitschaft) -> String {
-    guard let x = r.teile.min(by: { $0.value < $1.value }), x.value < 70 else { return "Alles im grünen Bereich" }
-    return "\(x.key.name) \(x.value < 45 ? "zieht dich runter" : "bremst etwas")"
-  }
+  private func bremse(_ r: Bereitschaft) -> String? { r.teile.min { $0.value < $1.value }.flatMap { $0.value < 70 ? "\($0.key.name) bremst" : nil } }
   private func roh(_ t: Bereitschaft.Teil, _ g: GarminTag?, _ f: Double?) -> String {
-    switch t { case .hrv: g?.hrv.map { "\(fmt($0)) ms" } ?? ""; case .schlaf: g?.schlaf.map { "\(stunden($0)) h" } ?? ""; case .puls: g?.ruhepuls.map { "\(fmt($0))/min" } ?? ""; case .form: f.map { wandel(runde($0)) } ?? "" }
+    switch t { case .hrv: g?.hrv.map { "\(fmt($0)) ms" } ?? ""; case .schlaf: g?.schlaf.map { "\(stunden($0)) h" } ?? ""; case .puls: g?.ruhepuls.map { "\(fmt($0)) /min" } ?? ""; case .form: f.map { wandel(runde($0)) } ?? "" }
   }
 }
 
@@ -313,26 +261,22 @@ struct GarminBlatt: View {
   @State private var prueft = false
   @State private var fehler: String?
   var body: some View {
-    VStack(alignment: .leading, spacing: 22) {
-      HStack { Text("Garmin").gross(30); Spacer(); Button { zu() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).frame(width: 36, height: 36).background(Ton.feld, in: Circle()) }.buttonStyle(Griff()) }
-      schritt(1, "Schlüssel anlegen", "Bei Garmin anmelden, ein Jahr Laufzeit wählen") {
-        Button { oeffne(GarminAbruf.schluesselSeite) } label: { HStack(spacing: 7) { Text("Garmin öffnen").font(.manrope(15.5, .bold)); Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .bold)) }.foregroundStyle(Ton.grund).padding(.horizontal, 20).padding(.vertical, 11).background(Farbe.fg, in: Capsule()) }.buttonStyle(Griff())
+    VStack(alignment: .leading, spacing: SPALT) {
+      HStack { Text("Garmin verbinden").font(.s(26, .semibold)).tracking(-0.7); Spacer(); Button { zu() } label: { Image(systemName: "xmark").font(.s(14, .semibold)).frame(width: 44, height: 44).background(Ton.karte, in: Circle()) }.buttonStyle(Griff()).accessibilityLabel("Schließen") }.padding(.horizontal, 6).padding(.bottom, 6)
+      schritt("Schlüssel anlegen", "Bei Garmin anmelden, ein Jahr Laufzeit wählen") { Nebenknopf(text: "Garmin öffnen") { oeffne(GarminAbruf.schluesselSeite) } }
+      schritt("Kopieren und hier einfügen", "Er bleibt auf diesem iPhone") {
+        if prueft { HStack(spacing: 10) { ProgressView(); Text("Wird geprüft").font(.s(15)) }.frame(height: 40) }
+        else { PasteButton(payloadType: String.self) { t in Task { @MainActor in await nimm(t.first ?? "") } }.buttonBorderShape(.capsule).tint(Auf.mitte).frame(height: 40) }
       }
-      schritt(2, "Kopieren und hier einfügen", "Er bleibt auf diesem iPhone") {
-        if prueft { HStack(spacing: 10) { ProgressView().tint(Farbe.hell); Text("Wird geprüft").font(.manrope(15, .semibold)) }.frame(height: 44) }
-        else { PasteButton(payloadType: String.self) { t in Task { @MainActor in await nimm(t.first ?? "") } }.buttonBorderShape(.capsule).tint(Farbe.bernstein).frame(height: 44) }
-      }
-      if let f = fehler { Text(f).font(.manrope(14.5, .semibold)).foregroundStyle(Farbe.rot) }
+      if let f = fehler { Text(f).font(.s(14.5, .medium)).foregroundStyle(Ton.rot).padding(.horizontal, 6).padding(.top, 6) }
       Spacer(minLength: 0)
     }
-    .padding(22).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Farbe.fg).background(Ton.grund.ignoresSafeArea()).preferredColorScheme(.dark)
+    .padding(.horizontal, RAND).padding(.top, 24).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Ton.fg).background(Ton.grund.ignoresSafeArea())
     .presentationDetents([.medium]).presentationDragIndicator(.visible)
   }
-  private func schritt<V: View>(_ n: Int, _ titel: String, _ unter: String, @ViewBuilder _ knopf: () -> V) -> some View {
-    HStack(alignment: .top, spacing: 14) {
-      Text("\(n)").font(.sora(16, .bold)).foregroundStyle(Ton.grund).frame(width: 32, height: 32).background(Farbe.bernstein, in: Circle())
-      VStack(alignment: .leading, spacing: 10) { VStack(alignment: .leading, spacing: 2) { Text(titel).font(.manrope(17, .bold)); Text(unter).font(.manrope(13)).foregroundStyle(Farbe.fg2) }; knopf() }
-    }
+  private func schritt<V: View>(_ titel: String, _ unter: String, @ViewBuilder _ knopf: () -> V) -> some View {
+    let k = knopf()
+    return Kachel { VStack(alignment: .leading, spacing: 12) { VStack(alignment: .leading, spacing: 2) { Text(titel).font(.s(16.5, .semibold)); Text(unter).font(.s(14)).foregroundStyle(Ton.fg2) }; k } }.fixedSize(horizontal: false, vertical: true)
   }
   private func nimm(_ t: String) async {
     prueft = true; fehler = nil

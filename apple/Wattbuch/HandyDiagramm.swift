@@ -1,6 +1,6 @@
 /* Diagramme zum Abfahren: Ein Finger waagerecht über der Kurve zeigt den Wert an der Stelle, senkrecht scrollt die Seite
-   weiter. Der Wert steht oben in der Karte, nicht unter dem Finger. Farben: geordnete Stufen sind eine Helligkeitsleiter
-   (dunkel bis hell), Signalfarben nur mit Bedeutung. */
+   weiter. Der Wert steht oben in der Karte, nicht unter dem Finger. Auf dem Helden (held) in Weiß, sonst in den
+   Farben der Kacheln. Signalfarben nur mit Bedeutung. */
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -43,20 +43,20 @@ func raster(_ lo: Double, _ hi: Double, _ n: Double = 3) -> [Double] {
   let roh = max(hi - lo, 0.0001) / n, p = pow(10, floor(log10(roh))), m = roh / p, st = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7.5 ? 5 : 10) * p
   return Array(stride(from: (lo / st).rounded(.up) * st, through: hi, by: st))
 }
-/* Zahl am Raster, auf einem Fleck Grundfarbe, damit sie über der Kurve lesbar bleibt */
-func rasterZahl(_ c: GraphicsContext, _ t: String, _ y: CGFloat, _ x0: CGFloat = 0) {
-  let x = c.resolve(Text(t).font(.manrope(11.5, .semibold)).foregroundStyle(Farbe.fg2.opacity(0.85))), g = x.measure(in: CGSize(width: 90, height: 20))
-  c.fill(Path(roundedRect: CGRect(x: x0 - 3, y: y - 2 - g.height, width: g.width + 6, height: g.height), cornerRadius: 5), with: .color(Ton.grund.opacity(0.72))); c.draw(x, at: CGPoint(x: x0, y: y - 2), anchor: .bottomLeading)
+/* Zahl am Raster, auf einem Fleck Kachelfarbe, damit sie über der Kurve lesbar bleibt */
+func rasterZahl(_ c: GraphicsContext, _ t: String, _ y: CGFloat, held: Bool = false) {
+  let x = c.resolve(Text(t).font(.s(11.5)).foregroundStyle(held ? Auf.fg2 : Ton.fg2)), g = x.measure(in: CGSize(width: 90, height: 20))
+  if !held { c.fill(Path(roundedRect: CGRect(x: -3, y: y - 1 - g.height, width: g.width + 6, height: g.height), cornerRadius: 5), with: .color(Ton.karte.opacity(0.75))) }
+  c.draw(x, at: CGPoint(x: 0, y: y - 1), anchor: .bottomLeading)
 }
-/* Läuft links aus dem Bild (dort liegt die Vergangenheit). Mit jetzt endet die Kurve rechts vor dem Rand in einem hellen
-   Punkt: heute. Ohne jetzt geht sie von Rand zu Rand, etwa über eine Fahrt. */
+/* Mit jetzt endet die Kurve rechts in einem Punkt: heute. Ohne jetzt geht sie von Rand zu Rand, etwa über eine Fahrt. */
 struct Diagramm: View {
   var reihen: [Reihe]; var band: [(tief: Double, hoch: Double)?] = []; var marke: (wert: Double, name: String)?
   var unten: [String] = []; var lo: Double?; var hi: Double?; var stellen = 0; var zahl: ((Double) -> String)?; var hell: Range<Int>?
-  var zeigeZahlen = true; var jetzt = true
+  var zeigeZahlen = true; var jetzt = true; var held = false
   @Binding var wahl: Int?
   var body: some View {
-    let rechts: CGFloat = jetzt ? RAND + 4 : 0
+    let rechts: CGFloat = jetzt ? 5 : 0, tinte = held ? Auf.fg : Ton.fg, grund = held ? Auf.mitte : Ton.karte
     let n = reihen.map(\.werte.count).max() ?? 0
     VStack(spacing: 6) {
       Canvas { c, g in
@@ -66,18 +66,18 @@ struct Diagramm: View {
         let luft = max((ma - mi) * 0.1, abs(ma) * 0.01, 0.001), u = lo ?? mi - luft, o = max(hi ?? ma + luft, u + 0.001)
         func x(_ i: Int) -> CGFloat { (g.width - rechts) * CGFloat(i) / CGFloat(n - 1) }
         func y(_ v: Double) -> CGFloat { g.height * (1 - CGFloat((v - u) / (o - u))) }
-        if let h = hell { c.fill(Path(CGRect(x: x(h.lowerBound), y: 0, width: max(3, x(h.upperBound) - x(h.lowerBound)), height: g.height)), with: .color(Farbe.fg.opacity(0.13))) }
+        if let h = hell { c.fill(Path(CGRect(x: x(h.lowerBound), y: 0, width: max(3, x(h.upperBound) - x(h.lowerBound)), height: g.height)), with: .color(tinte.opacity(0.10))) }
         if zeigeZahlen {
           for v in raster(u, o) where y(v) > 8 && y(v) < g.height - 1 {
             var q = Path(); q.move(to: CGPoint(x: 0, y: y(v))); q.addLine(to: CGPoint(x: g.width, y: y(v)))
-            c.stroke(q, with: .color(Farbe.fg.opacity(0.07)), lineWidth: 1)
+            c.stroke(q, with: .color(tinte.opacity(0.08)), lineWidth: 1)
           }
         }
         if band.count == n {
           /* der eigene Bereich als ruhige Fläche */
           var stueck: [Int] = []
           func fuelle() {
-            if stueck.count > 1 { var f = Path(); f.move(to: CGPoint(x: x(stueck[0]), y: y(band[stueck[0]]!.hoch))); stueck.forEach { f.addLine(to: CGPoint(x: x($0), y: y(band[$0]!.hoch))) }; stueck.reversed().forEach { f.addLine(to: CGPoint(x: x($0), y: y(band[$0]!.tief))) }; f.closeSubpath(); c.fill(f, with: .color(Farbe.fg.opacity(0.09))) }
+            if stueck.count > 1 { var f = Path(); f.move(to: CGPoint(x: x(stueck[0]), y: y(band[stueck[0]]!.hoch))); stueck.forEach { f.addLine(to: CGPoint(x: x($0), y: y(band[$0]!.hoch))) }; stueck.reversed().forEach { f.addLine(to: CGPoint(x: x($0), y: y(band[$0]!.tief))) }; f.closeSubpath(); c.fill(f, with: .color(tinte.opacity(held ? 0.13 : 0.07))) }
             stueck = []
           }
           for i in 0..<n where band[i] != nil { stueck.append(i) }
@@ -94,34 +94,34 @@ struct Diagramm: View {
           }
           zu()
           if r.punkte { continue }
-          if r.flaeche { c.fill(f, with: .linearGradient(Gradient(colors: [r.farbe.opacity(0.34), r.farbe.opacity(0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: g.height))) }
+          if r.flaeche { c.fill(f, with: .linearGradient(Gradient(colors: [r.farbe.opacity(0.18), r.farbe.opacity(0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: g.height))) }
           c.stroke(l, with: .color(r.farbe), style: StrokeStyle(lineWidth: r.breite, lineCap: .round, lineJoin: .round))
         }
         if let m = marke {
           var q = Path(); q.move(to: CGPoint(x: 0, y: y(m.wert))); q.addLine(to: CGPoint(x: g.width, y: y(m.wert)))
-          c.stroke(q, with: .color(Farbe.fg2.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-          c.draw(Text(m.name).font(.manrope(12, .bold)).foregroundStyle(Farbe.fg2), at: CGPoint(x: g.width - RAND, y: y(m.wert) - 3), anchor: .bottomTrailing)
+          c.stroke(q, with: .color(tinte.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+          c.draw(Text(m.name).font(.s(11.5)).foregroundStyle(tinte.opacity(0.7)), at: CGPoint(x: g.width, y: y(m.wert) - 2), anchor: .bottomTrailing)
         }
         if zeigeZahlen {
-          for v in raster(u, o) where y(v) > 8 && y(v) < g.height - 1 { rasterZahl(c, zahl?(v) ?? fmt(v, stellen), y(v), RAND) }
+          for v in raster(u, o) where y(v) > 8 && y(v) < g.height - 1 { rasterZahl(c, zahl?(v) ?? fmt(v, stellen), y(v), held: held) }
         }
-        if jetzt, wahl == nil, let r = reihen.last(where: { !$0.punkte }), let i = r.werte.lastIndex(where: { $0 != nil }), i >= n - 3 { stern(c, CGPoint(x: x(i), y: y(r.werte[i]!)), 2.4) }
+        if jetzt, wahl == nil, let r = reihen.last(where: { !$0.punkte }), let i = r.werte.lastIndex(where: { $0 != nil }), i >= n - 3 { let q = CGPoint(x: x(i), y: y(r.werte[i]!)); c.fill(Path(ellipseIn: CGRect(x: q.x - 4.5, y: q.y - 4.5, width: 9, height: 9)), with: .color(tinte)) }
         if let i = wahl, i < n {
-          var q = Path(); q.move(to: CGPoint(x: x(i), y: 0)); q.addLine(to: CGPoint(x: x(i), y: g.height)); c.stroke(q, with: .color(Farbe.fg.opacity(0.55)), lineWidth: 1)
+          var q = Path(); q.move(to: CGPoint(x: x(i), y: 0)); q.addLine(to: CGPoint(x: x(i), y: g.height)); c.stroke(q, with: .color(tinte.opacity(0.45)), lineWidth: 1)
           for r in reihen where r.werte.indices.contains(i) { if let v = r.werte[i] {
-            c.fill(Path(ellipseIn: CGRect(x: x(i) - 6, y: y(v) - 6, width: 12, height: 12)), with: .color(Ton.grund)); c.fill(Path(ellipseIn: CGRect(x: x(i) - 4, y: y(v) - 4, width: 8, height: 8)), with: .color(r.farbe)) } }
+            c.fill(Path(ellipseIn: CGRect(x: x(i) - 6, y: y(v) - 6, width: 12, height: 12)), with: .color(grund)); c.fill(Path(ellipseIn: CGRect(x: x(i) - 4, y: y(v) - 4, width: 8, height: 8)), with: .color(r.farbe)) } }
         }
       }
-      .abfahren(n, $wahl, rechts: rechts).padding(.horizontal, -RAND)
-      if !unten.isEmpty { AchseText(texte: unten) }
+      .abfahren(n, $wahl, rechts: rechts)
+      if !unten.isEmpty { AchseText(texte: unten, held: held) }
     }
   }
 }
 struct AchseText: View {
-  let texte: [String]
+  let texte: [String]; var held = false
   var body: some View {
     HStack(spacing: 0) { ForEach(Array(texte.enumerated()), id: \.offset) { i, t in Text(t).lineLimit(1); if i < texte.count - 1 { Spacer(minLength: 2) } } }
-      .font(.manrope(12, .semibold)).foregroundStyle(Farbe.fg2.opacity(0.8))
+      .font(.s(12)).foregroundStyle(held ? Auf.fg2 : Ton.fg2)
   }
 }
 /* Anfang, Mitte und heute unter einer Kurve über Tage */
@@ -132,31 +132,7 @@ func tagAchse(_ von: Int, _ bis: Int) -> [String] {
 struct Schluessel: View {
   let teile: [(String, Color)]
   var body: some View {
-    HStack(spacing: 14) { ForEach(teile, id: \.0) { t in HStack(spacing: 6) { Capsule().fill(t.1).frame(width: 14, height: 4); Text(t.0).font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2).lineLimit(1).fixedSize() } } }
-  }
-}
-
-/* ---------- Säulen aus Teilen ---------- */
-struct Saeulen: View {
-  let werte: [[Double]], farben: [Color]; var namen: [String] = []; @Binding var wahl: Int?; var marke: Double?
-  var body: some View {
-    let n = werte.count, hoch = max(werte.map { $0.reduce(0, +) }.max() ?? 1, marke ?? 0, 0.001)
-    VStack(spacing: 6) {
-      Canvas { c, g in
-        guard n > 0 else { return }
-        let feld = g.width / CGFloat(n), b = min(24, feld * 0.68)
-        for (i, w) in werte.enumerated() {
-          let s = w.reduce(0, +); if s <= 0 { c.fill(Path(roundedRect: CGRect(x: feld * (CGFloat(i) + 0.5) - b / 2, y: g.height - 3, width: b, height: 3), cornerRadius: 1.5), with: .color(Farbe.fg.opacity(0.08))); continue }
-          var k = c; let h = g.height * CGFloat(s / hoch), r = CGRect(x: feld * (CGFloat(i) + 0.5) - b / 2, y: g.height - h, width: b, height: h)
-          k.clip(to: Path(roundedRect: r, cornerRadii: .init(topLeading: 4, topTrailing: 4)))
-          var y = g.height
-          for (j, v) in w.enumerated() where v > 0 { let t = g.height * CGFloat(v / hoch); k.fill(Path(CGRect(x: r.minX, y: y - t, width: b, height: max(1, t - (b > 7 && y - t > r.minY + 1 ? 2 : 0)))), with: .color(farben[j].opacity(wahl == nil || wahl == i ? 1 : 0.35))); y -= t }
-        }
-        if let m = marke { var q = Path(); let y = g.height * (1 - CGFloat(m / hoch)); q.move(to: CGPoint(x: 0, y: y)); q.addLine(to: CGPoint(x: g.width, y: y)); c.stroke(q, with: .color(Farbe.fg2.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])) }
-      }
-      .abfahren(n, $wahl, balken: true)
-      if !namen.isEmpty { AchseText(texte: namen) }
-    }
+    HStack(spacing: 14) { ForEach(teile, id: \.0) { t in HStack(spacing: 6) { RoundedRectangle(cornerRadius: 2).fill(t.1).frame(width: 4, height: 12); Text(t.0).font(.s(13)).foregroundStyle(Ton.fg2).lineLimit(1).fixedSize() } } }
   }
 }
 /* Ein liegender Balken aus Teilen, etwa eine Nacht */
@@ -171,28 +147,19 @@ struct Teilbalken: View {
   }
 }
 
-/* ---------- Ring ---------- */
-struct Ring: View {
-  let anteil: Double, farbe: Color; var dick: CGFloat = 8
-  var body: some View {
-    Circle().stroke(Farbe.fg.opacity(0.13), lineWidth: dick)
-      .overlay { Circle().trim(from: 0, to: min(max(anteil, 0.01), 1)).stroke(farbe, style: StrokeStyle(lineWidth: dick, lineCap: .round)).rotationEffect(.degrees(-90)) }
-      .padding(dick / 2)
-  }
-}
 /* Ein Tag, ein Feld: die letzten Wochen, je mehr Punkte, desto heller */
 struct Kalenderbild: View {
   let je: [Int: Double], heute: Int; var wochen = 26; @Binding var wahl: Int?
-  static let stufen: [Color] = [Ton.rose.opacity(0.45), Ton.rose, Ton.glut, Farbe.bernstein, Farbe.hell]
-  static func farbe(_ p: Double) -> Color { p <= 0 ? Farbe.fg.opacity(0.06) : stufen[p < 25 ? 0 : p < 50 ? 1 : p < 80 ? 2 : p < 120 ? 3 : 4] }
+  static let stufen: [Color] = [Ton.zwei(0xC9E3D8, 0x1C3F37), Ton.zwei(0x8CC6B1, 0x24594C), Ton.zwei(0x4DA288, 0x2F8069), Ton.zwei(0x1F7560, 0x45AF90), Ton.zwei(0x0C4237, 0x8FE3C4)]
+  static func farbe(_ p: Double) -> Color { p <= 0 ? Ton.mulde : stufen[p < 25 ? 0 : p < 50 ? 1 : p < 80 ? 2 : p < 120 ? 3 : 4] }
   var body: some View {
     let start = montag(heute) - 7 * (wochen - 1)
     GeometryReader { g in
       let f = g.size.width / CGFloat(wochen)
       Canvas { c, _ in
         for t in start...heute {
-          let w = (t - start) / 7, d = wochentag(t), r = CGRect(x: CGFloat(w) * f + 1, y: CGFloat(d) * f + 1, width: f - 2, height: f - 2), p = Path(roundedRect: r, cornerRadius: 2.5)
-          c.fill(p, with: .color(Self.farbe(je[t] ?? 0))); if t == wahl { c.stroke(p, with: .color(Farbe.fg), lineWidth: 1.5) }
+          let w = (t - start) / 7, d = wochentag(t), r = CGRect(x: CGFloat(w) * f + 1, y: CGFloat(d) * f + 1, width: f - 2, height: f - 2), p = Path(roundedRect: r, cornerRadius: 3)
+          c.fill(p, with: .color(Self.farbe(je[t] ?? 0))); if t == wahl { c.stroke(p, with: .color(Ton.fg), lineWidth: 1.5) }
         }
       }
       .contentShape(Rectangle())

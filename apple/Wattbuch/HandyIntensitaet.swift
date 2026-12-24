@@ -1,6 +1,6 @@
-/* Intensität: wie viel Zeit in welcher Zone, einmal nach Puls und einmal nach Watt (Wunsch von Lukas, 23.12.2026). In der
-   Analyse beide als Balken, dahinter die Seite: jede Zone mit Grenzen, Zeit und Anteil, die Wochen, die härtesten Fahrten.
-   Eine Zone antippen heißt: nur sie, überall auf der Seite. */
+/* Härte: wie viel Zeit in welcher Zone, nach Puls und nach Watt (Wunsch von Lukas, 23.12.2026). Das Bild ist die ganze Zeit
+   im Sattel, von leicht nach hart, jeder Strich ein Stück Puls oder Watt in der Farbe seiner Zone. Dahinter die Seite: jede
+   Zone mit Grenzen, Anteil und Zeit, die Wochen, die härtesten Fahrten. Eine Zone antippen heißt: nur sie, überall. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -9,8 +9,8 @@ enum Zonenart: Int, CaseIterable {
   case puls, watt
   var name: String { self == .puls ? "Puls" : "Watt" }
   var namen: [String] { self == .puls ? PULSZONEN.map(\.name) : ZONEN.map(\.name) }
-  /* Puls wie auf der Uhr: grau, blau, grün, orange, rot */
-  var farben: [Color] { self == .puls ? [Color(red: 0.62, green: 0.58, blue: 0.62), Farbe.kuehl, Farbe.gut, Farbe.bernstein, Farbe.rot] : Ton.zonen }
+  /* wie auf der Uhr: grau, blau, grün, gelb, orange, nach Watt dazu dunkelrot */
+  var farben: [Color] { self == .puls ? Array(Ton.zonen.prefix(5)) : Ton.zonen }
   /* basis = Maximalpuls oder FTP */
   func grenze(_ i: Int, _ basis: Double) -> String {
     if self == .puls { let a = runde(PULSZONEN[i].ab * basis); return i == 0 ? "bis \(fmt(runde(PULSZONEN[1].ab * basis) - 1))" : i + 1 < PULSZONEN.count ? "\(fmt(a))–\(fmt(runde(PULSZONEN[i + 1].ab * basis) - 1))" : "ab \(fmt(a))" }
@@ -25,23 +25,46 @@ private func zusammen(_ l: [[Double]], _ n: Int) -> [Double] {
   for z in l where z.count == n { for i in 0..<n { out[i] += z[i] } }
   return out
 }
-/* Jede Zone eine Zeile: Name, Grenzen, Balken, Anteil, Zeit */
+/* Jede Zone eine Zeile: Name, Grenzen, Anteil, Zeit */
 struct ZonenTafel: View {
-  let art: Zonenart, sek: [Double], basis: Double; var wahl: Binding<Int?>? = nil; var balken = true   // ohne Balken, wo das Farbgebirge darüber steht
+  let art: Zonenart, sek: [Double], basis: Double; var wahl: Binding<Int?>? = nil
   var body: some View {
-    let hoch = max(sek.max() ?? 1, 1), s = max(sek.reduce(0, +), 1)
-    VStack(spacing: 2) {
+    let s = max(sek.reduce(0, +), 1)
+    VStack(spacing: 0) {
       ForEach(sek.indices, id: \.self) { i in
         let zeile = HStack(spacing: 10) {
-          if !balken { RoundedRectangle(cornerRadius: 3).fill(art.farben[i]).frame(width: 5, height: 32) }
-          VStack(alignment: .leading, spacing: 0) { Text(art.namen[i]).font(.manrope(15, .bold)).lineLimit(1); Text(art.grenze(i, basis)).font(.manrope(13.5)).foregroundStyle(Farbe.fg2) }.frame(width: 96, alignment: .leading)
-          if !balken { Spacer() } else { Bahnbalken(anteil: sek[i] / hoch, farbe: sek[i] > 0 ? art.farben[i] : .clear, hoehe: 12) }
-          if balken { Text(sek[i] > 0 ? "\(fmt(sek[i] / s * 100)) %" : "–").font(.sora(14, .semibold)).frame(width: 46, alignment: .trailing) }
-          Text(sek[i] > 0 ? (s > 6 * 3600 ? stunden(sek[i]) + " h" : zeit(sek[i])) : "").font(balken ? .manrope(12, .semibold) : .sora(16, .semibold)).foregroundStyle(balken ? Farbe.fg2 : Farbe.fg).lineLimit(1).minimumScaleFactor(0.8).frame(width: balken ? 52 : 84, alignment: .trailing)
-        }.padding(.vertical, 6).opacity(wahl?.wrappedValue == nil || wahl?.wrappedValue == i ? 1 : 0.4).contentShape(Rectangle())
+          RoundedRectangle(cornerRadius: 2).fill(art.farben[i]).frame(width: 4, height: 30)
+          VStack(alignment: .leading, spacing: 0) { Text(art.namen[i]).font(.s(15, .medium)); Text(art.grenze(i, basis)).font(.s(13)).foregroundStyle(Ton.fg2) }
+          Spacer(minLength: 6)
+          Text(sek[i] > 0 ? (s > 6 * 3600 ? stunden(sek[i]) + " h" : zeit(sek[i])) : "").font(.s(14.5)).foregroundStyle(Ton.fg2)
+          Text(sek[i] > 0 ? "\(fmt(sek[i] / s * 100)) %" : "–").font(.s(16, .medium)).frame(width: 52, alignment: .trailing)
+        }.lineLimit(1).frame(height: 46).opacity(wahl?.wrappedValue == nil || wahl?.wrappedValue == i ? 1 : 0.4).contentShape(Rectangle())
         if let wahl { Button { withAnimation(.easeOut(duration: 0.2)) { wahl.wrappedValue = wahl.wrappedValue == i ? nil : i } } label: { zeile }.buttonStyle(Griff()) } else { zeile }
       }
     }
+  }
+}
+/* Die Zeit von leicht nach hart. Unter jeder Zone ihr Anteil; was nicht vorkommt, bleibt ohne Zahl. */
+struct Haertebild: View {
+  let art: Zonenart, bild: [Double], sek: [Double]; var hoehe: CGFloat = 130; var zahlen = true
+  var body: some View {
+    let n = art.namen.count, je = max(1, bild.count / n), s = max(sek.reduce(0, +), 1)
+    VStack(spacing: 9) {
+      Striche(s: bild.indices.map { Strich(bild[$0], art.farben[min(n - 1, $0 / je)]) }, wahl: .constant(nil), held: false, breit: 5).frame(height: hoehe).allowsHitTesting(false)
+      HStack(alignment: .top, spacing: 0) {
+        ForEach(0..<n, id: \.self) { i in
+          VStack(spacing: 1) { if zahlen { Text(sek[i] / s >= 0.005 ? "\(fmt(sek[i] / s * 100)) %" : "–").font(.s(15, .medium)) }; Text(art.namen[i]).font(.s(12)).foregroundStyle(Ton.fg2) }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity)
+        }
+      }
+    }
+  }
+}
+/* Wovon mehr und wovon weniger gut täte, als Pfeile */
+struct Rat: View {
+  let v: Verteilung
+  var body: some View {
+    let r = v.rat, namen = ["locker", "Tempo", "hart"]
+    if r.mehr != nil || r.weniger != nil { HStack(spacing: 14) { if let i = r.mehr { Pfeil(um: Um(text: "mehr \(namen[i])", hoch: true, gut: true)) }; if let i = r.weniger { Pfeil(um: Um(text: "weniger \(namen[i])", hoch: false, gut: false)) } } }
   }
 }
 struct IntensitaetKarte: View {
@@ -51,11 +74,15 @@ struct IntensitaetKarte: View {
   var body: some View {
     let ab = heuteTag() - tage + 1, im = m.alle.filter { tagVon($0) >= ab }, da = Zonenart.allCases.compactMap { a in let z = zusammen(im.map(a.lies(m)), a.namen.count); return z.contains { $0 > 0 } ? (a: a, z: z) : nil }
     if !da.isEmpty {
-      let x = da[min(wahl, da.count - 1)]
-      VStack(alignment: .leading, spacing: 14) {
-        NavigationLink(value: Wohin.intensitaet) { Kopf(text: "Härte", rechts: Verteilung(x.z)?.wort, farbe: Farbe.fg, pfeil: true).contentShape(Rectangle()) }.buttonStyle(Griff())
-        if da.count > 1 { Wahlreihe(namen: da.map(\.a.name), wahl: $wahl) }
-        NavigationLink(value: Wohin.intensitaet) { Haertegebirge(art: x.a, bild: haerteBild(im, maxPuls: x.a == .puls ? m.maxPuls : nil), sek: x.z).contentShape(Rectangle()) }.buttonStyle(Griff()).id("\(x.a.rawValue) \(tage)")
+      let x = da[min(wahl, da.count - 1)], v = Verteilung(x.z)
+      Kachel {
+        VStack(alignment: .leading, spacing: 14) {
+          NavigationLink(value: Wohin.intensitaet) {
+            VStack(alignment: .leading, spacing: 5) { Kopf(text: "Härte", pfeil: true); if let v { Text(v.wort).font(.s(27, .medium)).tracking(-0.8).padding(.top, 3); Rat(v: v) } }.contentShape(Rectangle())
+          }.buttonStyle(Griff())
+          if da.count > 1 { Wahlreihe(namen: da.map(\.a.name), wahl: $wahl, innen: true) }
+          NavigationLink(value: Wohin.intensitaet) { Haertebild(art: x.a, bild: haerteBild(im, maxPuls: x.a == .puls ? m.maxPuls : nil), sek: x.z).contentShape(Rectangle()) }.buttonStyle(Griff()).id("\(x.a.rawValue) \(tage)")
+        }
       }
     }
   }
@@ -71,33 +98,30 @@ struct IntensitaetSeite: View {
     let heute = heuteTag(), n = min(104, max(6, (s.tage(m.alle, heute: heute) + 6) / 7)), lies = art.lies(m), w = zonenWochen(m.alle, heute: heute, n: n, stufen: art.namen.count, zonen: lies)
     let x = woche.map { w[min($0, w.count - 1)] }, z = x?.sek ?? zusammen(w.map(\.sek), art.namen.count), v = Verteilung(z), summe = z.reduce(0, +)
     let von = x?.mo ?? w[0].mo, bis = x.map { $0.mo + 6 } ?? heute
-    Unterseite(bild: Landschaft(licht: .um(Date()), zug: .huegel(14), kamm: 150, saat: 14, linie: false), hoehe: summe > 0 ? 560 : 300) {
-      VStack(alignment: .leading, spacing: 10) {
-        SpannenWahl(s: Binding(get: { s }, set: { s = $0; woche = nil }))
-        Wahlreihe(namen: Zonenart.allCases.map { $0 == .puls ? "Puls" : "Watt" }, wahl: Binding(get: { art.rawValue }, set: { gewaehlt = Zonenart(rawValue: $0); zone = nil }))
-        Himmelwort(klein: x.map { "Woche ab \(tagText($0.mo, "d. MMM"))" } ?? "Härte", gross: v?.wort ?? "–", pt: 46).padding(.top, 8)
-        Spacer(minLength: 0)
-        if summe > 0 { Haertegebirge(art: art, bild: haerteBild(m.alle.filter { let t = tagVon($0); return t >= von && t <= bis }, maxPuls: art == .puls ? m.maxPuls : nil), sek: z, hoehe: 210).id("\(art.rawValue) \(von) \(bis)") }
-      }
-    } inhalt: {
+    Unterseite(titel: "Härte") {
+      SpannenWahl(s: Binding(get: { s }, set: { s = $0; woche = nil }))
+      Wahlreihe(namen: Zonenart.allCases.map(\.name), wahl: Binding(get: { art.rawValue }, set: { gewaehlt = Zonenart(rawValue: $0); zone = nil }))
       if summe == 0 && x == nil {
-        Abschnitt { VStack(alignment: .leading, spacing: 6) { Text(art == .puls ? "Noch kein Puls" : "Noch keine Watt").gross(24); if art == .puls { Text("Kommt von der Uhr, über Garmin oder Health").font(.manrope(14)).foregroundStyle(Farbe.fg2) } }.frame(maxWidth: .infinity, alignment: .leading) }
+        Kachel { Zeile(bild: art == .puls ? "heart" : "bolt", text: art == .puls ? "Noch kein Puls" : "Noch keine Watt", unter: art == .puls ? "Kommt über Garmin oder Health" : "", pfeil: false) }
       } else {
-        Abschnitt {
+        Kachel {
           VStack(alignment: .leading, spacing: 14) {
-            Kopf(text: "Zeit je Zone", rechts: "\(stunden(summe)) h")
-            ZonenTafel(art: art, sek: z, basis: art.basis(m), wahl: $zone, balken: false)
+            Kopf(text: x.map { "Woche ab \(tagText($0.mo, "d. MMM"))" } ?? "Verteilung", rechts: "\(stunden(summe)) h")
+            VStack(alignment: .leading, spacing: 5) { Text(v?.wort ?? "–").font(.s(30, .medium)).tracking(-0.9); if let v { Rat(v: v) } }
+            Haertebild(art: art, bild: haerteBild(m.alle.filter { let t = tagVon($0); return t >= von && t <= bis }, maxPuls: art == .puls ? m.maxPuls : nil), sek: z, hoehe: 170, zahlen: false).id("\(art.rawValue) \(von) \(bis)")
           }
         }
-        Abschnitt {
-          VStack(alignment: .leading, spacing: 14) {
-            Kopf(text: "Woche für Woche", rechts: x.map { u in "ab \(tagText(u.mo, "d. MMM")) · \(stunden(zone.map { u.sek[$0] } ?? u.summe)) h" } ?? zone.map { art.namen[$0] }, farbe: Farbe.hell)
-            Saeulen(werte: w.map { u in zone.map { i in u.sek.indices.map { $0 == i ? u.sek[$0] : 0 } } ?? u.sek }, farben: art.farben, namen: tagAchse(w[0].mo, heute), wahl: $woche).frame(height: 170)
+        Kachel { ZonenTafel(art: art, sek: z, basis: art.basis(m), wahl: $zone).padding(.vertical, -6) }
+        Kachel {
+          VStack(alignment: .leading, spacing: 12) {
+            Kopf(text: "Woche für Woche", rechts: zone.map { art.namen[$0] })
+            Striche(s: w.map { u in Strich(u.sek.indices.filter { zone == nil || zone == $0 }.map { .init(wert: u.sek[$0], farbe: art.farben[$0]) }) }, wahl: $woche, held: false, breit: 24) { i in Blase(zahl: stunden(zone.map { w[i].sek[$0] } ?? w[i].summe), einheit: "h", unter: "ab \(tagText(w[i].mo, "d. MMM"))") }.frame(height: 190)
+            AchseText(texte: tagAchse(w[0].mo, heute))
           }
         }
         haerteste(art, lies, von, bis)
       }
-      if art == .puls { MaxpulsKarte() }
+      if art == .puls { Kachel { Maxpuls() } }
     }
   }
   /* Die Fahrten mit der meisten Zeit in der gewählten Zone, sonst in den beiden obersten */
@@ -107,14 +131,14 @@ struct IntensitaetSeite: View {
       return (f, z, zone.map { z[$0] } ?? z.suffix(2).reduce(0, +))
     }.filter { $0.w >= 30 }.sorted { $0.w > $1.w }.prefix(6)
     if !l.isEmpty {
-      Abschnitt {
+      Kachel {
         VStack(alignment: .leading, spacing: 4) {
           Kopf(text: zone.map { "Am meisten \(art.namen[$0])" } ?? "Härteste Fahrten").padding(.bottom, 6)
           ForEach(l, id: \.f.id) { x in
             NavigationLink(value: Wohin.fahrt(x.f.id)) {
-              VStack(spacing: 7) {
-                HStack { Text(x.f.name).font(.manrope(15, .semibold)).lineLimit(1); Text(wann(x.f.start)).font(.manrope(13.5)).foregroundStyle(Farbe.fg2).lineLimit(1); Spacer(minLength: 6); Text(zeit(x.w)).font(.sora(15, .semibold)).fixedSize() }
-                Teilbalken(werte: x.z, farben: art.farben.indices.map { zone == nil || zone == $0 ? art.farben[$0] : art.farben[$0].opacity(0.25) }, hoehe: 9)
+              VStack(spacing: 8) {
+                HStack { Text(x.f.name).font(.s(15.5, .medium)); Text(wann(x.f.start)).font(.s(13.5)).foregroundStyle(Ton.fg2); Spacer(minLength: 6); Text(zeit(x.w)).font(.s(15.5, .medium)).fixedSize() }.lineLimit(1)
+                Teilbalken(werte: x.z, farben: art.farben.indices.map { zone == nil || zone == $0 ? art.farben[$0] : art.farben[$0].opacity(0.25) }, hoehe: 8)
               }.padding(.vertical, 7).contentShape(Rectangle())
             }.buttonStyle(Griff())
           }
@@ -124,20 +148,13 @@ struct IntensitaetSeite: View {
   }
 }
 /* Danach richten sich die Pulszonen: gemessen oder von Hand */
-struct MaxpulsKarte: View {
+struct Maxpuls: View {
   @Environment(Modell.self) private var m
   var body: some View {
     let hand = m.maxPulsHand != nil
-    Abschnitt {
-      HStack {
-        VStack(alignment: .leading, spacing: 2) {
-          Text("Maximalpuls").font(.manrope(16, .semibold))
-          if hand, let g = m.maxPulsGemessen { Button { m.maxPulsHand = nil } label: { Text("gemessen \(fmt(g)) nehmen").font(.manrope(12.5, .bold)).foregroundStyle(Farbe.bernstein) }.buttonStyle(Griff()) }
-          else { Text(hand ? "von Hand" : m.maxPulsGemessen == nil ? "angenommen" : "höchster gemessener").font(.manrope(13.5)).foregroundStyle(Farbe.fg2) }
-        }
-        Spacer()
-        Stufen(zahl: fmt(m.maxPuls), einheit: "") { m.maxPulsHand = min(215, max(150, m.maxPuls + $0)) }
-      }
+    VStack(alignment: .leading, spacing: 10) {
+      Einstellung(name: "Maximalpuls", unter: hand ? "von Hand" : m.maxPulsGemessen == nil ? "angenommen" : "höchster gemessener") { Stufen(zahl: fmt(m.maxPuls), einheit: "") { m.maxPulsHand = min(215, max(150, m.maxPuls + $0)) } }
+      if hand, let g = m.maxPulsGemessen { Nebenknopf(text: "Gemessene \(fmt(g)) nehmen") { m.maxPulsHand = nil } }
     }
   }
 }

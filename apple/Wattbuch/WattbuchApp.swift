@@ -12,7 +12,7 @@ import WattbuchKern
   }
   var body: some Scene {
     WindowGroup {
-      Wurzel().environment(modell).preferredColorScheme(.dark)
+      Wurzel().environment(modell).preferredColorScheme(Modell.faehrt ? .dark : nil)   // das iPhone folgt seiner Einstellung
     }
   }
 }

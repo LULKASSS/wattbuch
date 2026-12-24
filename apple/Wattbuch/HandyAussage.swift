@@ -1,5 +1,5 @@
-/* Bausteine der Auswertung, die auf mehreren Seiten stehen. Gerechnet wird in WattbuchKern/Fortschritt.swift, gezeichnet in
-   HandyBilder.swift. Regel (Lukas, 23.12.2026): Das Bild sagt es, daneben stehen Zahlen und einzelne Worte, keine Sätze. */
+/* Worte und kleine Kacheln der Auswertung, die auf mehreren Seiten stehen. Gerechnet wird in WattbuchKern/Fortschritt.swift,
+   gezeichnet in HandyHeld.swift. Regel (Lukas, 23.12.2026): Zahlen und einzelne Worte, keine Sätze. */
 #if os(iOS)
 import SwiftUI
 import WattbuchKern
@@ -11,37 +11,25 @@ func womit(_ s: Spanne, _ tag: Int, _ heute: Int) -> String {
   return heute - tag < 45 ? "am \(tagText(tag))" : "im \(tagText(tag, heute - tag > 300 ? "MMMM yyyy" : "MMMM"))"
 }
 extension Modell { func fortschritt(_ s: Spanne, _ heute: Int) -> Fortschritt { WattbuchKern.fortschritt(alle, koerper.tage, heute: heute, tage: s.zurueck, ftp: werte.ftp) } }
-extension Schritt {
-  var name: String { switch art { case .fitness: "Fitness"; case .ftp: "FTP"; case .sprint: "Sprint"; case .antritt: "Antritt"; case .berg: "Berg"; case .ausdauer: "Ausdauer"; case .puls: "Ruhepuls"; case .vo2: "VO2max" } }
-  private var stellen: Int { art == .vo2 ? 1 : 0 }
-  var zahl: String { fmt(jetzt, stellen) }
-  /* um wie viel, ohne Vorzeichen; nil = gleich geblieben */
-  var um: String? { let d = art == .vo2 ? jetzt - damals : runde(jetzt) - runde(damals); return abs(d) < (art == .vo2 ? 0.05 : 0.5) ? nil : fmt(abs(d), stellen) }
-  var wohin: Wohin { switch art { case .fitness: .belastung; case .puls: .mess(.puls); case .vo2: .mess(.vo2); default: .kurve } }
+extension Wochenlast.Lage { var farbe: Color { switch self { case .wenig: Ton.achtung; case .haelt: Ton.fg; case .auf: Ton.gut; case .viel: Ton.rot } } }
+extension Wochenlast {
+  /* wo die Woche auf der Leiste steht, jede der vier Stufen gleich breit */
+  static func stelle(_ a: Double) -> Double { let g = [0, 0.8, 1.1, 1.5, 2.1], i = a < g[1] ? 0 : a < g[2] ? 1 : a < g[3] ? 2 : 3; return (Double(i) + min(1, max(0, (a - g[i]) / (g[i + 1] - g[i])))) / 4 }
+  var stelle: Double { Self.stelle(anteil) }
+  var kurz: String { switch lage { case .wenig, .haelt: minuten > 240 ? "letzte 7 Tage" : "noch \(fmt(minuten)) min"; case .auf: "genau richtig"; case .viel: "jetzt ruhiger" } }
 }
-/* Damals → heute, der Unterschied daneben */
-struct VonBis: View {
-  let damals: String, jetzt: String; var einheit = ""; let wann: String; var jetztName = "Heute"; let wandel: String; var farbe = Farbe.fg2
-  var body: some View {
-    HStack(alignment: .bottom, spacing: 12) {
-      VStack(alignment: .leading, spacing: 2) { Text(anfangGross(wann)).font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2.opacity(0.85)); Text(damals).gross(26).foregroundStyle(Ton.geist).frame(height: 44, alignment: .bottom) }
-      Image(systemName: "arrow.right").font(.system(size: 15, weight: .bold)).foregroundStyle(Farbe.fg2.opacity(0.6)).padding(.bottom, 8)
-      VStack(alignment: .leading, spacing: 2) { Text(jetztName).font(.manrope(13, .semibold)).foregroundStyle(Farbe.fg2.opacity(0.85)); HStack(alignment: .firstTextBaseline, spacing: 3) { Text(jetzt).gross(38); if !einheit.isEmpty { Text(einheit).font(.manrope(15)).foregroundStyle(Farbe.fg2) } }.frame(height: 48, alignment: .bottom).padding(.top, -4) }
-      Spacer(minLength: 4)
-      Text(wandel).font(.sora(17, .bold)).foregroundStyle(farbe).padding(.bottom, 6)
-    }.lineLimit(1).minimumScaleFactor(0.6)
-  }
-}
-extension Wochenlast.Lage { var farbe: Color { switch self { case .wenig: Farbe.kuehl; case .haelt: Farbe.hell; case .auf: Farbe.gut; case .viel: Farbe.rot } } }
-/* Die letzten sieben Tage */
+/* Die letzten sieben Tage gegen das Gewohnte */
 struct LastKarte: View {
   @Environment(Modell.self) private var m
   var pfeil = false
   var body: some View {
-    let heute = heuteTag(), l = wochenlast(m.alle, heute: heute), f = m.alle.filter { tagVon($0) > heute - 7 && tagVon($0) <= heute }.sorted { $0.start < $1.start }.map { Tacho.Stueck(punkte: $0.tss, haerte: $0.haerte, name: tagText(tagVon($0), "EE").replacingOccurrences(of: ".", with: "")) }
-    VStack(alignment: .leading, spacing: 12) {
-      KopfWeg(text: "Training", rechts: "7 Tage", wohin: pfeil ? .belastung : nil)
-      Tacho(l: l, fahrten: f)
+    let l = wochenlast(m.alle, heute: heuteTag())
+    Kachel(wohin: pfeil ? .belastung : nil) {
+      VStack(alignment: .leading, spacing: 0) {
+        Kopf(text: "Training", rechts: "7 Tage", pfeil: pfeil)
+        HStack(alignment: .firstTextBaseline, spacing: 8) { Text(l.lage.name).font(.s(28, .medium)).tracking(-0.8).foregroundStyle(l.lage.farbe); Text(l.kurz).font(.s(15)).foregroundStyle(Ton.fg2) }.lineLimit(1).padding(.top, 10).padding(.bottom, 12)
+        Leiste(stufen: 4, stelle: l.stelle, farbe: l.lage.farbe, namen: Wochenlast.Lage.allCases.map(\.name))
+      }
     }
   }
 }
