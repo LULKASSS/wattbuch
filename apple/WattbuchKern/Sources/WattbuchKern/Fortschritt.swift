@@ -94,7 +94,9 @@ extension Verteilung {
   public var rat: (mehr: Int?, weniger: Int?) { hart >= 0.25 ? (0, 2) : mittel >= 0.4 ? (0, 1) : locker >= 0.9 ? (2, nil) : (nil, nil) }
 }
 /* Wie hart eine Fahrt im Schnitt war: Anteil der FTP = √(Punkte je Stunde / 100) */
-extension FahrtKurz { public var haerte: Double { zeit > 0 ? (tss / (zeit / 36)).squareRoot() : 0 } }
+extension FahrtKurz { public var haerte: Double { zeit > 0 ? (tss / (zeit / 36)).squareRoot() : 0 }; public var stufe: Int { haerteStufe(haerte) } }
+public let HAERTEN = ["Locker", "Grundlage", "Zügig", "Hart"]
+public func haerteStufe(_ a: Double) -> Int { a < 0.65 ? 0 : a < 0.78 ? 1 : a < 0.9 ? 2 : 3 }
 /* Die Zeit über der Härte als Gebirge: je Zone gleich viele Felder, nach Puls so fein wie der Puls selbst, nach Watt je Zone
    gleichmäßig; danach geglättet. Was unter der ersten Zone liegt, zählt zu ihrem Anfang. */
 public func haerteBild(_ fahrten: [FahrtKurz], maxPuls: Double?, je: Int = 8) -> [Double] {
@@ -139,7 +141,6 @@ public struct Wirkung: Sendable, Equatable {
 }
 public func wirkung(_ f: FahrtKurz, _ alle: [FahrtKurz], _ kal: Calendar = .current) -> Wirkung {
   let t = tagVon(f, kal), v = alle.filter { $0.id != f.id && $0.start < f.start && tagVon($0, kal) >= t - 90 }, davor = leistungskurve(v, ab: nil, kal)
-  let a = f.haerte, w = a < 0.65 ? "Erholung" : a < 0.78 ? "Grundlage" : a < 0.9 ? "Zügig" : "Hart"
-  return Wirkung(wort: w, staerkste: DAUERN.indices.filter { i in f.bestes.indices.contains(i) && f.bestes[i].map { x in davor[i].map { x > $0 } ?? false } ?? false },
+  return Wirkung(wort: HAERTEN[f.stufe], staerkste: DAUERN.indices.filter { i in f.bestes.indices.contains(i) && f.bestes[i].map { x in davor[i].map { x > $0 } ?? false } ?? false },
                  haerterAls: v.count >= 5 ? Double(v.filter { $0.tss < f.tss }.count) / Double(v.count) : nil, davor: davor)
 }

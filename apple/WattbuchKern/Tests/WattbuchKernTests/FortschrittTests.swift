@@ -62,7 +62,7 @@ private func reihe(_ bis: Int, _ was: (Int) -> (Double, Double)) -> [FahrtKurz] 
   let alt = reihe(80) { _ in (50, 200) }.filter { tagVon($0) < H - 1 }, f = fahrt(0, punkte: 85, watt: 220)
   let w = wirkung(f, alt + [f])
   #expect(w.wort == "Hart" && w.staerkste.count == DAUERN.count && w.haerterAls == 1)
-  #expect(wirkung(fahrt(0, punkte: 36), alt).wort == "Erholung")
+  #expect(wirkung(fahrt(0, punkte: 36), alt).wort == "Locker")
 }
 @Test func gleicheFtpHebtEinMinusNichtAuf() {
   let gleichViel = fortschritt(reihe(300) { $0 < 50 ? (60, 170) : (60, 200) }, [:], heute: H, tage: 91, ftp: 200)

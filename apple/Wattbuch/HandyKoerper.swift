@@ -46,7 +46,7 @@ struct Messkachel: View {
       else if s.damals != nil, abs(d) >= s.a.spiel * 0.4 { Pfeil(um: Um(text: s.a == .schlaf ? stunden(abs(d)) : fmt(abs(d), s.a.stellen), hoch: d > 0, gut: s.a.gutHoch.flatMap { $0 == (d > 0) ? true : nil }), nach: "in 3 Monaten") }
       else { Text(s.damals == nil ? "zuletzt" : "wie vor 3 Monaten").font(.s(13.5)).foregroundStyle(Ton.fg2).lineLimit(1).minimumScaleFactor(0.8) }
       Bandlinie(werte: s.spur, band: s.e.map { ($0.tief, $0.hoch) }, farbe: farbe).padding(.top, 12)
-    }
+    }.environment(\.stimmung, .nacht)
   }
 }
 private func schnitt(_ w: [Tageswert]) -> Double? { w.isEmpty ? nil : w.reduce(0) { $0 + $1.wert } / Double(w.count) }
@@ -266,7 +266,7 @@ struct GarminBlatt: View {
       schritt("Schlüssel anlegen", "Bei Garmin anmelden, ein Jahr Laufzeit wählen") { Nebenknopf(text: "Garmin öffnen") { oeffne(GarminAbruf.schluesselSeite) } }
       schritt("Kopieren und hier einfügen", "Er bleibt auf diesem iPhone") {
         if prueft { HStack(spacing: 10) { ProgressView(); Text("Wird geprüft").font(.s(15)) }.frame(height: 40) }
-        else { PasteButton(payloadType: String.self) { t in Task { @MainActor in await nimm(t.first ?? "") } }.buttonBorderShape(.capsule).tint(Auf.mitte).frame(height: 40) }
+        else { PasteButton(payloadType: String.self) { t in Task { @MainActor in await nimm(t.first ?? "") } }.buttonBorderShape(.capsule).tint(Stimmung.tanne.mitte).frame(height: 40) }
       }
       if let f = fehler { Text(f).font(.s(14.5, .medium)).foregroundStyle(Ton.rot).padding(.horizontal, 6).padding(.top, 6) }
       Spacer(minLength: 0)

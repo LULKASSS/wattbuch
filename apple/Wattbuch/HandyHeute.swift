@@ -66,8 +66,13 @@ struct HeuteSeite: View {
     return Kachel(wohin: m.alle.isEmpty ? nil : .umfang) {
       VStack(alignment: .leading, spacing: 14) {
         Kopf(text: "Diese Woche", rechts: w.n == 0 ? nil : "\(fmt(w.km)) km, \(stunden(w.sek)) h", pfeil: !m.alle.isEmpty)
-        WocheReihe(tage: tage)
-        if folge > 1 { Text("\(folge) Wochen in Folge").font(.s(13.5)).foregroundStyle(Ton.fg2) }
+        let art = tage.map { t in m.alle.filter { tagVon($0) == t.tag }.max { $0.tss < $1.tss }.map { Haerte($0) } ?? Haerte(t.art) }
+        let da = Haerte.allCases.filter { h in tage.indices.contains { art[$0] == h && tage[$0].minuten > 0 && (tage[$0].gefahren || tage[$0].tag >= heute) } }
+        WocheReihe(tage: tage, art: art)
+        HStack(spacing: 8) {
+          Schluessel(teile: da.map { ($0.name, $0.farbe) }); Spacer(minLength: 0)
+          if folge > 1 { HStack(spacing: 4) { Image(systemName: "flame.fill").font(.s(12)).foregroundStyle(Haerte.hart.farbe); Text("\(folge) Wochen").font(.s(13.5, .medium)) }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("\(folge) Wochen in Folge") }
+        }
       }
     }
   }
@@ -90,7 +95,7 @@ struct HeuteSeite: View {
       Paar {
         Kachel(wohin: .belastung) {
           VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("Training").font(.s(15, .semibold)); Spacer(); Image(systemName: "gauge.with.needle").font(.s(14)).foregroundStyle(Ton.fg3) }
+            HStack { Text("Training").font(.s(15, .semibold)); Spacer(); Image(systemName: "gauge.with.needle").font(.s(14, .semibold)).foregroundStyle(Stimmung.glut.akzent) }
             Text(l.lage.name).font(.s(27, .medium)).tracking(-0.8).foregroundStyle(l.lage.farbe).lineLimit(1).minimumScaleFactor(0.7).padding(.top, 12).padding(.bottom, 4)
             Text(l.kurz).font(.s(13.5)).foregroundStyle(Ton.fg2); Spacer(minLength: 10)
             Leiste(stufen: 4, stelle: l.stelle, farbe: l.lage.farbe)
@@ -116,16 +121,16 @@ struct Bereitring: View {
   let r: Bereitschaft; var gross: CGFloat = 64; var wort = true
   var body: some View {
     ZStack {
-      Circle().stroke(Ton.zwei(0xDFE2DE, 0x282B2A), lineWidth: gross * 0.09)
-      Circle().trim(from: 0, to: min(max(r.wert / 100, 0.01), 1)).stroke(bereitFarbe(r.wert), style: StrokeStyle(lineWidth: gross * 0.09, lineCap: .round)).rotationEffect(.degrees(-90))
+      Circle().stroke(Ton.zwei(0xDFE2DE, 0x282B2A), lineWidth: gross * 0.105)
+      Circle().trim(from: 0, to: min(max(r.wert / 100, 0.01), 1)).stroke(AngularGradient(colors: [bereitFarbe(r.wert).opacity(0.45), bereitFarbe(r.wert)], center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * r.wert / 100)), style: StrokeStyle(lineWidth: gross * 0.105, lineCap: .round)).rotationEffect(.degrees(-90))
       VStack(spacing: -1) { Text(fmt(r.wert)).font(.s(gross * (wort ? 0.34 : 0.38), .medium)).tracking(-0.6); if wort { Text(r.wort).font(.s(max(10.5, gross * 0.15))).foregroundStyle(Ton.fg2) } }
     }.padding(gross * 0.05).frame(width: gross, height: gross).accessibilityElement(children: .ignore).accessibilityLabel("Bereitschaft \(fmt(r.wert)), \(r.wort)")
   }
 }
 
-/* Die Woche als sieben Säulen: gefahren gefüllt, geplant als Umriss, heute in Bernstein; die Höhe sind die Minuten */
+/* Die Woche als sieben Säulen: gefahren gefüllt, geplant als Umriss, die Farbe ist die Härte; die Höhe sind die Minuten */
 struct WocheReihe: View {
-  let tage: [Plantag]
+  let tage: [Plantag], art: [Haerte]
   private static let kurz = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
   var body: some View {
     let hoch = max(30, tage.map(\.minuten).max() ?? 30)
@@ -134,7 +139,7 @@ struct WocheReihe: View {
         let da = t.minuten > 0 && (t.gefahren || t.tag >= heuteTag()), h = da ? max(16, 72 * CGFloat(t.minuten / hoch)) : 6, form = RoundedRectangle(cornerRadius: min(9, h / 2), style: .continuous)
         VStack(spacing: 6) {
           Text(da ? (t.art == .test && !t.gefahren ? "Test" : fmt(t.minuten)) : " ").font(.s(13, t.gefahren || t.heute ? .semibold : .regular)).foregroundStyle(t.gefahren || t.heute ? Ton.fg : Ton.fg2)
-          ZStack { if t.gefahren { form.fill(Ton.fg) } else if da { form.strokeBorder(t.heute ? Ton.heute : Ton.fg3.opacity(0.6), style: StrokeStyle(lineWidth: t.heute ? 2 : 1.3, dash: t.heute ? [] : [3, 3])) } else { form.fill(Ton.mulde) } }.frame(height: h)
+          ZStack { if t.gefahren { form.fill(art[i].farbe) } else if da { form.fill(art[i].farbe.opacity(t.heute ? 0.16 : 0)); form.strokeBorder(art[i].farbe, style: StrokeStyle(lineWidth: t.heute ? 2 : 1.4, dash: t.heute ? [] : [3, 3])) } else { form.fill(Ton.mulde) } }.frame(height: h)
           Text(Self.kurz[i % 7]).font(.s(13, t.heute ? .semibold : .regular)).foregroundStyle(t.heute ? Ton.fg : Ton.fg2)
         }.frame(maxWidth: .infinity)
       }

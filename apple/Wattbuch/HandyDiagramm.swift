@@ -55,8 +55,9 @@ struct Diagramm: View {
   var unten: [String] = []; var lo: Double?; var hi: Double?; var stellen = 0; var zahl: ((Double) -> String)?; var hell: Range<Int>?
   var zeigeZahlen = true; var jetzt = true; var held = false
   @Binding var wahl: Int?
+  @Environment(\.stimmung) private var stimmung
   var body: some View {
-    let rechts: CGFloat = jetzt ? 5 : 0, tinte = held ? Auf.fg : Ton.fg, grund = held ? Auf.mitte : Ton.karte
+    let rechts: CGFloat = jetzt ? 5 : 0, tinte = held ? Auf.fg : Ton.fg, grund = held ? stimmung.mitte : Ton.karte
     let n = reihen.map(\.werte.count).max() ?? 0
     VStack(spacing: 6) {
       Canvas { c, g in

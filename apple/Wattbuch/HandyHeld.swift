@@ -1,5 +1,5 @@
-/* Der Held einer Seite und die Bilder dazu (24.12.2026, siehe Kopf von Handy.swift). Eine Karte in Tannengrün trägt die
-   wichtigste Zahl; darunter stehen feine Striche, je Wert einer: echte Tage, Wochen, Dauern, keine geglättete Deko-Kurve. Ein
+/* Der Held einer Seite und die Bilder dazu (24.12.2026, siehe Kopf von Handy.swift). Eine Karte in der
+   Farbe ihrer Stimmung (HandyStimmung.swift) trägt die wichtigste Zahl; darunter stehen feine Striche, je Wert einer: echte Tage, Wochen, Dauern, keine geglättete Deko-Kurve. Ein
    Strich ist hervorgehoben, seine Blase sagt etwas, das nicht schon in der großen Zahl steht; der Finger zieht sie weiter.
    Regeln von Lukas (23.12.2026) gelten weiter: keine Sätze, keine Figuren, keine Kurve doppelt, Grün heißt besser. */
 #if os(iOS)
@@ -24,18 +24,19 @@ struct Held<Rechts: View, Bild: View>: View {
   var um: Um? = nil; var unter = ""; var wohin: Wohin? = nil
   @ViewBuilder let rechts: Rechts
   @ViewBuilder let bild: Bild
+  private var saat: Int { name.unicodeScalars.reduce(3) { ($0 * 31 + Int($1.value)) % 97 } }   // jede Karte hat ihr eigenes Gelände, immer dasselbe
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let w = wohin { NavigationLink(value: w) { kopf.contentShape(Rectangle()) }.buttonStyle(Griff()) } else { kopf }
       bild
     }.padding(INNEN).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Auf.fg)
-      .background(LinearGradient(stops: [.init(color: Auf.oben, location: 0), .init(color: Auf.mitte, location: 0.52), .init(color: Auf.unten, location: 1)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: RUND, style: .continuous))
+      .background { Heldgrund(saat: saat) }
   }
   private var kopf: some View {
     HStack(alignment: .top, spacing: 10) {
       VStack(alignment: .leading, spacing: 0) {
         Text(name).font(.s(15, .medium)).foregroundStyle(Auf.fg2).lineLimit(1).minimumScaleFactor(0.8)
-        if wort { Text(zahl).font(.s(40, .medium)).tracking(-1.4).lineLimit(1).minimumScaleFactor(0.6).padding(.top, 3).contentTransition(.numericText()) } else { Ziffer(zahl: zahl, einheit: einheit, pt: 54, farbe: Auf.fg, leise: Auf.leise).padding(.top, 1) }
+        if wort { Text(zahl).font(.breit(34, .semibold)).tracking(-1).lineLimit(1).minimumScaleFactor(0.6).padding(.top, 3).contentTransition(.numericText()) } else { Ziffer(zahl: zahl, einheit: einheit, pt: 52, farbe: Auf.fg, leise: Auf.leise, breit: true).padding(.top, 1) }
         if um != nil || !unter.isEmpty {
           HStack(spacing: 8) { if let um { Heldchip(um: um) }; if !unter.isEmpty { Text(unter).font(.s(14)).foregroundStyle(Auf.fg2).lineLimit(1).minimumScaleFactor(0.8) } }.padding(.top, 4)
         }
@@ -128,7 +129,11 @@ private struct StrichBild: View, Animatable {
         let auf = CGFloat(min(1, max(0, p * 1.5 - Double(i) / Double(n) * 0.5))), mx = feld * (CGFloat(i) + 0.5), h = H * CGFloat(min(x.summe / hoch, 1)) * auf, blass = dimmt && i != an ? 0.45 : 1.0
         guard x.summe > 0 else { c.fill(Path(roundedRect: CGRect(x: mx - b / 2, y: g.height - 2, width: b, height: 2), cornerRadius: 1), with: .color(held ? Auf.fg.opacity(0.22) : Ton.mulde)); continue }
         let r = CGRect(x: mx - b / 2, y: g.height - max(h, 2), width: b, height: max(h, 2)); var k = c; k.clip(to: Path(roundedRect: r, cornerRadius: rund)); var y = g.height
-        for t in x.teile where t.wert > 0 { let d = r.height * CGFloat(t.wert / x.summe); k.fill(Path(CGRect(x: r.minX, y: y - d, width: b, height: d + 0.5)), with: .color(t.farbe.opacity(blass))); y -= d }
+        for (j, t) in x.teile.enumerated() where t.wert > 0 {
+          let d = r.height * CGFloat(t.wert / x.summe), q = Path(CGRect(x: r.minX, y: y - d, width: b, height: d + 0.5))
+          /* auf dem Helden läuft der unterste Teil zum Fuß hin aus, je höher, desto heller */
+          k.fill(q, with: held && j == 0 && x.teile.count < 3 ? .linearGradient(Gradient(colors: [t.farbe.opacity(blass), t.farbe.opacity(blass * 0.5)]), startPoint: CGPoint(x: 0, y: oben + H * 0.25), endPoint: CGPoint(x: 0, y: g.height)) : .color(t.farbe.opacity(blass))); y -= d
+        }
       }
       if let i = an { let y = g.height - H * CGFloat(min(s[i].summe / hoch, 1)) * CGFloat(p), x = feld * (CGFloat(i) + 0.5); c.fill(Path(ellipseIn: CGRect(x: x - 4, y: y - 4, width: 8, height: 8)), with: .color(held ? Auf.fg : Ton.fg)) }
     }
@@ -152,6 +157,7 @@ struct Leiste: View {
 
 /* ---------- Die letzten zwei Wochen eines Werts vor dem, was üblich ist ---------- */
 struct Bandlinie: View {
+  @Environment(\.stimmung) private var t
   let werte: [Double?]; var band: (tief: Double, hoch: Double)? = nil; var farbe = Ton.fg
   var body: some View {
     Canvas { c, g in
@@ -159,8 +165,10 @@ struct Bandlinie: View {
       let lo = min(da.min()!, band?.tief ?? .infinity), hi = max(da.max()!, band?.hoch ?? -.infinity), sp = max(hi - lo, 0.001)
       let y = { (v: Double) -> CGFloat in 5 + (g.height - 10) * (1 - CGFloat((v - lo) / sp)) }, x = { (i: Int) -> CGFloat in 1 + (g.width - 7) * CGFloat(i) / CGFloat(werte.count - 1) }
       if let b = band { c.fill(Path(roundedRect: CGRect(x: 0, y: y(b.hoch), width: g.width, height: max(3, y(b.tief) - y(b.hoch))), cornerRadius: 6), with: .color(Ton.mulde)) }
-      var l = Path(), an = false; for (i, v) in werte.enumerated() { if let v { let q = CGPoint(x: x(i), y: y(v)); if an { l.addLine(to: q) } else { l.move(to: q); an = true } } }
-      c.stroke(l, with: .color(Ton.fg3), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+      var l = Path(), an = false, x0 = CGFloat(0), x1 = CGFloat(0); for (i, v) in werte.enumerated() { if let v { let q = CGPoint(x: x(i), y: y(v)); if an { l.addLine(to: q) } else { l.move(to: q); an = true; x0 = q.x }; x1 = q.x } }
+      var fl = l; fl.addLine(to: CGPoint(x: x1, y: g.height)); fl.addLine(to: CGPoint(x: x0, y: g.height)); fl.closeSubpath()
+      c.fill(fl, with: .linearGradient(Gradient(colors: [t.akzent.opacity(0.22), t.akzent.opacity(0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: g.height)))
+      c.stroke(l, with: .color(t.akzent), style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
       if let i = werte.lastIndex(where: { $0 != nil }), let v = werte[i] { let q = CGPoint(x: x(i), y: y(v)); c.fill(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)), with: .color(Ton.karte)); c.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(farbe)) }
     }.frame(height: 40).accessibilityHidden(true)
   }
@@ -172,28 +180,28 @@ struct Umriss: View, Equatable {
   var body: some View {
     Canvas { c, g in
       let p = line.filter { $0.count >= 2 }; guard p.count > 2, let a = p.map({ $0[0] }).min(), let b = p.map({ $0[0] }).max(), let e = p.map({ $0[1] }).min(), let f = p.map({ $0[1] }).max() else { return }
-      let k = cos((a + b) / 2 * .pi / 180), w = max((f - e) * k, 1e-9), h = max(b - a, 1e-9), m = min((g.width - 2 * dick) / w, (g.height - 2 * dick) / h), ox = (g.width - w * m) / 2, oy = (g.height - h * m) / 2
+      let k = cos((a + b) / 2 * .pi / 180), w = max((f - e) * k, 1e-9), h = max(b - a, 1e-9), rand = start ? 5 : dick, m = min((g.width - 2 * rand) / w, (g.height - 2 * rand) / h), ox = (g.width - w * m) / 2, oy = (g.height - h * m) / 2
       let q = p.map { CGPoint(x: ox + ($0[1] - e) * k * m, y: oy + (b - $0[0]) * m) }; var l = Path(); l.addLines(q)
       c.stroke(l, with: .color(farbe), style: StrokeStyle(lineWidth: dick, lineCap: .round, lineJoin: .round))
       if start { c.fill(Path(ellipseIn: CGRect(x: q[0].x - 4.5, y: q[0].y - 4.5, width: 9, height: 9)), with: .color(Ton.heute)) }
     }
   }
 }
-/* Das Zeichen einer Fahrt in Listen: der Umriss ihrer Strecke, sonst ihre eigene Leistung */
+/* Das Zeichen einer Fahrt in Listen: der Umriss ihrer Strecke, sonst ihre eigene Leistung, in der Farbe ihrer Härte */
 struct Fahrtmarke: View {
   @Environment(Modell.self) private var m
   let f: FahrtKurz; var gross: CGFloat = 44
   var body: some View {
-    let r = f.routeId.flatMap { id in m.runden.first { $0.id == id } }
+    let r = f.routeId.flatMap { id in m.runden.first { $0.id == id } }, t = Haerte(f).stimmung
     ZStack {
-      if let r, r.line.count > 2 { Umriss(line: r.line).equatable().padding(gross * 0.2) }
+      if let r, r.line.count > 2 { Umriss(line: r.line, farbe: .white).equatable().padding(gross * 0.2) }
       else if f.spur.count > 8 {
         Canvas { c, g in
           let w = stride(from: 0, to: 32, by: 4).map { i in f.spur[i..<min(i + 4, f.spur.count)].reduce(0, +) }, hi = max(w.max() ?? 1, 1), feld = g.width / CGFloat(w.count)
-          for (i, v) in w.enumerated() { let h = max(2, g.height * CGFloat(pow(v / hi, 1.6))); c.fill(Path(roundedRect: CGRect(x: feld * CGFloat(i) + feld * 0.2, y: g.height - h, width: feld * 0.6, height: h), cornerRadius: 1), with: .color(Ton.fg)) }
+          for (i, v) in w.enumerated() { let h = max(2, g.height * CGFloat(pow(v / hi, 1.6))); c.fill(Path(roundedRect: CGRect(x: feld * CGFloat(i) + feld * 0.2, y: g.height - h, width: feld * 0.6, height: h), cornerRadius: 1), with: .color(.white)) }
         }.padding(gross * 0.27)
-      } else { Image(systemName: f.rolle ? "figure.indoor.cycle" : "bicycle").font(.s(gross * 0.36)).foregroundStyle(Ton.fg) }
-    }.frame(width: gross, height: gross).background(Ton.mulde, in: RoundedRectangle(cornerRadius: gross * 0.29, style: .continuous))
+      } else { Image(systemName: f.rolle ? "figure.indoor.cycle" : "bicycle").font(.s(gross * 0.36)).foregroundStyle(.white) }
+    }.frame(width: gross, height: gross).background { Ausschnitt(t: t, rund: gross * 0.29) }
   }
 }
 /* Eine Fahrt als Zeile: Zeichen, Name, Tag, rechts wie weit und wie lange. Von hier wächst sie zur Seite auf. */
@@ -204,7 +212,7 @@ struct Fahrtzeile: View {
     let zeile = NavigationLink(value: Wohin.bild(f.id)) {
       HStack(spacing: 12) {
         Fahrtmarke(f: f)
-        VStack(alignment: .leading, spacing: 1) { Text(f.name).font(.s(16, .medium)); Text(wann(f.start) + (f.rolle ? "" : ", draußen")).font(.s(13.5)).foregroundStyle(Ton.fg2) }.lineLimit(1)
+        VStack(alignment: .leading, spacing: 1) { Text(f.name).font(.s(16, .medium)); Text("\(Haerte(f).name), \(wann(f.start))" + (f.rolle ? "" : ", draußen")).font(.s(13.5)).minimumScaleFactor(0.8).foregroundStyle(Ton.fg2) }.lineLimit(1)
         Spacer(minLength: 6)
         VStack(alignment: .trailing, spacing: 1) { Ziffer(zahl: gross ?? fmt(f.km, 1), einheit: gross == nil ? "km" : "", pt: 17); Text(klein ?? [zeit(f.zeit), f.avgW.map { "\(fmt($0)) W" }].compactMap { $0 }.joined(separator: ", ")).font(.s(13.5)).foregroundStyle(Ton.fg2) }.lineLimit(1).fixedSize()
       }.padding(.vertical, 7).contentShape(Rectangle())

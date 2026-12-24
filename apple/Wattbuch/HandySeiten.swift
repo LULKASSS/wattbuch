@@ -32,14 +32,14 @@ struct FahrtenSeite: View {
   }
   /* Die letzte Fahrt als Held: ihre Leistung vom ersten bis zum letzten Tritt */
   private func letzte(_ f: FahrtKurz) -> some View {
-    Held(name: "Letzte Fahrt, \(wann(f.start))", zahl: fmt(f.km, 1), einheit: "km", unter: f.name, wohin: .fahrt(f.id)) { EmptyView() } bild: {
+    Held(name: "Letzte Fahrt, \(wann(f.start))", zahl: fmt(f.km, 1), einheit: "km", unter: "\(f.name), \(Haerte(f).name.lowercased())", wohin: .fahrt(f.id)) { EmptyView() } bild: {
       if f.spur.contains(where: { $0 > 0 }) {
         VStack(spacing: 8) {
           Striche(s: f.spur.map { Strich($0, Auf.fg.opacity(0.85)) }, wahl: $stelle, ruhe: f.spur.indices.max { f.spur[$0] < f.spur[$1] }, breit: 7) { i in Blase(zahl: fmt(f.spur[i]), einheit: "W", unter: "bei \(zeit(f.zeit * Double(i) / Double(max(1, f.spur.count))))") }.frame(height: 160)
           AchseText(texte: ["0:00", zeit(f.zeit)], held: true)
         }
       }
-    }
+    }.environment(\.stimmung, Haerte(f).stimmung)
   }
   private func stand(_ id: String) -> String {
     let st = m.rundenStand[id], n = st?.n ?? 0
@@ -51,8 +51,9 @@ struct FahrtenSeite: View {
       Raster(daten: m.runden) { r in
         Kachel(wohin: .strecke(r.id)) {
           VStack(alignment: .leading, spacing: 0) {
-            Umriss(line: r.line).equatable().frame(maxWidth: .infinity).frame(height: 104).padding(.vertical, 6)
-            Text(r.name).font(.s(15.5, .semibold)).lineLimit(1).padding(.top, 10)
+            Umriss(line: r.line, farbe: .white, dick: 2.2, start: true).equatable().padding(14).frame(maxWidth: .infinity).frame(height: 128)
+              .background { Ausschnitt(t: .strecke(hm: r.gain, meter: r.dist), rund: 14).overlay { Hoehenlinien(saat: r.id.unicodeScalars.reduce(5) { ($0 * 31 + Int($1.value)) % 97 }, kraft: 0.12).equatable().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) } }.padding(-6)
+            Text(r.name).font(.s(15.5, .semibold)).lineLimit(1).padding(.top, 18)
             Text("\(fmt(r.dist / 1000, 1)) km, \(fmt(r.gain)) Hm").font(.s(13.5)).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 2)
             Text(stand(r.id)).font(.s(13.5)).foregroundStyle(Ton.fg2).lineLimit(1).minimumScaleFactor(0.8)
           }
@@ -80,6 +81,7 @@ struct StreckeSeite: View {
         Zweimal(text: "Strecke entfernen", sicher: "Wirklich entfernen") { m.loescheRunde(id); zurueck() }.padding(.top, 8)
       }
     }
+    .environment(\.stimmung, r.map { .strecke(hm: $0.gain, meter: $0.dist) } ?? .tanne)
     .task { b = m.streckeBlick(id) }
   }
   private func held(_ b: Modell.StreckeBlick) -> some View {

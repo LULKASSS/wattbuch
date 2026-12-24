@@ -36,7 +36,9 @@ struct UmfangKarte: View {
     let von = stuecke(m, s, heute).z[0].von, ganz = summe(m.alle, von: von, bis: heute), davor = summe(m.alle, von: 2 * von - heute - 1, bis: von - 1)
     /* bis drei Monate ein Strich je Tag, darüber je Woche */
     let je = heute - von > 100 ? 7 : 1, start = je == 7 ? montag(von) : von, n = min(110, (heute - start) / je + 1), ab = heute - start >= n * je ? montag(heute) - 7 * (n - 1) : start
-    let km = m.alle.reduce(into: [Double](repeating: 0, count: n)) { r, f in let i = (tagVon(f) - ab) / je; if tagVon(f) >= ab && i < n { r[i] += f.km } }
+    /* je Strich die Kilometer nach Härte, leicht unten, hart oben */
+    let nach = m.alle.reduce(into: [[Double]](repeating: [0, 0, 0, 0], count: n)) { r, f in let i = (tagVon(f) - ab) / je; if tagVon(f) >= ab && i < n { r[i][f.stufe] += f.km } }, km = nach.map { $0.reduce(0, +) }
+    let da = Haerte.allCases.filter { h in nach.contains { $0[h.rawValue] > 0 } }
     Kachel {
       VStack(alignment: .leading, spacing: 14) {
         NavigationLink(value: Wohin.umfang) {
@@ -51,9 +53,10 @@ struct UmfangKarte: View {
           }.contentShape(Rectangle())
         }.buttonStyle(Griff())
         VStack(spacing: 6) {
-          Striche(s: km.map { Strich($0, Ton.fg) }, wahl: $wahl, ruhe: km.indices.max { km[$0] < km[$1] }, held: false, breit: 9, stellen: km.indices.filter { km[$0] > 0 }) { i in Blase(zahl: fmt(km[i], 1), einheit: "km", unter: je == 7 ? "Woche ab \(tagText(ab + 7 * i, "d. MMM"))" : tagText(ab + i, "EE d. MMM")) }.frame(height: 142).id(s)
+          Striche(s: nach.map { x in Strich(Haerte.allCases.filter { x[$0.rawValue] > 0 }.map { .init(wert: x[$0.rawValue], farbe: $0.farbe) }) }, wahl: $wahl, ruhe: km.indices.max { km[$0] < km[$1] }, held: false, breit: 9, stellen: km.indices.filter { km[$0] > 0 }) { i in Blase(zahl: fmt(km[i], 1), einheit: "km", unter: je == 7 ? "Woche ab \(tagText(ab + 7 * i, "d. MMM"))" : tagText(ab + i, "EE d. MMM")) }.frame(height: 142).id(s)
           AchseText(texte: tagAchse(ab, heute))
         }
+        if !da.isEmpty { Schluessel(teile: da.map { ($0.name, $0.farbe) }) }
       }
     }.onChange(of: s) { wahl = nil }
   }

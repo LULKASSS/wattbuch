@@ -18,7 +18,7 @@ struct FahrtSeite: View {
     Unterseite(klein: f.map { wann($0.start) + ($0.rolle ? "" : ", draußen") + (b?.strava == true ? ", Strava" : id.hasPrefix("hk") ? ", Health" : id.hasPrefix("ga") ? ", Garmin" : "") } ?? "", titel: f?.name ?? b?.d.name ?? "") {
       if let b {
         let d = b.d
-        held(km: d.km, zeit: d.dauer, b.watt.count > 1 ? b.watt : f?.spur ?? [], ftp: d.ftp, b: b)
+        held(km: d.km, zeit: d.dauer, b.watt.count > 1 ? b.watt : f?.spur ?? [], ftp: d.ftp, b: b).environment(\.stimmung, f.map { Haerte($0).stimmung } ?? .tanne)
         if let f { WirkungKarte(f: f, bahn: b.bahn?.id) }
         Kachel {
           werte([("Schnitt", d.avgW.map { fmt($0) }, "W"), ("Gewichtet", d.np.map { fmt($0) }, "W"), ("Anteil der FTP", d.anteil.map { fmt($0) }, "%"),
@@ -69,7 +69,7 @@ struct FahrtSeite: View {
     }
   }
   @ViewBuilder private func nurGarmin(_ g: GarminFahrt, _ f: FahrtKurz?) -> some View {
-    held(km: g.km, zeit: g.zeit, f?.spur ?? [], ftp: f?.ftp ?? 0, b: nil)
+    held(km: g.km, zeit: g.zeit, f?.spur ?? [], ftp: f?.ftp ?? 0, b: nil).environment(\.stimmung, f.map { Haerte($0).stimmung } ?? .tanne)
     if let f { WirkungKarte(f: f, bahn: nil) }
     Kachel { werte([("Schnitt", g.watt.map { fmt($0) }, "W"), ("Punkte", f.map { fmt($0.tss) }, ""), ("Höhe", fmt(g.hm), "Hm"), ("Puls", (g.hr ?? f?.hr).map { fmt($0) }, ""), ("Kadenz", g.kadenz.map { fmt($0) }, "")]) }
     if let f, f.bestes.contains(where: { $0 != nil }) {
@@ -135,7 +135,7 @@ struct WirkungKarte: View {
     let w = wirkung(f, m.alle), p = punkte(w)
     Kachel {
       VStack(alignment: .leading, spacing: 12) {
-        Text(w.wort).font(.s(28, .medium)).tracking(-0.8)
+        HStack(spacing: 10) { Capsule().fill(Haerte(f).farbe).frame(width: 5, height: 24); Text(w.wort).font(.s(28, .medium)).tracking(-0.8) }
         ForEach(p, id: \.text) { x in Zeile(bild: x.bild, text: x.text, farbe: x.gut ? Ton.gut : Ton.fg, pfeil: false) }
       }
     }

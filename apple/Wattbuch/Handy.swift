@@ -2,8 +2,9 @@
    13.12.2026) und seit dem 22.12.2026 das Werkzeug zum Auswerten: alle Fahrten, dazu die Tageswerte von Garmin. Fünf
    Seiten: Heute, Analyse, Körper, Fahrten, Profil. Gefahren wird am Apple TV; was dort gefahren wurde, kommt über iCloud.
    Aussehen seit dem 24.12.2026 (Lukas schickte ein Video, in dem ein Dashboard „entschlackt“ wird). Die Regeln daraus:
-   - Neutraler Grund, Kacheln darauf, hell und dunkel wie das iPhone eingestellt ist. Kein Lila, kein Leuchten.
-   - Farbe gibt es nur im Helden: eine Karte je Seite mit der wichtigsten Zahl und ihrem Bild (HandyHeld.swift).
+   - Neutraler Grund, Kacheln darauf, hell und dunkel wie das iPhone eingestellt ist. Kein Lila.
+   - Eine Karte je Seite mit Verlauf: der Held mit der wichtigsten Zahl und ihrem Bild (HandyHeld.swift). Seine Farbe sagt,
+     worum es geht, an einer Fahrt, wie hart sie war (HandyStimmung.swift); dieselben Farben tragen die Zeichen der Fahrten.
    - Ein Maß für alles: RAND außen, SPALT zwischen Kacheln, INNEN in ihnen. Jeder Wert hat seinen eigenen Platz.
    - Eine Schrift in wenigen Größen (Font.s, Ziffer). Nachkommastellen und Einheiten treten zurück.
    - Keine Zahl steht zweimal auf einer Seite. Knöpfe sagen, was sie tun („74,4 kg übernehmen“).
@@ -29,8 +30,8 @@ struct Handy: View {
   var body: some View {
     TabView(selection: $seite) {
       Tab("Heute", systemImage: "sun.horizon.fill", value: 0) { Seite { HeuteSeite(seite: $seite) } }
-      Tab("Analyse", systemImage: "chart.line.uptrend.xyaxis", value: 1) { Seite { AnalyseSeite() } }
-      Tab("Körper", systemImage: "heart.fill", value: 2) { Seite { KoerperSeite() } }
+      Tab("Analyse", systemImage: "chart.line.uptrend.xyaxis", value: 1) { Seite { AnalyseSeite() }.environment(\.stimmung, .glut) }
+      Tab("Körper", systemImage: "heart.fill", value: 2) { Seite { KoerperSeite() }.environment(\.stimmung, .nacht) }
       Tab("Fahrten", systemImage: "bicycle", value: 3) { Seite { FahrtenSeite() } }
       Tab("Profil", systemImage: "slider.horizontal.3", value: 4) { Seite { ProfilSeite() } }
     }
@@ -62,11 +63,13 @@ enum Ton {
 }
 /* Farben auf dem Helden, in hell und dunkel gleich; Schrift soll mindestens 4,5 : 1 haben */
 enum Auf {
-  static let oben = Color(red: 0.027, green: 0.102, blue: 0.094), mitte = Color(red: 0.043, green: 0.239, blue: 0.212), unten = Color(red: 0.06, green: 0.385, blue: 0.332)
   static let fg = Color.white, fg2 = Color.white.opacity(0.8), leise = Color.white.opacity(0.52), blass = Color.white.opacity(0.30), chip = Color.white.opacity(0.15)
   static let gut = Color(red: 0.61, green: 0.96, blue: 0.76), achtung = Color(red: 1, green: 0.77, blue: 0.45), tinte = Color(red: 0.06, green: 0.08, blue: 0.075)
 }
-extension Font { static func s(_ pt: CGFloat, _ w: Font.Weight = .regular) -> Font { .system(size: pt, weight: w) } }
+extension Font {
+  static func s(_ pt: CGFloat, _ w: Font.Weight = .regular) -> Font { .system(size: pt, weight: w) }
+  static func breit(_ pt: CGFloat, _ w: Font.Weight = .semibold) -> Font { .system(size: pt, weight: w).width(.expanded) }   // dieselbe Schrift, breit gestellt: Seitentitel und die Zahl des Helden
+}
 /* Rand der Seite, Abstand zwischen Kacheln, Luft in einer Kachel, ihre Rundung */
 let RAND: CGFloat = 14, SPALT: CGFloat = 8, INNEN: CGFloat = 16, RUND: CGFloat = 22
 
@@ -88,12 +91,12 @@ struct Seite<Inhalt: View>: View {
         case let .fahrt(id): FahrtSeite(id: id)
         case let .bild(id): FahrtSeite(id: id).navigationTransition(.zoom(sourceID: id, in: bilder))
         case let .strecke(id): StreckeSeite(id: id)
-        case .saison: SaisonSeite()
-        case let .mess(a): MesswertSeite(a: a)
-        case .bereit: BereitSeite()
-        case .belastung: BelastungSeite()
-        case .kurve: KurveSeite()
-        case .umfang: UmfangSeite()
+        case .saison: SaisonSeite().environment(\.stimmung, .tanne)
+        case let .mess(a): MesswertSeite(a: a).environment(\.stimmung, .nacht)
+        case .bereit: BereitSeite().environment(\.stimmung, .nacht)
+        case .belastung: BelastungSeite().environment(\.stimmung, .glut)
+        case .kurve: KurveSeite().environment(\.stimmung, .glut)
+        case .umfang: UmfangSeite().environment(\.stimmung, .glut)
         case .intensitaet: IntensitaetSeite()
         }
       }
@@ -133,7 +136,7 @@ struct Titel: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 1) {
       if !klein.isEmpty { Text(klein).font(.s(14)).foregroundStyle(Ton.fg2).lineLimit(1) }
-      Text(text).font(.s(31, .semibold)).tracking(-0.9).lineLimit(1).minimumScaleFactor(0.6)
+      Text(text).font(.breit(27, .bold)).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.6)
       if !unter.isEmpty { Text(unter).font(.s(16)).foregroundStyle(Ton.fg2).lineLimit(1) }
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -145,7 +148,7 @@ struct Unterseite<Inhalt: View>: View {
   @ViewBuilder let inhalt: Inhalt
   var body: some View {
     ScrollView {
-      Blatt { VStack(alignment: .leading, spacing: 0) { Text(titel).font(.s(20, .semibold)).tracking(-0.4).lineLimit(1).minimumScaleFactor(0.7); if !klein.isEmpty { Text(klein).font(.s(13.5)).foregroundStyle(Ton.fg2).lineLimit(1) } }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.leading, 50) } inhalt: { inhalt }
+      Blatt { VStack(alignment: .leading, spacing: 0) { Text(titel).font(.breit(18.5, .bold)).tracking(-0.3).lineLimit(1).minimumScaleFactor(0.7); if !klein.isEmpty { Text(klein).font(.s(13.5)).foregroundStyle(Ton.fg2).lineLimit(1) } }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.leading, 50) } inhalt: { inhalt }
     }.scrollIndicators(.hidden)
       .modifier(Obenrand()).background(Ton.grund.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar).foregroundStyle(Ton.fg)
       .overlay(alignment: .topLeading) {
@@ -190,11 +193,11 @@ struct Kopf: View {
 }
 /* Eine Zahl: Das Ganze zählt, Nachkommastellen und Einheit treten zurück */
 struct Ziffer: View {
-  let zahl: String; var einheit = ""; var pt: CGFloat = 28; var farbe = Ton.fg; var leise = Ton.fg3
+  let zahl: String; var einheit = ""; var pt: CGFloat = 28; var farbe = Ton.fg; var leise = Ton.fg3; var breit = false
   var body: some View {
     let k = zahl.firstIndex(of: ","), ganz = k.map { String(zahl[..<$0]) } ?? zahl, rest = k.map { String(zahl[$0...]) } ?? ""
     HStack(alignment: .firstTextBaseline, spacing: max(3.5, pt * 0.10)) {
-      Text("\(Text(ganz).foregroundStyle(farbe))\(Text(rest).foregroundStyle(leise))").font(.s(pt, .medium)).tracking(-pt * 0.035).contentTransition(.numericText())
+      Text("\(Text(ganz).foregroundStyle(farbe))\(Text(rest).foregroundStyle(leise))").font(breit ? .breit(pt, .semibold) : .s(pt, .medium)).tracking(-pt * (breit ? 0.045 : 0.035)).contentTransition(.numericText())
       if !einheit.isEmpty { Text(einheit).font(.s(max(13, pt * 0.42))).foregroundStyle(leise) }
     }.lineLimit(1).minimumScaleFactor(0.5)
   }
@@ -221,12 +224,13 @@ struct Kennwert: View {
 }
 /* Die kleine Kachel für einen einzelnen Wert: oben Name und Zeichen, darunter die Zahl, unten was sie heißt */
 struct Wertkachel<Unten: View>: View {
+  @Environment(\.stimmung) private var t
   let name: String, bild: String, zahl: String; var einheit = ""; var farbe = Ton.fg; var wohin: Wohin? = nil
   @ViewBuilder let unten: Unten
   var body: some View {
     Kachel(wohin: wohin) {
       VStack(alignment: .leading, spacing: 0) {
-        HStack { Text(name).font(.s(15, .semibold)).lineLimit(1).minimumScaleFactor(0.8); Spacer(minLength: 4); Image(systemName: bild).font(.s(14)).foregroundStyle(Ton.fg3) }
+        HStack { Text(name).font(.s(15, .semibold)).lineLimit(1).minimumScaleFactor(0.8); Spacer(minLength: 4); Image(systemName: bild).font(.s(14, .semibold)).foregroundStyle(t.akzent) }
         Ziffer(zahl: zahl, einheit: einheit, pt: 30, farbe: farbe).padding(.top, 10).padding(.bottom, 3)
         unten; Spacer(minLength: 0)
       }
@@ -312,7 +316,7 @@ struct Zeile: View {
     }.contentShape(Rectangle())
   }
 }
-struct Marke: View { let bild: String; var farbe = Ton.fg; var body: some View { Image(systemName: bild).font(.s(15, .medium)).foregroundStyle(farbe).frame(width: 40, height: 40).background(Ton.mulde, in: RoundedRectangle(cornerRadius: 12, style: .continuous)) } }
+struct Marke: View { let bild: String; var farbe = Ton.fg; var body: some View { Image(systemName: bild).font(.s(15, .medium)).foregroundStyle(farbe).frame(width: 40, height: 40).background(farbe == Ton.fg ? AnyShapeStyle(Ton.mulde) : AnyShapeStyle(farbe.opacity(0.15)), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) } }
 
 /* Fortschritt als Bahn mit Füllung */
 struct Bahnbalken: View {
