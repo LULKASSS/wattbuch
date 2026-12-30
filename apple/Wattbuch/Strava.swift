@@ -140,7 +140,7 @@ struct StravaZugang: Codable {
     return out
   }
   /* Neue Radfahrten aus Strava (höchstens 40 je Lauf, zwei Seiten der Liste): Fahrten und der Start der jüngsten Aktivität */
-  func fahrten(da: [(id: String, start: String)], weg: Set<String>, seit: Double, ftp: Double, weight: Double) async throws -> (neu: [Fahrt], letzte: Double) {
+  func fahrten(da: [(id: String, start: String)], weg: Set<String>, seit: Double, ftp: Double, weight: Double) async throws -> (neu: [Fahrt], letzte: Double, wege: [String: String]) {
     let t = try await token()
     var liste: [StravaAktivitaet] = []
     for seite in 1...2 {
@@ -152,7 +152,17 @@ struct StravaZugang: Codable {
       let sm = try await roh("/api/v3/activities/\(a.nr)/streams?keys=time,watts,heartrate,cadence,distance,altitude,moving&key_by_type=true", t)
       if let r = fahrtAus(a, streams: sm, ftp: ftp, weight: weight) { out.append(r) }
     }
-    return (out, liste.map(\.zeit).max() ?? seit)
+    return (out, liste.map(\.zeit).max() ?? seit, wegeAus(liste))
+  }
+  /* Einmal für alles, was schon hier liegt: wo die Radfahrten langgingen (höchstens 3000 Aktivitäten, die jüngsten zuerst) */
+  func wege() async throws -> [String: String] {
+    let t = try await token()
+    var out: [String: String] = [:]
+    for seite in 1...15 {
+      let a = try await roh("/api/v3/athlete/activities?page=\(seite)&per_page=200", t) as? [[String: Any]] ?? []
+      out.merge(wegeAus(a.compactMap(StravaAktivitaet.init))) { a, _ in a }; if a.count < 200 { break }
+    }
+    return out
   }
   private func roh(_ pfad: String, _ token: String) async throws -> Any {
     var q = URLRequest(url: URL(string: "https://www.strava.com" + pfad)!); q.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

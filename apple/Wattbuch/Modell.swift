@@ -83,6 +83,8 @@ import WattbuchFunk
   @ObservationIgnored private var holtRouten = false
   @ObservationIgnored private var holtFahrten = false
   @ObservationIgnored private var kurzGeprueft = false
+  private var wege: [String: String] = [:]
+  @ObservationIgnored private var ausgepackt: [String: [[Double]]] = [:]
   @ObservationIgnored private var fertigSeit: Double?
   @ObservationIgnored private let frei: Strecke
   @ObservationIgnored private let test: Strecke
@@ -249,8 +251,14 @@ import WattbuchFunk
   }
 
   /* ---------- Das Buch fürs iPhone: Fahrten, Werte, Strecken ---------- */
+  /* Wo eine Draußen-Fahrt langging (nur aus Strava); jeder Weg wird einmal ausgepackt */
+  func eigenerWeg(_ id: String) -> [[Double]]? {
+    guard id.hasPrefix("sv"), let p = wege[String(id.dropFirst(2))] else { return nil }
+    if let l = ausgepackt[p] { return l }
+    let l = ausPolyline(p); ausgepackt[p] = l; return l
+  }
   private func ladeBuch() {
-    let alle = speicher.fahrten()
+    let alle = speicher.fahrten(); let w = speicher.wege() ?? [:]; if w != wege { wege = w }
     fahrten = alle.reversed().map { kurz($0, ftpJetzt: werte.ftp) }
     rechnePlan()
     #if os(iOS)
@@ -304,6 +312,8 @@ import WattbuchFunk
     /* für die Kurven, die man abfahren kann: gleich viele Stützstellen je Reihe, Schritt in Sekunden */
     var schritt = 1.0; var watt: [Double] = []; var puls: [Double] = []; var kadenz: [Double] = []; var hoehe: [Double] = []; var reserve: [Double] = []
     var beste: [(dauer: Int, von: Int, watt: Double)] = []; var kurve: [Double?] = [];
+    /* welche Runde es war; ort: wo man je Stützstelle auf ihr ist (0 bis 1, in jeder Runde von vorn) */
+    var karte = Rundenkarte(); var ort: [Double] = []
   }
   func fahrtBlick(_ id: String) -> FahrtBlick? {
     guard let r = speicher.fahrt(id) else { return nil }
@@ -315,6 +325,11 @@ import WattbuchFunk
     func duenn(_ a: [Double]?) -> [Double] {
       guard let a, a.count > 1, a.contains(where: { $0 != 0 }) else { return [] }
       return stride(from: 0, to: a.count, by: st).map { i in let t = a[i..<min(a.count, i + st)]; return t.reduce(0, +) / Double(t.count) }
+    }
+    let strecke = runden.first { $0.id == r.routeId }
+    f.karte = rundenkarte(d, bahn: strecke.map { WattbuchKern.bahn($0, rev: r.rev ?? false) }, eigen: eigenerWeg(id), draussen: !r.trainer)
+    if !f.karte.leer, f.karte.dist > 0, let g = r.dist, g.count > 1 {
+      f.ort = stride(from: 0, to: g.count, by: st).map { i in let a = (g[i] - (f.karte.strecke == nil ? g[0] : 0)) / f.karte.dist; return a <= 1 ? max(0, a) : f.karte.strecke == nil ? 1 : a.truncatingRemainder(dividingBy: 1) }
     }
     f.schritt = Double(st); f.watt = duenn(p); f.puls = duenn(r.hr); f.kadenz = duenn(r.cad); if r.gain >= 5 { f.hoehe = duenn(r.alt?.map { $0 ?? 0 }) }
     if !p.isEmpty {
@@ -363,7 +378,7 @@ import WattbuchFunk
   }
   /* Eigene Rad-Routen aus Strava als Strecken: nur am iPhone (der Fernseher bekommt sie über iCloud), höchstens einmal
      am Tag, auf Zuruf (Ziehen) frühestens nach einer Minute. Nie mit simulierter Rolle. */
-  private struct RoutenStand: Codable { var am = 0.0; var weg: [String] = []; var fahrtenAm: Double?; var letzte: Double? }
+  private struct RoutenStand: Codable { var am = 0.0; var weg: [String] = []; var fahrtenAm: Double?; var letzte: Double?; var wegeGanz: Bool? }
   private var routenStand: RoutenStand {
     get { (try? JSONDecoder().decode(RoutenStand.self, from: Data(contentsOf: speicher.ordner.appendingPathComponent("strava-routen.json")))) ?? RoutenStand() }
     set { if let d = try? JSONEncoder().encode(newValue) { try? d.write(to: speicher.ordner.appendingPathComponent("strava-routen.json"), options: .atomic) } }
@@ -382,10 +397,14 @@ import WattbuchFunk
       do {
         let e = try await strava.fahrten(da: alle, weg: Set(st.weg), seit: seit, ftp: werte.ftp, weight: werte.weight)
         var s = routenStand; s.fahrtenAm = jetzt; s.letzte = e.letzte; routenStand = s
+        /* Karten: die Wege der neuen Fahrten gleich mit, die der alten einmal nachholen */
+        var w = e.wege
+        if st.wegeGanz != true, alle.contains(where: { $0.id.hasPrefix("sv") }), let alte = try? await strava.wege() { w.merge(alte) { a, _ in a }; s.wegeGanz = true; routenStand = s }
+        let mehr = speicher.wegeDazu(w)
         #if DEBUG
         print("Strava-Fahrten: neu", e.neu.count)
         #endif
-        guard !e.neu.isEmpty else { return }
+        guard !e.neu.isEmpty else { if mehr { ladeBuch(); gleicheAb() }; return }
         e.neu.forEach(speicher.fahrtSpeichern)
         ladeBuch(); gleicheAb()
         warteschlange.append(Ereignis(.hinweis, kopf: "Strava", e.neu.count == 1 ? "1 Fahrt geholt" : "\(e.neu.count) Fahrten geholt", ms: 4000))

@@ -99,6 +99,8 @@ func fernBeispiel(_ sp: Speicher, runden: [Strecke]) {
     var weg = 0.0; r.dist = p.map { w in weg += 5.5 + w / 60; return (weg * 10).rounded() / 10 }
     r.alt = (0..<n).map { 180 + 30 * sin(Double($0) / 400) }; r.hr = i % 4 == 1 ? nil : p.map { 100 + $0 / 4 }; r.cad = p.map { _ in 86 }
     if auf { r.routeId = st!.id; r.rev = false }
+    if i % 3 == 0 { r.alt = p.map { _ in 180 }; r.gain = 0 }        // die freie Fahrt ist flach
+    if i % 7 == 5 { draussenBeispiel(&r, i, sp) }
     sp.fahrtSpeichern(r)
   }
 }

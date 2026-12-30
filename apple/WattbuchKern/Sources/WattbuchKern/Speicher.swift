@@ -35,6 +35,13 @@ public final class Speicher {
      Ende über den Abgleich zu den anderen Geräten kommt. */
   public func saison() -> Saison? { lies(ordner.appendingPathComponent("saison.json"), Saison.self) }
   public func saisonSpeichern(_ s: Saison?) { let u = ordner.appendingPathComponent("saison.json"); if let s { schreib(u, s) } else { try? Data("{}".utf8).write(to: u, options: .atomic) } }
+  /* Wo die Draußen-Fahrten langgingen: Nummer bei Strava → Weg als Polyline, für die Karte (am Mac strava-wege.json) */
+  public func wege() -> [String: String]? { lies(ordner.appendingPathComponent("wege.json"), [String: String].self) }
+  /* neue dazulegen; geschrieben wird nur, wenn sich etwas ändert */
+  @discardableResult public func wegeDazu(_ neu: [String: String]) -> Bool {
+    let alt = wege(), alle = (alt ?? [:]).merging(neu) { _, n in n }; if alle == alt ?? [:] { return false }
+    schreib(ordner.appendingPathComponent("wege.json"), alle); return true
+  }
   /* neu gelesen wird nur, wenn sich die Zahl der Dateien geändert hat (das Verzeichnis zu zählen kostet fast nichts) */
   public func fahrten() -> [Fahrt] {
     let n = (try? fm.contentsOfDirectory(atPath: dir("fahrten").path))?.count ?? 0

@@ -111,14 +111,14 @@ struct Umriss: View, Equatable {
     }
   }
 }
-/* Das Zeichen einer Fahrt in Listen: der Umriss ihrer Strecke, sonst ihre eigene Leistung, in der Farbe ihrer Härte */
+/* Das Zeichen einer Fahrt in Listen: der Umriss ihrer Strecke oder ihres Wegs draußen, sonst ihre eigene Leistung, in der Farbe ihrer Härte */
 struct Fahrtmarke: View {
   @Environment(Modell.self) private var m
   let f: FahrtKurz; var gross: CGFloat = 44
   var body: some View {
-    let r = f.routeId.flatMap { id in m.runden.first { $0.id == id } }, t = Haerte(f).stimmung
+    let eigen = f.rolle ? nil : m.eigenerWeg(f.id), linie = eigen ?? f.routeId.flatMap { id in m.runden.first { $0.id == id } }?.line ?? m.eigenerWeg(f.id) ?? [], t = Haerte(f).stimmung
     ZStack {
-      if let r, r.line.count > 2 { Umriss(line: r.line, farbe: .white).equatable().padding(gross * 0.2) }
+      if linie.count > 2 { Umriss(line: linie, farbe: .white).equatable().padding(gross * 0.2) }
       else if f.spur.count > 8 {
         Canvas { c, g in
           let w = stride(from: 0, to: 32, by: 4).map { i in f.spur[i..<min(i + 4, f.spur.count)].reduce(0, +) }, hi = max(w.max() ?? 1, 1), feld = g.width / CGFloat(w.count)

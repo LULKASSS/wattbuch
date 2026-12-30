@@ -1,5 +1,5 @@
-/* Eine Fahrt im Einzelnen. Der Held ist ihre Leistung, ein Strich je Stück Zeit, die gestrichelte Linie die FTP. Darunter, was
-   sie gebracht hat, die Zahlen, Puls, Kadenz und Höhe zur selben Stelle, die besten Stücke gegen die 90 Tage davor (Antippen
+/* Eine Fahrt im Einzelnen. Der Held ist ihre Leistung, ein Strich je Stück Zeit, die gestrichelte Linie die FTP. Darunter
+   Karte und Höhenprofil: Ein Finger auf dem Profil zeigt die Stelle auf der Karte und in allen Kurven. Danach, was sie gebracht hat, die Zahlen, Puls, Kadenz und Höhe zur selben Stelle, die besten Stücke gegen die 90 Tage davor (Antippen
    zeigt sie im Helden), die Zonen und was Garmin weiß. Fahrten nur aus Garmin haben keine Werte je Sekunde. */
 #if os(iOS)
 import SwiftUI
@@ -12,6 +12,7 @@ struct FahrtSeite: View {
   @State private var b: Modell.FahrtBlick?
   @State private var stelle: Int?                                          // Stelle in den Kurven von b
   @State private var stueck: Int?
+  @State private var zeiger: Double?                                       // Stelle auf der Runde, vom Finger auf dem Profil
   private static let striche = 72
   var body: some View {
     let g = m.garminZu[id], f = m.alle.first { $0.id == id }
@@ -19,15 +20,15 @@ struct FahrtSeite: View {
       if let b {
         let d = b.d
         held(km: d.km, zeit: d.dauer, b.watt.count > 1 ? b.watt : f?.spur ?? [], ftp: d.ftp, b: b).environment(\.stimmung, f.map { Haerte($0).stimmung } ?? .tanne)
+        if !b.karte.leer { runde(b) }
         if let f { WirkungKarte(f: f, bahn: b.bahn?.id) }
         Kachel {
           werte([("Schnitt", d.avgW.map { fmt($0) }, "W"), ("Gewichtet", d.np.map { fmt($0) }, "W"), ("Anteil der FTP", d.anteil.map { fmt($0) }, "%"),
                  ("Tempo", d.kmh.map { fmt($0, 1) }, "km/h"), ("Höhe", fmt(d.hm), "Hm"), ("Punkte", fmt(d.tss), ""),
                  ("Puls", (d.hr ?? f?.hr).map { fmt($0) }, ""), ("Kadenz", d.cad.map { fmt($0) }, "")])
         }
-        if b.puls.count > 1 || b.hoehe.count > 1 || b.kadenz.count > 1 { Spuren(b: b, stelle: $stelle, stueck: stueck) }
+        if b.puls.count > 1 || (b.hoehe.count > 1 && b.karte.profil == nil) || b.kadenz.count > 1 { Spuren(b: b, stelle: Binding(get: { stelle }, set: { zeiger = nil; stelle = $0 }), stueck: stueck) }
         if !b.beste.isEmpty { besteStuecke(b, f) }
-        if let bahn = b.bahn, b.ueber.contains(where: { $0 != nil }) { Kachel(wohin: .strecke(bahn.id)) { HStack(spacing: 14) { Umriss(line: bahn.line, start: true).frame(width: 74, height: 74); VStack(alignment: .leading, spacing: 2) { Text(bahn.name).font(.s(16, .medium)); Text("\(fmt(bahn.dist / 1000, 1)) km, \(fmt(bahn.gain)) Hm").font(.s(14)).foregroundStyle(Ton.fg2) }.lineLimit(1); Spacer(); Image(systemName: "chevron.right").font(.s(12, .semibold)).foregroundStyle(Ton.fg3) } } }
         FahrtZonen(puls: f.map { pulsZonen($0, maxPuls: m.maxPuls) } ?? [], watt: b.zonen, ftp: d.ftp)
         if let g { GarminKarte(g: g) }
         Zweimal(text: "Fahrt löschen", sicher: "Wirklich löschen") { m.loescheFahrt(id); zurueck() }.padding(.top, 8)
@@ -43,8 +44,27 @@ struct FahrtSeite: View {
       if da {
         VStack(spacing: 8) {
           Striche(s: w.indices.map { i in let mitte = (Double(i) + 0.5) * jeStrich; return Strich(w[i], hell == nil ? Auf.fg.opacity(0.85) : hell!.contains(mitte) || abs(hell!.lowerBound - mitte) < jeStrich / 2 ? Auf.gut : Auf.fg.opacity(0.35)) },
-                  wahl: Binding(get: { stelle.map { min(n - 1, Int(Double($0) / je)) } }, set: { stueck = nil; stelle = $0.map { min(watt.count - 1, Int((Double($0) + 0.5) * je)) } }), ruhe: hell == nil ? w.indices.max { w[$0] < w[$1] } : nil, marken: ftp > 0 && ftp < (w.max() ?? 0) * 1.3 ? [ftp] : []) { i in Blase(zahl: fmt(w[i]), einheit: "W", unter: "bei \(zeit(Double(i) * jeStrich))") }.frame(height: 190)
+                  wahl: Binding(get: { stelle.map { min(n - 1, Int(Double($0) / je)) } }, set: { stueck = nil; zeiger = nil; stelle = $0.map { min(watt.count - 1, Int((Double($0) + 0.5) * je)) } }), ruhe: hell == nil ? w.indices.max { w[$0] < w[$1] } : nil, marken: ftp > 0 && ftp < (w.max() ?? 0) * 1.3 ? [ftp] : []) { i in Blase(zahl: fmt(w[i]), einheit: "W", unter: "bei \(zeit(Double(i) * jeStrich))") }.frame(height: 190)
           AchseText(texte: ["0:00", zeit(sek / 2), zeit(sek)], held: true)
+        }
+      }
+    }
+  }
+  /* Welche Runde es war: die Karte, darunter ihr Profil; führt zur Strecke */
+  private func runde(_ b: Modell.FahrtBlick) -> some View {
+    let k = b.karte, hier = zeiger ?? stelle.flatMap { b.ort.indices.contains($0) ? b.ort[$0] : nil }, n = 301
+    let steht = hier.flatMap { a in k.profil.map { "km \(fmt(a * $0.dist / 1000, 1)), \(fmt(hoeheBei($0, a))) m, \(fmt(steigungBei($0, a))) %" } }
+    return Kachel {
+      VStack(alignment: .leading, spacing: 12) {
+        let kopf = Kopf(text: k.weg == nil ? "Profil" : k.strecke == nil ? "Weg" : "Runde", rechts: steht ?? k.wieWeit, farbe: steht == nil ? Ton.fg2 : Ton.fg, pfeil: k.strecke != nil)
+        if let s = k.strecke { NavigationLink(value: Wohin.strecke(s)) { kopf.contentShape(Rectangle()) }.buttonStyle(Griff()) } else { kopf }
+        if let w = k.weg { Landkarte(w: w, bis: k.bis, zeiger: hier).frame(height: 196) }
+        if let p = k.profil {
+          Streckenprofil(p: p, bis: k.bis, zeiger: hier).frame(height: 92)
+            .abfahren(n, Binding(get: { zeiger.map { Int(($0 * Double(n - 1)).rounded()) } }, set: { i in
+              stueck = nil; zeiger = i.map { Double($0) / Double(n - 1) }
+              stelle = zeiger.flatMap { a in a > k.bis ? nil : b.ort.firstIndex { $0 >= a } }        // dieselbe Stelle in den Kurven über die Zeit
+            }))
         }
       }
     }
@@ -63,7 +83,7 @@ struct FahrtSeite: View {
         Kopf(text: "Beste Stücke", rechts: stueck.map { "ab \(zeit(Double(b.beste[$0].von)))" } ?? "gegen dein Bestes").padding(.bottom, 6)
         ForEach(b.beste.indices, id: \.self) { i in
           let x = b.beste[i]
-          Button { stelle = nil; stueck = stueck == i ? nil : i } label: { Bestzeile(dauer: x.dauer, watt: x.watt, davor: DAUERN.firstIndex(of: x.dauer).flatMap { davor.indices.contains($0) ? davor[$0] : nil }, blass: stueck != nil && stueck != i) }.buttonStyle(Griff())
+          Button { stelle = nil; zeiger = nil; stueck = stueck == i ? nil : i } label: { Bestzeile(dauer: x.dauer, watt: x.watt, davor: DAUERN.firstIndex(of: x.dauer).flatMap { davor.indices.contains($0) ? davor[$0] : nil }, blass: stueck != nil && stueck != i) }.buttonStyle(Griff())
         }
       }
     }
@@ -82,7 +102,7 @@ struct FahrtSeite: View {
   }
 }
 
-/* Puls, Kadenz, Reserve und Höhe untereinander; ein Finger fährt alle zugleich ab, auch die Leistung im Helden */
+/* Puls, Kadenz, Reserve und, wenn kein Profil da ist, die Höhe untereinander; ein Finger fährt alle zugleich ab, auch die Leistung im Helden */
 struct Spuren: View {
   let b: Modell.FahrtBlick; @Binding var stelle: Int?; let stueck: Int?
   private struct Spur { var name: String, einheit: String, werte: [Double], farbe: Color, hoehe: CGFloat, lo: Double?, hi: Double?, ruhe: String }
@@ -110,7 +130,7 @@ struct Spuren: View {
     if b.puls.count > 1 { let g = zone(b.puls); z.append(Spur(name: "Puls", einheit: "/min", werte: b.puls, farbe: Ton.rot, hoehe: 74, lo: g.0 - 6, hi: g.1 + 4, ruhe: "max \(fmt(g.1))")) }
     if b.kadenz.count > 1 { z.append(Spur(name: "Kadenz", einheit: "/min", werte: b.kadenz, farbe: Ton.fg, hoehe: 50, lo: 0, hi: nil, ruhe: "max \(fmt(b.kadenz.max() ?? 0))")) }
     if b.reserve.count > 1, (b.reserve.min() ?? 100) < 97 { z.append(Spur(name: "Reserve", einheit: "%", werte: b.reserve, farbe: Ton.heute, hoehe: 50, lo: 0, hi: 104, ruhe: "min \(fmt(b.reserve.min() ?? 0))")) }
-    if b.hoehe.count > 1 { let g = zone(b.hoehe); z.append(Spur(name: "Höhe", einheit: "m", werte: b.hoehe, farbe: Ton.fg3, hoehe: 58, lo: g.0 - 5, hi: max(g.1 + 4, g.0 + 30), ruhe: "max \(fmt(g.1))")) }
+    if b.hoehe.count > 1, b.karte.profil == nil { let g = zone(b.hoehe); z.append(Spur(name: "Höhe", einheit: "m", werte: b.hoehe, farbe: Ton.fg3, hoehe: 58, lo: g.0 - 5, hi: max(g.1 + 4, g.0 + 30), ruhe: "max \(fmt(g.1))")) }
     return z
   }
 }

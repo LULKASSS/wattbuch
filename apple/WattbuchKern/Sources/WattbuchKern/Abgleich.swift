@@ -2,7 +2,8 @@
    eine Wolke (in der App: der private Bereich von iCloud) zu den anderen Geräten. Regeln:
    - Erst holen, dann schicken.
    - Fahrten und Strecken ändern sich nie: Was es hier schon gibt, bleibt, wie es ist.
-   - Werte und Saison: Wer zuletzt ändert, gewinnt; eine Änderung hier, die noch nicht geschickt ist, geht vor.
+   - Werte, Saison und Wege (wo Draußen-Fahrten langgingen): Wer zuletzt ändert, gewinnt; eine Änderung hier, die noch
+     nicht geschickt ist, geht vor.
    - Löschen: Die Zeile in der Wolke bleibt und wird nur als gelöscht markiert, die Datei verschwindet auf allen Geräten
      und kommt nicht wieder.
    - Was nur zu einem Gerät gehört (laufende Fahrt, gemerkte Bluetooth-Geräte, Warteschlangen), bleibt dort.
@@ -26,7 +27,10 @@ public protocol Wolke: Sendable {
 
 public actor Abgleich {
   public struct Ergebnis: Sendable, Equatable { public var geholt: [String] = []; public var gesendet: [String] = []; public var geheim: [String: Data] = [:] }
-  private struct Stand: Codable { var marke: Data?; var datei: [String: String] = [:] }   // Name → Kennung dessen, was in der Wolke liegt ("weg" = dort gelöscht)
+  private struct Stand: Codable { var marke: Data?; var datei: [String: String] = [:]; var kennt: Int? }   // Name → Kennung dessen, was in der Wolke liegt ("weg" = dort gelöscht)
+  /* Zahl der Dateiarten, die diese Fassung kennt. Eine ältere hat neue Arten überlesen, ihre Marke steht aber schon dahinter:
+     Dann wird einmal von vorn geholt. */
+  private static let arten = 2
   public static let geheim = "geheim/"
   private let ordner: URL, wolke: any Wolke, fm = FileManager.default
   private var stand: Stand
@@ -36,6 +40,7 @@ public actor Abgleich {
   public init(ordner: URL, wolke: any Wolke) {
     self.ordner = ordner; self.wolke = wolke
     stand = (try? JSONDecoder().decode(Stand.self, from: Data(contentsOf: ordner.appendingPathComponent("abgleich.json")))) ?? Stand()
+    if stand.kennt != Abgleich.arten { stand.marke = nil; stand.kennt = Abgleich.arten }
   }
   private func sichern() { if let d = try? JSONEncoder().encode(stand) { try? d.write(to: merk, options: .atomic) } }
   private func url(_ name: String) -> URL { ordner.appendingPathComponent(name) }
@@ -52,7 +57,7 @@ public actor Abgleich {
     return n
   }
   /* einzelne Dateien, die sich ändern dürfen: Wer zuletzt ändert, gewinnt */
-  private static let einzeln = ["werte.json", "saison.json"]
+  private static let einzeln = ["werte.json", "saison.json", "wege.json"]
   private static func gehoertDazu(_ name: String) -> Bool {
     if einzeln.contains(name) { return true }
     let t = name.split(separator: "/", omittingEmptySubsequences: false)

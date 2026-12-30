@@ -286,6 +286,8 @@ func beispielFahrten(_ speicher: Speicher, runden: [Strecke]) {
     r.alt = (0..<n).map { 180 + 30 * sin(Double($0) / 400) }; r.hr = i % 4 == 1 ? nil : p.map { 100 + $0 / 4 }; r.cad = p.map { _ in 86 }
     if i % 3 != 0, !runden.isEmpty { r.routeId = runden[i % runden.count].id; r.rev = false }
     if i == 20 { r.ftpTest = Fahrt.FtpTest(ftp: 204, best: 272, before: 200); r.name = "FTP-Test" }
+    if i % 3 == 0 { r.alt = p.map { _ in 180 }; r.gain = 0 }        // die freie Fahrt ist flach
+    if i % 7 == 5 { draussenBeispiel(&r, i, speicher) }
     speicher.fahrtSpeichern(r)
   }
 }

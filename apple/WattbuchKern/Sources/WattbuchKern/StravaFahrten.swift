@@ -5,6 +5,7 @@ import Foundation
 public struct StravaAktivitaet: Sendable, Equatable {
   public var nr: String, name: String, sport: String, start: String, bewegt: Double, rolle: Bool, extern: String
   public var hm: Double, wattGemessen: Bool, wattSchnitt: Double?
+  public var weg: String?               // wo es langging, als Polyline
   public var id: String { "sv" + nr }
   public var zeit: Double { datum(start)?.timeIntervalSince1970 ?? 0 }
   /* aus einem Eintrag von /athlete/activities */
@@ -18,6 +19,7 @@ public struct StravaAktivitaet: Sendable, Equatable {
     hm = ((j["total_elevation_gain"] as? NSNumber)?.doubleValue ?? 0).rounded()
     wattGemessen = (j["device_watts"] as? NSNumber)?.boolValue != false
     wattSchnitt = (j["average_watts"] as? NSNumber).map { $0.doubleValue.rounded() }
+    weg = ((j["map"] as? [String: Any])?["summary_polyline"] as? String).flatMap { $0.isEmpty ? nil : $0 }
   }
 }
 private let radArten: Set<String> = ["Ride", "VirtualRide", "GravelRide", "MountainBikeRide", "EBikeRide", "EMountainBikeRide", "Velomobile", "Handcycle"]
@@ -31,6 +33,11 @@ public func neueFahrten(_ liste: [StravaAktivitaet], da: [(id: String, start: St
     radArten.contains(a.sport) && a.bewegt >= 300 && a.zeit > seit && !ids.contains(a.id) && !weg.contains(a.id)
       && !a.extern.contains("wattbuch-") && !eigene.contains { abs($0 - a.zeit) < 600 }
   }.sorted { $0.zeit > $1.zeit }.prefix(hoechstens))
+}
+
+/* Die Wege aller Radfahrten einer Liste, für die Karte (Nummer → Polyline) */
+public func wegeAus(_ liste: [StravaAktivitaet]) -> [String: String] {
+  liste.reduce(into: [:]) { w, a in if radArten.contains(a.sport), !a.extern.contains("wattbuch-"), let p = a.weg { w[a.nr] = p } }
 }
 
 /* Stravas Messreihen (nach Art sortiert oder als Liste) → Fahrt; nil unter einer Minute Bewegung */

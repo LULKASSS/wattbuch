@@ -17,6 +17,7 @@ import { ART, GRUND, einheit, wochen, tagesplan, planTage, schaetzeFtp, stundenF
 import { weltkurve, naehe } from '../src/kern/kurve';
 import { szenen } from '../src/kern/szenen';
 import { FORMEN, bergform, landschaft, richtung } from '../src/buehne/welt/landschaft';
+import { einpassung, gefahren, hoeheBei, kmSchritt, profilAus, steigungBei, stelle, stueck, weg } from '../src/kern/karte';
 import { createRequire } from 'node:module';
 const kz = createRequire(import.meta.url)('../app/kennzahl.cjs');
 
@@ -160,8 +161,20 @@ const welt = strecken.map(st => {
   return { id: rt.id, land: l, n: k.n, abstand: orte.map(o => [...nh.nah(o[0], o[1]).slice(0, 2), ...nh.fern(o[0], o[1])]), berge: FORMEN.map(form => orte.map((_, i) => bergform({ ...l, form }, i * 411.5 - 7000, 5200 - i * 377.25))), seite: orte.slice(0, 12).map(o => richtung(l, o[0], o[1])), szenen: szenen(rt, k).map(e => [e.art, e.s, e.laenge, e.seite, e.saat]) };
 });
 
+/* ---------- Karte: Weg, Einpassung, gefahrenes Stück, Profil ---------- */
+const karte = {
+  wege: strecken.map(st => {
+    const rt = bahn(st, false), w = weg(rt.line)!, e = einpassung(w, 300, 200, 11), t = stueck(w, .2, .63), p = { ele: rt.ele, dist: rt.dist };
+    return { n: w.s.length, passt: [e.m, e.dx, e.dy], stellen: [-1, 0, .1, .37, .5, .92, 1, 2].map(a => stelle(w, a)), stueck: [t.length, ...t[0], ...t[t.length - 1]], hoehe: [0, .13, .5, .77, 1].map(a => hoeheBei(p, a)), steigung: [0, .13, .5, .77, 1].map(a => steigungBei(p, a)) };
+  }),
+  ohne: [weg(null), weg([]), weg([[50, 10], [50.1, 10]]), weg([[50, 10], [50, 10], [50, 10]])],
+  gefahren: [[5.9, 8400], [8.38, 8400], [16.8, 8400], [0, 8400], [3, 0]].map(([k, d]) => { const g = gefahren(k, d); return [g.bis, g.runden]; }),
+  profil: (() => { const p = profilAus(hoehe, 60)!; return { ele: p.ele, dist: p.dist }; })(), zuKurz: [profilAus(null), profilAus([[0, 1], [50, 2]])],
+  schritt: [[8.4, 6], [102, 6], [2.5, 6], [900, 4], [33, 3]].map(([k, n]) => kmSchritt(k, n))
+};
+
 const abstand = welt.map(w => w.abstand);
-const out = { abstand, welt: welt.map(w => ({ ...w, abstand: undefined })), saison: saisonT, kennzahl, form: formT, physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
+const out = { abstand, welt: welt.map(w => ({ ...w, abstand: undefined })), karte, saison: saisonT, kennzahl, form: formT, physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
 const ziel = path.join(process.argv[2] || 'apple/WattbuchKern/Tests/WattbuchKernTests/Vorgaben', 'kern.json');
 fs.mkdirSync(path.dirname(ziel), { recursive: true });
 fs.writeFileSync(ziel, JSON.stringify(out));
