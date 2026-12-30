@@ -47,8 +47,8 @@ struct Lobby: View {
             HStack(spacing: h * 0.016) {
               Button { if fokus == -1 || m.art == .frei { m.losfahren() } else { m.waehleFrei() } } label: {
                 VStack(alignment: .leading, spacing: h * 0.004) {
-                  Text("Freie Fahrt").font(.manrope(h * 0.028, .bold)).lineLimit(1)
-                  Text("Coach führt").font(.manrope(h * 0.02, .medium)).opacity(0.8)
+                  Text("Freie Fahrt").font(.s(h * 0.028, .bold)).lineLimit(1)
+                  Text("Coach führt").font(.s(h * 0.02, .medium)).opacity(0.8)
                   Rectangle().fill(Farbe.hell).frame(height: max(2, h * 0.002)).frame(height: h * 0.055, alignment: .bottom).padding(.top, h * 0.008)
                 }
                 .frame(width: h * 0.22, alignment: .leading)
@@ -57,8 +57,8 @@ struct Lobby: View {
               ForEach(Array(m.runden.enumerated()), id: \.element.id) { i, r in
                 Button { if fokus == i { m.losfahren() } else { m.waehle(i) } } label: {
                   VStack(alignment: .leading, spacing: h * 0.004) {
-                    Text(r.name).font(.manrope(h * 0.028, .bold)).lineLimit(1)
-                    Text(fmt(r.dist / 1000, 1) + " km · " + fmt(r.gain) + " Hm").font(.manrope(h * 0.02, .medium)).opacity(0.8)
+                    Text(r.name).font(.s(h * 0.028, .bold)).lineLimit(1)
+                    Text(fmt(r.dist / 1000, 1) + " km · " + fmt(r.gain) + " Hm").font(.s(h * 0.02, .medium)).opacity(0.8)
                     if m.profile.indices.contains(i) { Profil(bahn: m.profile[i], ort: nil).frame(height: h * 0.055).padding(.top, h * 0.008) }
                   }
                   .frame(width: h * 0.3, alignment: .leading)
@@ -67,8 +67,8 @@ struct Lobby: View {
               }
               Button { if fokus == -2 || m.art == .test { m.losfahren() } else { m.waehleTest() } } label: {
                 VStack(alignment: .leading, spacing: h * 0.004) {
-                  Text("FTP-Test").font(.manrope(h * 0.028, .bold)).lineLimit(1)
-                  Text("bis nichts mehr geht").font(.manrope(h * 0.02, .medium)).opacity(0.8)
+                  Text("FTP-Test").font(.s(h * 0.028, .bold)).lineLimit(1)
+                  Text("bis nichts mehr geht").font(.s(h * 0.02, .medium)).opacity(0.8)
                   HStack(alignment: .bottom, spacing: h * 0.004) { ForEach(0..<9, id: \.self) { i in Rectangle().fill(Farbe.hell.opacity(0.85)).frame(width: h * 0.012, height: h * 0.055 * CGFloat(i + 2) / 10) } }.frame(height: h * 0.055, alignment: .bottom).padding(.top, h * 0.008)
                 }
                 .frame(width: h * 0.22, alignment: .leading)
@@ -106,21 +106,12 @@ struct Stapel: View {
   var body: some View {
     VStack(alignment: .leading, spacing: h * 0.002) {
       Text(wert).gross(h * 0.055)
-      Text(einheit).font(.manrope(h * 0.024, .medium)).foregroundStyle(Farbe.fg2)
+      Text(einheit).font(.s(h * 0.024, .medium)).foregroundStyle(Farbe.fg2)
     }
   }
 }
 
-struct Zahl: View {
-  let wert: String, einheit: String, h: CGFloat
-  var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: h * 0.008) {
-      Text(wert).gross(h * 0.05)
-      Text(einheit).font(.manrope(h * 0.022, .medium)).foregroundStyle(Farbe.fg2)
-    }
-  }
-}
-
+#if os(iOS)
 /* Eine Runde in der Reihe: gewählt = heller Rand, im Fokus = gefüllt */
 struct Rundenknopf: ButtonStyle {
   let h: CGFloat, gewaehlt: Bool
@@ -128,7 +119,7 @@ struct Rundenknopf: ButtonStyle {
   func makeBody(configuration c: Configuration) -> some View {
     c.label.padding(.horizontal, h * 0.024).padding(.vertical, h * 0.016)
       .foregroundStyle(fokus || gewaehlt ? Farbe.fg : Farbe.fg2)
-      .background(Color(red: 28 / 255, green: 20 / 255, blue: 40 / 255).opacity(fokus || gewaehlt ? 0.82 : 0.6), in: RoundedRectangle(cornerRadius: h * 0.022))
+      .background(Farbe.grund.opacity(fokus || gewaehlt ? 0.82 : 0.6), in: RoundedRectangle(cornerRadius: h * 0.022))
       .overlay(RoundedRectangle(cornerRadius: h * 0.022).stroke(fokus || gewaehlt ? Farbe.bernstein : Farbe.linie, lineWidth: fokus ? 4 : gewaehlt ? 2 : 1))
       .offset(y: fokus || gewaehlt ? -h * 0.01 : 0)
       .scaleEffect(fokus ? 1.05 : c.isPressed ? 0.97 : 1).animation(.easeOut(duration: 0.2), value: fokus)
@@ -138,7 +129,7 @@ struct Knopf: ButtonStyle {
   let h: CGFloat; var haupt = false
   @Environment(\.isFocused) private var fokus
   func makeBody(configuration c: Configuration) -> some View {
-    c.label.font(.manrope(haupt ? h * 0.034 : h * 0.026, haupt ? .bold : .semibold))
+    c.label.font(.s(haupt ? h * 0.034 : h * 0.026, haupt ? .bold : .semibold))
       .padding(.horizontal, h * 0.035).padding(.vertical, h * 0.018)
       .padding(.horizontal, haupt ? h * 0.05 : 0).padding(.vertical, haupt ? h * 0.014 : 0)
       .foregroundStyle(fokus || haupt ? Farbe.tinte : Farbe.fg)
@@ -148,6 +139,7 @@ struct Knopf: ButtonStyle {
       .animation(.easeOut(duration: 0.2), value: fokus)
   }
 }
+#endif
 
 /* Höhenprofil der Runde; ort = wo der Fahrer ist (m) */
 struct Profil: View {
@@ -163,7 +155,7 @@ struct Profil: View {
       var linie = Path(); linie.move(to: punkt(0)); for k in 1..<n { linie.addLine(to: punkt(k)) }
       var flaeche = linie; flaeche.addLine(to: CGPoint(x: size.width, y: size.height)); flaeche.addLine(to: CGPoint(x: 0, y: size.height)); flaeche.closeSubpath()
       ctx.fill(flaeche, with: .linearGradient(Gradient(colors: [Farbe.bernstein.opacity(0.28), .clear]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-      ctx.stroke(linie, with: .color(Farbe.hell), lineWidth: max(2, size.height * 0.018))
+      ctx.stroke(linie, with: .color(Farbe.fg), lineWidth: max(2, size.height * 0.018))
       if let ort {   // schon gefahren: kräftiger gefüllt
         let x = size.width * CGFloat(min(max(ort / max(bahn.dist, 1), 0), 1))
         ctx.drawLayer { l in l.clip(to: Path(CGRect(x: 0, y: 0, width: x, height: size.height))); l.fill(flaeche, with: .color(Farbe.bernstein.opacity(0.35))) }

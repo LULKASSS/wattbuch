@@ -24,6 +24,11 @@ export function form(fahrten: FahrtKurz[], heute: number, tage = 84): Form {
   while (verlauf.length < tage) verlauf.unshift(0);
   return { fitness: c, ermuedung: a, form: c - a, verlauf };
 }
+/* Wie hart eine Fahrt war: Anteil der gewichteten Leistung an der FTP, in vier Stufen (wie Fortschritt.swift) */
+export const HAERTEN = ['Locker', 'Grundlage', 'Zügig', 'Hart'];
+export const haerteStufe = (anteil: number) => anteil < .65 ? 0 : anteil < .78 ? 1 : anteil < .9 ? 2 : 3;
+export const haerteVon = (f: { tss: number; zeit: number }) => haerteStufe(f.zeit > 0 ? Math.sqrt((f.tss || 0) / (f.zeit / 36)) : 0);
+
 export const formWort = (f: number) => f > 5 ? 'frisch' : f >= -10 ? 'ausgeglichen' : f >= -25 ? 'im Aufbau' : 'müde';
 
 /* Punkte und Fahrtage einer Woche (Montag bis Sonntag), höchstens bis `bis` */

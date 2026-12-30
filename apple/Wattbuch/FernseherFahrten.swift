@@ -1,11 +1,12 @@
 /* Fahrten: links alle, rechts die, auf der der Fokus steht. Ein Klick geht hinüber zu „Nochmal fahren“ und „Löschen“,
-   Zurück wieder in die Liste. */
+   Zurück wieder in die Liste. Die Farbe sagt, wie hart sie war, wie am iPhone. */
 #if os(tvOS)
 import SwiftUI
 import WattbuchKern
 
 struct Fernfahrten: View {
   @Environment(Modell.self) private var m
+  @Environment(Fernweg.self) private var weg
   @State private var aktiv: String?
   @State private var blick: Modell.FahrtBlick?
   @State private var sicher = false
@@ -18,11 +19,11 @@ struct Fernfahrten: View {
     return g.keys.sorted(by: >).map { id in let f = g[id]!; return Monat(id: id, name: datum(f[0].start).map { Fern.text($0, "MMMM yyyy") } ?? "", km: f.reduce(0) { $0 + $1.km }, fahrten: f) }
   }
   var body: some View {
-    if m.fahrten.isEmpty { Text("Noch keine Fahrt").gross(64).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    if m.fahrten.isEmpty { Text("Noch keine Fahrt").font(.breit(54, .bold)).foregroundStyle(Ton.fg2).frame(maxWidth: .infinity, maxHeight: .infinity) }
     else {
-      HStack(alignment: .top, spacing: 70) {
-        liste.frame(width: 690).focusSection()
-        Group { if let b = blick { einzeln(b) } else { Color.clear } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).focusSection()
+      HStack(alignment: .top, spacing: 36) {
+        liste.frame(width: 660).focusSection()
+        Group { if let b = blick, let f = m.fahrten.first(where: { $0.id == b.d.id }) { einzeln(b, f) } else { Color.clear } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).focusSection()
       }
       .onAppear { if aktiv == nil { aktiv = m.fahrten.first?.id } }
       .onChange(of: zeile) { _, z in if let z { aktiv = z } }
@@ -37,58 +38,64 @@ struct Fernfahrten: View {
   }
   private var liste: some View {
     ScrollView(showsIndicators: false) {
-      LazyVStack(alignment: .leading, spacing: 10) {
+      LazyVStack(alignment: .leading, spacing: 8) {
         ForEach(monate) { mo in
-          HStack(alignment: .firstTextBaseline) { Text(mo.name).font(.sora(32, .semibold)); Spacer(); Text(fmt(mo.km) + " km").font(.manrope(26, .semibold)).foregroundStyle(Farbe.fg2) }.padding(.top, 22).padding(.horizontal, 26)
+          HStack(alignment: .firstTextBaseline) { Text(mo.name).font(.s(28, .semibold)); Spacer(); Text(fmt(mo.km) + " km").font(.s(25)).foregroundStyle(Ton.fg2) }.padding(.top, mo.id == monate.first?.id ? 4 : 26).padding(.bottom, 4).padding(.horizontal, 18)
           ForEach(mo.fahrten) { f in
             Button { tat = f.routeId.flatMap { r in m.runden.firstIndex { $0.id == r } } == nil ? 1 : 0 } label: {
-              HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 0) { Text(f.name).font(.manrope(31, .bold)); Text(Fern.wann(f.start)).font(.manrope(25)).foregroundStyle(Farbe.fg2) }
+              HStack(spacing: 20) {
+                Fahrtmarke(f: f, gross: 76)
+                VStack(alignment: .leading, spacing: 1) { Text(f.name).font(.s(28, .medium)); Text("\(Haerte(f).name), \(wann(f.start))").font(.s(23)).foregroundStyle(Ton.fg2) }
                 Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 0) { Text(fmt(f.km, 1) + " km").font(.sora(30, .semibold)); Text(zeit(f.zeit)).font(.manrope(25)).foregroundStyle(Farbe.fg2) }.fixedSize()
+                VStack(alignment: .trailing, spacing: 1) { Ziffer(zahl: fmt(f.km, 1), einheit: "km", pt: 30); Text(zeit(f.zeit)).font(.s(23)).foregroundStyle(Ton.fg2) }.fixedSize()
               }.lineLimit(1).frame(maxWidth: .infinity)
             }
-            .buttonStyle(Fernkarte(gewaehlt: f.id == aktiv, wachse: 1.02, innen: EdgeInsets(top: 12, leading: 26, bottom: 12, trailing: 26)))
+            .buttonStyle(Fernkarte(gewaehlt: f.id == aktiv, rund: 28, wachse: 1.02, innen: EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 24)))
             .focused($zeile, equals: f.id).disabled(zeile == nil && f.id != aktiv)
           }
         }
       }
-      .padding(.horizontal, 20).padding(.bottom, 60)
+      .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 60)
     }
     .padding(.horizontal, -20)
-    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.03), .init(color: .black, location: 0.93), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).padding(.horizontal, -40))
+    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.02), .init(color: .black, location: 0.94), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).padding(.horizontal, -40))
   }
-  private func einzeln(_ b: Modell.FahrtBlick) -> some View {
-    let d = b.d, runde = m.fahrten.first { $0.id == d.id }?.routeId.flatMap { r in m.runden.firstIndex { $0.id == r } }
-    return VStack(alignment: .leading, spacing: 0) {
-      Text(Fern.wann(d.start) + (datum(d.start).map { ", " + Fern.text($0, "HH:mm") } ?? "")).font(.manrope(28, .semibold)).foregroundStyle(Farbe.hell)
-      Text(d.name).gross(64).lineLimit(1).minimumScaleFactor(0.5)
-      HStack(alignment: .top, spacing: 44) {
-        Fernzahl(schild: "Zeit", zahl: zeit(d.dauer), pt: 50)
-        Fernzahl(schild: "Strecke", zahl: fmt(d.km, 1), einheit: "km", pt: 50)
-        if let w = d.avgW { Fernzahl(schild: d.geschaetzt ? "Geschätzt" : "Schnitt", zahl: fmt(w), einheit: "W", pt: 50) }
-        if let h = d.hr { Fernzahl(schild: "Puls", zahl: fmt(h), pt: 50) }
-        Fernzahl(schild: "Höhe", zahl: fmt(d.hm), einheit: "m", pt: 50)
-      }.padding(.top, 14)
-      if b.watt.count > 1 || b.hoehe.count > 1 {
-        ZStack {
-          if b.hoehe.count > 1, let lo = b.hoehe.min(), let hi = b.hoehe.max() { Fernlinie(werte: b.hoehe, farbe: Fern.rose, tief: lo - 4, hoch: lo + max(hi - lo, 30) * 1.7, breite: 2) }
-          if b.watt.count > 1 { Fernlinie(werte: b.watt, farbe: Farbe.bernstein, flaeche: b.hoehe.isEmpty, breite: 3) }
-        }.frame(height: 200).padding(.top, 26)
-      }
-      if b.zonen.reduce(0, +) > 0 { zonen(b.zonen).padding(.top, 26) }
-      if !b.beste.isEmpty {
-        HStack(alignment: .top, spacing: 44) { ForEach(b.beste.filter { [5, 60, 300, 1200].contains($0.dauer) }, id: \.dauer) { x in Fernzahl(schild: "Beste " + dauerText(x.dauer), zahl: fmt(x.watt), einheit: "W", pt: 42) } }.padding(.top, 26)
-      }
-      Spacer(minLength: 20)
-      HStack(spacing: 26) {
-        if let i = runde { Button("Nochmal fahren") { m.waehle(i, rev: m.fahrten.first { $0.id == d.id }?.rev ?? false); weg.seite = .fahren }.buttonStyle(Fernknopf(haupt: true)).focused($tat, equals: 0) }
+  private func einzeln(_ b: Modell.FahrtBlick, _ f: FahrtKurz) -> some View {
+    let d = b.d, runde = f.routeId.flatMap { r in m.runden.firstIndex { $0.id == r } }
+    let beste = b.beste.filter { [60, 300, 1200].contains($0.dauer) }
+    return VStack(alignment: .leading, spacing: Fern.spalt) {
+      Fernheld(saat: d.name.unicodeScalars.reduce(3) { ($0 * 31 + Int($1.value)) % 97 }) {
+        Text("\(Haerte(f).name), \(wann(d.start))" + (datum(d.start).map { ", " + Fern.text($0, "HH:mm") } ?? "")).font(.s(28, .medium)).foregroundStyle(Auf.fg2)
+        Text(d.name).font(.breit(52, .bold)).tracking(-1.6).lineLimit(1).minimumScaleFactor(0.5).padding(.top, 2)
+        HStack(alignment: .top, spacing: 46) {
+          Fernzahl(schild: "Zeit", zahl: zeit(d.dauer), pt: 48, held: true)
+          Fernzahl(schild: "Strecke", zahl: fmt(d.km, 1), einheit: "km", pt: 48, held: true)
+          if let w = d.avgW { Fernzahl(schild: d.geschaetzt ? "Geschätzt" : "Schnitt", zahl: fmt(w), einheit: "W", pt: 48, held: true) }
+          if let h = d.hr { Fernzahl(schild: "Puls", zahl: fmt(h), pt: 48, held: true) }
+          if d.hm >= 5 { Fernzahl(schild: "Höhe", zahl: fmt(d.hm), einheit: "m", pt: 48, held: true) }
+        }.padding(.top, 16)
+        kurve(b).padding(.top, 24)
+      }.environment(\.stimmung, Haerte(f).stimmung).id(d.id)
+      HStack(spacing: Fern.spalt) {
+        if b.zonen.reduce(0, +) > 0 { Fernkachel { zonen(b.zonen) } }
+        if !beste.isEmpty { Fernkachel { HStack(alignment: .top, spacing: 20) { ForEach(beste, id: \.dauer) { x in Fernzahl(schild: (x.dauer == beste[0].dauer ? "Beste " : "") + dauerText(x.dauer), zahl: fmt(x.watt), einheit: "W", pt: 42).frame(maxWidth: .infinity, alignment: .leading) } } } }
+      }.frame(height: 160)
+      HStack(spacing: 20) {
+        if let i = runde { Button("Nochmal fahren") { m.waehle(i, rev: f.rev); weg.seite = .fahren }.buttonStyle(Fernknopf(haupt: true)).focused($tat, equals: 0) }
         Button(sicher ? "Wirklich löschen" : "Löschen") { if sicher { loesche(d.id) } else { sicher = true } }.buttonStyle(Fernknopf(rot: sicher)).focused($tat, equals: 1)
       }
     }
     .onExitCommand { zeile = aktiv }
   }
-  @Environment(Fernweg.self) private var weg
+  /* Die Leistung als Striche über die Zeit; ohne Wattmessung die Höhe */
+  @ViewBuilder private func kurve(_ b: Modell.FahrtBlick) -> some View {
+    let roh = b.watt.count > 1 ? b.watt : b.hoehe, n = 96
+    if roh.count > 1 {
+      let w = (0..<n).map { i -> Double in let a = i * roh.count / n, e = max(a + 1, (i + 1) * roh.count / n); return roh[a..<min(e, roh.count)].reduce(0, +) / Double(max(1, min(e, roh.count) - a)) }
+      let tief = b.watt.count > 1 ? 0 : (w.min() ?? 0) - 10
+      Fernstriche(s: w.map { Strich(max(0.01, $0 - tief), Auf.fg.opacity(0.62)) }, an: w.indices.max { w[$0] < w[$1] })
+    } else { Spacer(minLength: 0) }
+  }
   /* Danach steht die nächste Fahrt da, mit dem Fokus in der Liste */
   private func loesche(_ id: String) {
     let i = m.fahrten.firstIndex { $0.id == id } ?? 0
@@ -96,11 +103,12 @@ struct Fernfahrten: View {
     let n = m.fahrten.isEmpty ? nil : m.fahrten[min(i, m.fahrten.count - 1)].id
     sicher = false; aktiv = n; blick = nil; Task { zeile = n }
   }
+  /* Zeit je Zone in Minuten, jede Farbe mit ihrem Namen */
   private func zonen(_ z: [Double]) -> some View {
     let da = z.indices.filter { z[$0] >= 30 }, alles = max(1, da.reduce(0) { $0 + z[$1] })
-    return VStack(alignment: .leading, spacing: 12) {
-      GeometryReader { g in HStack(spacing: 5) { ForEach(da, id: \.self) { i in Capsule().fill(Fern.zonen[i]).frame(width: max(14, (g.size.width - 5 * CGFloat(da.count - 1)) * CGFloat(z[i] / alles) - 2)) } } }.frame(height: 18)
-      HStack(spacing: 30) { ForEach(da, id: \.self) { i in HStack(spacing: 9) { Circle().fill(Fern.zonen[i]).frame(width: 14, height: 14); Text("\(ZONEN[i].name) \(fmt(z[i] / 60))").font(.manrope(24, .semibold)).foregroundStyle(Farbe.fg2) } } }.lineLimit(1).fixedSize()
+    return VStack(alignment: .leading, spacing: 14) {
+      GeometryReader { g in HStack(spacing: 5) { ForEach(da, id: \.self) { i in Capsule().fill(Ton.zonen[i]).frame(width: max(14, (g.size.width - 5 * CGFloat(da.count - 1)) * CGFloat(z[i] / alles) - 2)) } } }.frame(height: 16)
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .leading), count: 3), alignment: .leading, spacing: 8) { ForEach(da, id: \.self) { i in HStack(spacing: 9) { Circle().fill(Ton.zonen[i]).frame(width: 14, height: 14); Text("\(ZONEN[i].name) \(fmt(z[i] / 60))").font(.s(24)).foregroundStyle(Ton.fg2) } } }.lineLimit(1).minimumScaleFactor(0.8)
     }
   }
 }

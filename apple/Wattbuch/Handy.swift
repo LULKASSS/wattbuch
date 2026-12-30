@@ -4,7 +4,7 @@
    Aussehen seit dem 24.12.2026 (Lukas schickte ein Video, in dem ein Dashboard „entschlackt“ wird). Die Regeln daraus:
    - Neutraler Grund, Kacheln darauf, hell und dunkel wie das iPhone eingestellt ist. Kein Lila.
    - Eine Karte je Seite mit Verlauf: der Held mit der wichtigsten Zahl und ihrem Bild (HandyHeld.swift). Seine Farbe sagt,
-     worum es geht, an einer Fahrt, wie hart sie war (HandyStimmung.swift); dieselben Farben tragen die Zeichen der Fahrten.
+     worum es geht, an einer Fahrt, wie hart sie war (Look.swift); dieselben Farben tragen die Zeichen der Fahrten.
    - Ein Maß für alles: RAND außen, SPALT zwischen Kacheln, INNEN in ihnen. Jeder Wert hat seinen eigenen Platz.
    - Eine Schrift in wenigen Größen (Font.s, Ziffer). Nachkommastellen und Einheiten treten zurück.
    - Keine Zahl steht zweimal auf einer Seite. Knöpfe sagen, was sie tun („74,4 kg übernehmen“).
@@ -47,31 +47,6 @@ struct Handy: View {
     .onChange(of: lage) { _, neu in if neu == .active { m.rechnePlan(); m.werteAus(); m.gleicheAb(); m.garmin.hole(); m.health.hole() } }   // beim Öffnen nachsehen, was der Fernseher gebracht hat
   }
 }
-
-/* Farben des iPhones, je einmal für hell und dunkel. Grün heißt überall besser, Bernstein aufpassen, Rot zu viel. */
-enum Ton {
-  static func zwei(_ hell: UInt32, _ dunkel: UInt32) -> Color {
-    func u(_ h: UInt32) -> UIColor { UIColor(red: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }
-    let a = u(hell), b = u(dunkel); return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? b : a })
-  }
-  static let grund = zwei(0xF1F2F0, 0x0A0B0B), karte = zwei(0xFFFFFF, 0x171918), mulde = zwei(0xEAECE9, 0x282B2A)
-  static let fg = zwei(0x101413, 0xF0F3F1), fg2 = zwei(0x565E5B, 0xA6ADAA), fg3 = zwei(0x6E7673, 0x878F8C), linie = zwei(0xE6E8E5, 0x2A2D2C)
-  static let gut = zwei(0x137A4B, 0x63D39E), achtung = zwei(0xA85B08, 0xF2B163), rot = zwei(0xC4342F, 0xF47C74)
-  static let heute = zwei(0xE8902A, 0xF2B163)                          // Bernstein als Fläche: hier ist heute
-  /* geordnet von leicht nach hart; auf Farbfehlsichtigkeit geprüft, stehen immer mit Namen */
-  static let zonen: [Color] = [zwei(0xA3ACA9, 0x7D8683), zwei(0x3D8FCF, 0x4797DA), zwei(0x2C9C6A, 0x2FA06D), zwei(0xE3A72A, 0xD09A28), zwei(0xD9541C, 0xD65A28), zwei(0x8F1D45, 0xB0356A)]
-}
-/* Farben auf dem Helden, in hell und dunkel gleich; Schrift soll mindestens 4,5 : 1 haben */
-enum Auf {
-  static let fg = Color.white, fg2 = Color.white.opacity(0.8), leise = Color.white.opacity(0.52), blass = Color.white.opacity(0.30), chip = Color.white.opacity(0.15)
-  static let gut = Color(red: 0.61, green: 0.96, blue: 0.76), achtung = Color(red: 1, green: 0.77, blue: 0.45), tinte = Color(red: 0.06, green: 0.08, blue: 0.075)
-}
-extension Font {
-  static func s(_ pt: CGFloat, _ w: Font.Weight = .regular) -> Font { .system(size: pt, weight: w) }
-  static func breit(_ pt: CGFloat, _ w: Font.Weight = .semibold) -> Font { .system(size: pt, weight: w).width(.expanded) }   // dieselbe Schrift, breit gestellt: Seitentitel und die Zahl des Helden
-}
-/* Rand der Seite, Abstand zwischen Kacheln, Luft in einer Kachel, ihre Rundung */
-let RAND: CGFloat = 14, SPALT: CGFloat = 8, INNEN: CGFloat = 16, RUND: CGFloat = 22
 
 extension EnvironmentValues { @Entry var bilder: Namespace.ID? = nil }
 
@@ -191,26 +166,6 @@ struct Kopf: View {
     }
   }
 }
-/* Eine Zahl: Das Ganze zählt, Nachkommastellen und Einheit treten zurück */
-struct Ziffer: View {
-  let zahl: String; var einheit = ""; var pt: CGFloat = 28; var farbe = Ton.fg; var leise = Ton.fg3; var breit = false
-  var body: some View {
-    let k = zahl.firstIndex(of: ","), ganz = k.map { String(zahl[..<$0]) } ?? zahl, rest = k.map { String(zahl[$0...]) } ?? ""
-    HStack(alignment: .firstTextBaseline, spacing: max(3.5, pt * 0.10)) {
-      Text("\(Text(ganz).foregroundStyle(farbe))\(Text(rest).foregroundStyle(leise))").font(breit ? .breit(pt, .semibold) : .s(pt, .medium)).tracking(-pt * (breit ? 0.045 : 0.035)).contentTransition(.numericText())
-      if !einheit.isEmpty { Text(einheit).font(.s(max(13, pt * 0.42))).foregroundStyle(leise) }
-    }.lineLimit(1).minimumScaleFactor(0.5)
-  }
-}
-/* Um wie viel es sich verändert hat; gut nil = ohne Wertung */
-struct Um: Equatable { var text: String, hoch: Bool, gut: Bool? }
-struct Pfeil: View {
-  let um: Um; var nach = ""
-  var body: some View {
-    HStack(spacing: 3) { Image(systemName: um.hoch ? "arrow.up.right" : "arrow.down.right").font(.s(11, .semibold)); Text(um.text).font(.s(13.5, .medium)) ; if !nach.isEmpty { Text(nach).font(.s(13.5)).foregroundStyle(Ton.fg2) } }
-      .foregroundStyle(um.gut == true ? Ton.gut : um.gut == false ? Ton.achtung : Ton.fg2).lineLimit(1).minimumScaleFactor(0.8)
-  }
-}
 /* Name, Zahl, darunter ein Wort: für mehrere Werte in einer Kachel */
 struct Kennwert: View {
   let zahl: String, einheit: String, schild: String; var farbe = Ton.fg; var pt: CGFloat = 24; var um: Um? = nil
@@ -317,31 +272,6 @@ struct Zeile: View {
   }
 }
 struct Marke: View { let bild: String; var farbe = Ton.fg; var body: some View { Image(systemName: bild).font(.s(15, .medium)).foregroundStyle(farbe).frame(width: 40, height: 40).background(farbe == Ton.fg ? AnyShapeStyle(Ton.mulde) : AnyShapeStyle(farbe.opacity(0.15)), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) } }
-
-/* Fortschritt als Bahn mit Füllung */
-struct Bahnbalken: View {
-  let anteil: Double; var farbe = Ton.fg; var hoehe: CGFloat = 8
-  var body: some View {
-    GeometryReader { g in Capsule().fill(Ton.mulde).overlay(alignment: .leading) { Capsule().fill(farbe).frame(width: max(hoehe, g.size.width * CGFloat(min(max(anteil, 0), 1)))) } }.frame(height: hoehe)
-  }
-}
-
-/* ---------- Kleine Helfer für Text ---------- */
-func heuteTag() -> Int { tagNr(Date()) }
-func wann(_ iso: String) -> String {
-  guard let d = datum(iso) else { return "" }
-  let f = DateFormatter(); f.locale = Locale(identifier: "de_DE")
-  if Calendar.current.isDateInToday(d) { return "Heute" }; if Calendar.current.isDateInYesterday(d) { return "Gestern" }
-  f.dateFormat = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) ? "EE d. MMMM" : "d. MMMM yyyy"
-  return f.string(from: d)
-}
-/* Tag (Nummer) als Text: „14. März“ oder mit Muster */
-func tagText(_ tag: Int, _ muster: String = "d. MMMM") -> String {
-  let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = muster
-  return f.string(from: Date(timeIntervalSince1970: Double(tag) * 86400))
-}
-/* 2:45 h */
-func stunden(_ sek: Double) -> String { let m = Int((sek / 60).rounded()); return "\(m / 60):\(String(format: "%02d", m % 60))" }
 
 /* Erfundene Fahrten zum Ansehen im Simulator (nur mit -sim -beispiel, nur in den Ordner der simulierten Fahrten) */
 #if DEBUG

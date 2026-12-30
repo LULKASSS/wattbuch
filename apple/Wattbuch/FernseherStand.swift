@@ -1,4 +1,4 @@
-/* Stand: wo man steht, je Thema ein Bild, das ganz auf den Schirm passt. Gerechnet wird im Paket. */
+/* Stand: wo man steht, je Thema ein Bild, das ganz auf den Schirm passt: links der Held, rechts Kacheln. Gerechnet wird im Paket. */
 #if os(tvOS)
 import SwiftUI
 import WattbuchKern
@@ -7,7 +7,7 @@ struct Fernstand: View {
   @Environment(Fernweg.self) private var weg
   var body: some View {
     @Bindable var weg = weg
-    VStack(alignment: .leading, spacing: 40) {
+    VStack(alignment: .leading, spacing: 26) {
       Unterreihe(namen: ["Form", "Umfang", "Leistung", "Bestwerte", "Saison"], wahl: $weg.stand)
       Group {
         switch weg.stand { case 0: Fernform(); case 1: Fernumfang(); case 2: Fernleistung(); case 3: Fernbeste(); default: Fernsaison() }
@@ -15,28 +15,29 @@ struct Fernstand: View {
     }.animation(.easeInOut(duration: 0.22), value: weg.stand)
   }
 }
-private struct Leer: View { let text: String; var body: some View { Text(text).gross(56).frame(maxWidth: .infinity, maxHeight: .infinity) } }
+private struct Leer: View { let text: String; var body: some View { Text(text).font(.breit(54, .bold)).foregroundStyle(Ton.fg2).frame(maxWidth: .infinity, maxHeight: .infinity) } }
+/* Held links, rechts eine Spalte Kacheln */
+private struct Fernseite<H: View, K: View>: View {
+  let saat: Int, stimmung: Stimmung; @ViewBuilder let held: H; @ViewBuilder let kacheln: K
+  var body: some View {
+    HStack(spacing: Fern.spalt) { Fernheld(saat: saat) { held }.environment(\.stimmung, stimmung); VStack(spacing: Fern.spalt) { kacheln }.frame(width: 480) }
+  }
+}
 
 private struct Fernform: View {
   @Environment(Modell.self) private var m
   var body: some View {
-    let heute = tagNr(Date()), v = formVerlauf(m.fahrten, heute: heute, tage: 84), hoch = max(10, v.map { max($0.fitness, $0.ermuedung) }.max() ?? 10) * 1.1
+    let heute = heuteTag(), v = formVerlauf(m.fahrten, heute: heute, tage: 84)
     if let l = v.last, !m.fahrten.isEmpty {
       let r = rampe(v), w = summe(m.fahrten, von: montag(heute), bis: heute)
-      VStack(alignment: .leading, spacing: 44) {
-        HStack(alignment: .top, spacing: 110) {
-          Fernzahl(schild: "Fitness", zahl: fmt(l.fitness), unter: r.map { ($0 >= 0 ? "+" : "−") + fmt(abs($0), 1) + " in 7 Tagen" }, unterFarbe: (r ?? 0) > 0 ? Farbe.gut : Farbe.fg2, pt: 104)
-          Fernzahl(schild: "Ermüdung", zahl: fmt(l.ermuedung), farbe: Fern.rose, pt: 104)
-          Fernzahl(schild: "Form", zahl: (l.form > 0.5 ? "+" : l.form < -0.5 ? "−" : "") + fmt(abs(l.form)), unter: formWort(l.form), unterFarbe: l.form > 5 ? Farbe.gut : l.form < -25 ? Farbe.rot : Farbe.fg2, pt: 104)
-          Fernzahl(schild: "Diese Woche", zahl: fmt(w.punkte), einheit: "Punkte", unter: w.n == 1 ? "1 Fahrt" : "\(w.n) Fahrten", pt: 104)
-        }
-        VStack(spacing: 14) {
-          ZStack {
-            Fernlinie(werte: v.map(\.fitness), hoch: hoch, breite: 5, punkt: true)
-            Fernlinie(werte: v.map(\.ermuedung), farbe: Fern.rose, hoch: hoch, flaeche: false, breite: 3, punkt: true)
-          }.frame(maxHeight: .infinity)
-          HStack { Text(Fern.tag(heute - 83)); Spacer(); Text(Fern.tag(heute - 42)); Spacer(); Text("Heute") }.font(.manrope(25, .semibold)).foregroundStyle(Farbe.fg2)
-        }
+      Fernseite(saat: 11, stimmung: .tanne) {
+        Fernheldkopf(name: "Fitness", zahl: fmt(l.fitness), um: r.map { Um(text: fmt(abs($0), 1), hoch: $0 >= 0, gut: $0 > 0.05 ? true : nil) }, unter: r == nil ? "" : "in 7 Tagen")
+        Fernstriche(s: v.map { Strich($0.fitness, Auf.fg.opacity(0.62)) }, an: v.count - 1).padding(.top, 24)
+        Fernfuss(links: tagText(heute - v.count + 1), rechts: "Heute")
+      } kacheln: {
+        Fernkachel { Fernzahl(schild: "Form", zahl: (l.form > 0.5 ? "+" : l.form < -0.5 ? "−" : "") + fmt(abs(l.form)), unter: formWort(l.form), unterFarbe: l.form > 5 ? Ton.gut : l.form < -25 ? Ton.rot : Ton.fg2, pt: 72) }
+        Fernkachel { VStack(alignment: .leading, spacing: 16) { Fernzahl(schild: "Ermüdung", zahl: fmt(l.ermuedung), pt: 72); Fernlinie(werte: v.suffix(42).map(\.ermuedung), farbe: Stimmung.tanne.akzent, punkt: true) } }
+        Fernkachel { Fernzahl(schild: "Diese Woche", zahl: fmt(w.punkte), einheit: "Punkte", unter: w.n == 1 ? "1 Fahrt" : "\(w.n) Fahrten", pt: 72) }
       }
     } else { Leer(text: "Noch keine Fahrt") }
   }
@@ -44,16 +45,16 @@ private struct Fernform: View {
 
 private struct Fernumfang: View {
   @Environment(Modell.self) private var m
+  private func std(_ s: Double) -> String { stunden(s) + " h" }
   var body: some View {
-    let heute = tagNr(Date()), wo = zeitraeume(m.fahrten, .woche, heute: heute, n: 12), mo = zeitraeume(m.fahrten, .monat, heute: heute, n: 1).last, ja = zeitraeume(m.fahrten, .jahr, heute: heute, n: 1).last, s = serie(m.fahrten, heute: heute)
-    VStack(alignment: .leading, spacing: 44) {
-      HStack(alignment: .top, spacing: 110) {
-        ForEach(Array([("Diese Woche", wo.last), ("Dieser Monat", mo), ("Dieses Jahr", ja)].enumerated()), id: \.offset) { _, x in
-          if let z = x.1 { Fernzahl(schild: x.0, zahl: fmt(z.km), einheit: "km", unter: "\(Fern.stunden(z.sek)) h · \(fmt(z.hm)) Hm", pt: 104) }
-        }
-        if s > 0 { Fernzahl(schild: "Serie", zahl: String(s), einheit: s == 1 ? "Woche" : "Wochen", farbe: Farbe.gut, pt: 104) }
-      }
-      Fernsaeulen(saeulen: wo.enumerated().map { i, z in .init(name: i == wo.count - 1 ? "Jetzt" : Fern.tag(z.von, "d.M."), wert: z.km, zahl: fmt(z.km), hell: i == wo.count - 1) }, breite: 84).frame(maxHeight: .infinity)
+    let heute = heuteTag(), wo = zeitraeume(m.fahrten, .woche, heute: heute, n: 12), mo = zeitraeume(m.fahrten, .monat, heute: heute, n: 1).last, ja = zeitraeume(m.fahrten, .jahr, heute: heute, n: 1).last, s = serie(m.fahrten, heute: heute)
+    Fernseite(saat: 23, stimmung: .glut) {
+      if let z = wo.last { Fernheldkopf(name: "Diese Woche", zahl: fmt(z.km), einheit: "km", unter: "\(std(z.sek)), \(fmt(z.hm)) Hm") }
+      Fernsaeulen(saeulen: wo.enumerated().map { i, z in .init(name: i == wo.count - 1 ? "Jetzt" : tagText(z.von, "d.M."), wert: z.km, zahl: fmt(z.km), hell: i == wo.count - 1) }, breite: 26, held: true).padding(.top, 24)
+    } kacheln: {
+      if let z = mo { Fernkachel { Fernzahl(schild: "Dieser Monat", zahl: fmt(z.km), einheit: "km", unter: "\(std(z.sek)), \(fmt(z.hm)) Hm", pt: 72) } }
+      if let z = ja { Fernkachel { Fernzahl(schild: "Dieses Jahr", zahl: fmt(z.km), einheit: "km", unter: "\(std(z.sek)), \(fmt(z.hm)) Hm", pt: 72) } }
+      Fernkachel { Fernzahl(schild: "Serie", zahl: String(s), einheit: s == 1 ? "Woche" : "Wochen", unter: "ab zwei Fahrten", farbe: s > 1 ? Ton.gut : Ton.fg, pt: 72) }
     }
   }
 }
@@ -61,40 +62,42 @@ private struct Fernumfang: View {
 private struct Fernleistung: View {
   @Environment(Modell.self) private var m
   var body: some View {
-    let heute = tagNr(Date()), alle = leistungskurve(m.fahrten), neu = leistungskurve(m.fahrten, ab: heute - 90), typ = fahrertyp(neu, ftp: m.werte.ftp), verlauf = ftpVerlauf(m.fahrten, ftpJetzt: m.werte.ftp)
-    VStack(alignment: .leading, spacing: 44) {
-      HStack(alignment: .top, spacing: 110) {
-        let vor = verlauf.first.map { m.werte.ftp - $0.ftp } ?? 0
-        Fernzahl(schild: "FTP", zahl: fmt(m.werte.ftp), einheit: "W", unter: abs(vor) >= 1 ? (vor > 0 ? "+" : "−") + fmt(abs(vor)) + " W seit " + (datum(verlauf[0].start).map { Fern.text($0, "MMMM yyyy") } ?? "") : nil, unterFarbe: vor > 0 ? Farbe.gut : Farbe.fg2, pt: 104)
-        Fernzahl(schild: "Je Kilo", zahl: fmt(m.werte.ftp / max(m.werte.weight, 1), 2), einheit: "W/kg", pt: 104)
-        if let t = typ { Fernzahl(schild: "Fahrertyp", zahl: t.name, unter: t.luecke.map { "Lücke: " + $0.name }, pt: 78) }
-      }
+    let heute = heuteTag(), alle = leistungskurve(m.fahrten), neu = leistungskurve(m.fahrten, ab: heute - 90), typ = fahrertyp(neu, ftp: m.werte.ftp), verlauf = ftpVerlauf(m.fahrten, ftpJetzt: m.werte.ftp), vor = verlauf.first.map { m.werte.ftp - $0.ftp } ?? 0
+    Fernseite(saat: 37, stimmung: .glut) {
+      Fernheldkopf(name: "FTP", zahl: fmt(m.werte.ftp), einheit: "W", um: abs(vor) >= 1 ? Um(text: fmt(abs(vor)) + " W", hoch: vor > 0, gut: vor > 0 ? true : nil) : nil, unter: abs(vor) >= 1 ? "seit " + (datum(verlauf[0].start).map { Fern.text($0, "MMMM yyyy") } ?? "") : "")
       if alle.contains(where: { $0 != nil }) {
-        VStack(alignment: .leading, spacing: 14) {
-          HStack(spacing: 34) {
-            Text("Beste Leistung").font(.sora(34, .semibold))
-            ForEach([("90 Tage", Farbe.bernstein), ("Allzeit", Farbe.fg.opacity(0.28))], id: \.0) { x in HStack(spacing: 11) { Circle().fill(x.1).frame(width: 16, height: 16); Text(x.0).font(.manrope(26, .semibold)).foregroundStyle(Farbe.fg2) } }
-          }
-          Fernsaeulen(saeulen: DAUERN.indices.compactMap { i in alle.indices.contains(i) ? alle[i].map { a in let n = neu.indices.contains(i) ? neu[i] : nil; return .init(name: dauerText(DAUERN[i]), wert: n ?? 0, zahl: fmt(n ?? a), hell: n != nil, dahinter: a) } : nil }, breite: 110).frame(maxHeight: .infinity)
-        }
+        HStack(spacing: 28) {
+          Text("Beste Leistung").font(.s(28, .semibold))
+          ForEach([("90 Tage", Auf.fg), ("Allzeit", Auf.fg.opacity(0.3))], id: \.0) { x in HStack(spacing: 10) { Circle().fill(x.1).frame(width: 14, height: 14); Text(x.0).font(.s(25)).foregroundStyle(Auf.fg2) } }
+        }.padding(.top, 30)
+        Fernsaeulen(saeulen: DAUERN.indices.compactMap { i in alle.indices.contains(i) ? alle[i].map { a in let n = neu.indices.contains(i) ? neu[i] : nil; return .init(name: dauerText(DAUERN[i]), wert: n ?? 0, zahl: fmt(n ?? a), hell: n != nil, dahinter: a) } : nil }, breite: 40, held: true).padding(.top, 14)
       }
+    } kacheln: {
+      Fernkachel { Fernzahl(schild: "Je Kilo", zahl: fmt(m.werte.ftp / max(m.werte.weight, 1), 2), einheit: "W/kg", pt: 72) }
+      if let t = typ { Fernkachel { Fernzahl(schild: "Fahrertyp", zahl: t.name, unter: t.luecke.map { "Lücke: " + $0.name }, pt: 50) } }
+      if let i = DAUERN.firstIndex(of: 1200), neu.indices.contains(i), let w = neu[i] { Fernkachel { Fernzahl(schild: "Beste 20 min", zahl: fmt(w), einheit: "W", unter: "90 Tage", pt: 72) } }
     }
   }
 }
 
 private struct Fernbeste: View {
   @Environment(Modell.self) private var m
+  private func wert(_ x: Bestwert) -> (String, String) { switch x.art { case .km: (fmt(x.wert, 1), "km"); case .kmh: (fmt(x.wert, 1), "km/h"); case .watt: (fmt(x.wert), "W"); case .hm: (fmt(x.wert), "Hm"); case .zeit: (zeit(x.wert), "") } }
   var body: some View {
-    let b = bestwerte(m.fahrten)
-    if b.isEmpty { Leer(text: "Noch keine Fahrt") }
-    else {
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), alignment: .leading, spacing: 56) {
-        ForEach(Array(b.prefix(9).enumerated()), id: \.offset) { _, x in
-          let w: (String, String) = switch x.art { case .km: (fmt(x.wert, 1), "km"); case .kmh: (fmt(x.wert, 1), "km/h"); case .watt: (fmt(x.wert), "W"); case .hm: (fmt(x.wert), "Hm"); case .zeit: (zeit(x.wert), "") }
-          Fernzahl(schild: x.name, zahl: w.0, einheit: w.1, unter: Fern.wann(x.start), pt: 84)
+    let b = Array(bestwerte(m.fahrten).prefix(9))
+    if let erster = b.first {
+      let rest = Array(b.dropFirst()), w = wert(erster)
+      HStack(spacing: Fern.spalt) {
+        Fernheld(saat: 53) { Fernheldkopf(name: erster.name, zahl: w.0, einheit: w.1, unter: wann(erster.start)) }.environment(\.stimmung, .ocker).frame(width: 640)
+        VStack(spacing: Fern.spalt) {
+          ForEach(Array(stride(from: 0, to: rest.count, by: 2)), id: \.self) { i in
+            HStack(spacing: Fern.spalt) {
+              ForEach(rest[i..<min(i + 2, rest.count)], id: \.name) { x in let v = wert(x); Fernkachel { Fernzahl(schild: x.name, zahl: v.0, einheit: v.1, unter: wann(x.start), pt: rest.count > 4 ? 52 : 84) } }
+            }
+          }
         }
       }
-    }
+    } else { Leer(text: "Noch keine Fahrt") }
   }
 }
 
@@ -107,32 +110,29 @@ private struct Fernsaison: View {
     if aendern { Fernziel { aendern = false; Task { knopf = true } } }
     else if let s = m.saison, let p = m.plan { weg(s, p) }
     else {
-      VStack(alignment: .leading, spacing: 34) { Text("Keine Saison").gross(84); Button("Ziel setzen") { aendern = true }.buttonStyle(Fernknopf(haupt: true, pt: 34)).focused($knopf) }.padding(.top, 60)
+      VStack(spacing: 30) { Text("Keine Saison").font(.breit(54, .bold)).foregroundStyle(Ton.fg2); Button("Ziel setzen") { aendern = true }.buttonStyle(Fernknopf(haupt: true, pt: 33)).focused($knopf) }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
   private func weg(_ s: Saison, _ p: Tagesplan) -> some View {
-    let heute = tagNr(Date()), f = fortschritt(s, m.fahrten, ftp: m.werte.ftp), e = s.art == .ftp ? "W" : "km"
+    let heute = heuteTag(), f = fortschritt(s, m.fahrten, ftp: m.werte.ftp), e = s.art == .ftp ? "W" : "km", alle = wochen(s)
     let woche = planTage(s, m.fahrten, heute: heute, ftp: m.werte.ftp, von: montag(heute), bis: montag(heute) + 6, mitTest: true)
-    let alle = wochen(s)
-    return VStack(alignment: .leading, spacing: 38) {
-      HStack(alignment: .top, spacing: 100) {
-        Fernzahl(schild: "Ziel bis " + Fern.tag(tagAus(s.bis)), zahl: fmt(s.ziel), einheit: e, unter: "Jetzt \(fmt(f.jetzt)) \(e)", pt: 104)
-        Fernzahl(schild: "Heute", zahl: p.erledigt ? "Gefahren" : p.art.name, unter: p.erledigt || p.art == .frei ? nil : "\(fmt(p.minuten)) min · \(fmt(p.watt)) W", farbe: p.erledigt ? Farbe.gut : Farbe.fg, pt: 78)
-        Fernzahl(schild: "Woche \(p.woche.nr) von \(p.wochen)", zahl: "\(p.fahrtenIst) von \(p.fahrtenSoll)", unter: "\(fmt(p.ist)) von \(fmt(p.soll)) Punkten", farbe: p.fahrtenIst >= p.fahrtenSoll ? Farbe.gut : Farbe.fg, pt: 78)
-        Spacer(minLength: 0)
-        Button("Ziel ändern") { aendern = true }.buttonStyle(Fernknopf()).focused($knopf).padding(.top, 30)
+    return Fernseite(saat: 71, stimmung: .tanne) {
+      HStack(alignment: .top) {
+        Fernheldkopf(name: "Ziel bis " + tagText(tagAus(s.bis)), zahl: fmt(s.ziel), einheit: e, unter: "Jetzt \(fmt(f.jetzt)) \(e)")
+        Spacer(minLength: 20)
+        Button("Ziel ändern") { aendern = true }.buttonStyle(Fernknopf(held: true)).focused($knopf)
       }
-      GeometryReader { g in Capsule().fill(Farbe.fg.opacity(0.13)).overlay(alignment: .leading) { Capsule().fill(Farbe.bernstein).frame(width: max(16, g.size.width * CGFloat(min(1, max(0, f.anteil))))) } }.frame(height: 16)
-      HStack(alignment: .top, spacing: 90) {
-        VStack(alignment: .leading, spacing: 12) {
-          Text("Diese Woche").font(.sora(34, .semibold))
-          Fernsaeulen(saeulen: woche.map { t in .init(name: String(Fern.tag(t.tag, "EEEEEE").prefix(2)), wert: t.art == .frei && !t.gefahren ? 0 : t.minuten, zahl: t.minuten > 0 && (t.gefahren || t.art != .frei) ? fmt(t.minuten) : " ", hell: t.heute, farbe: t.gefahren ? Farbe.gut : nil) }, breite: 70)
+      GeometryReader { g in Capsule().fill(Auf.chip).overlay(alignment: .leading) { Capsule().fill(Auf.fg).frame(width: max(14, g.size.width * CGFloat(min(1, max(0, f.anteil))))) } }.frame(height: 14).padding(.top, 26)
+      Fernstriche(s: alle.map { Strich($0.soll, Auf.fg.opacity(0.62)) }, an: alle.firstIndex { $0.nr == p.woche.nr }, breit: 34).padding(.top, 34)
+      Fernfuss(links: "Woche 1", rechts: "Woche \(alle.count)")
+    } kacheln: {
+      Fernkachel { Fernzahl(schild: "Heute", zahl: p.erledigt ? "Gefahren" : p.art.name, unter: p.erledigt || p.art == .frei ? " " : "\(fmt(p.minuten)) min, \(fmt(p.watt)) W", farbe: p.erledigt ? Ton.gut : Ton.fg, pt: 54) }.frame(height: 210)
+      Fernkachel {
+        VStack(alignment: .leading, spacing: 20) {
+          Fernzahl(schild: "Woche \(p.woche.nr) von \(p.wochen)", zahl: "\(p.fahrtenIst) von \(p.fahrtenSoll)", unter: "\(fmt(p.ist)) von \(fmt(p.soll)) Punkten", farbe: p.fahrtenIst >= p.fahrtenSoll ? Ton.gut : Ton.fg, pt: 54)
+          Fernsaeulen(saeulen: woche.map { t in .init(name: String(tagText(t.tag, "EEEEEE").prefix(2)), wert: t.art == .frei && !t.gefahren ? 0 : t.minuten, zahl: t.minuten > 0 && (t.gefahren || t.art != .frei) ? fmt(t.minuten) : " ", hell: t.heute, farbe: t.gefahren ? Ton.gut : nil) }, breite: 34)
         }
-        VStack(alignment: .leading, spacing: 12) {
-          Text("Alle Wochen").font(.sora(34, .semibold))
-          Fernsaeulen(saeulen: alle.map { w in .init(name: alle.count > 14 && w.nr % 2 == 0 ? " " : String(w.nr), wert: w.soll, zahl: " ", hell: w.nr == p.woche.nr) }, breite: 46)
-        }
-      }.frame(maxHeight: .infinity)
+      }
     }
   }
 }
@@ -148,21 +148,26 @@ private struct Fernziel: View {
   @State private var bis = 0      // Tag des Ziels; ein vorhandener Termin bleibt genau, bis man ihn verstellt
   @FocusState private var ende: Bool
   var body: some View {
-    let heute = tagNr(Date()), fit = form(m.fahrten, heute: heute).fitness, reicht = schaetzeFtp(m.werte.ftp, fitness: fit, tage: tage, minuten: minuten, wochenBis: max(0, Double(bis - heute) / 7))
-    HStack(alignment: .top, spacing: 90) {
-      VStack(spacing: 0) {
-        Fernzeile(name: "Ziel") { Fernwahl(namen: ["FTP", "Lange Tour"], wahl: art) { if $0 != art { art = $0; ziel = $0 == 0 ? runde(m.werte.ftp * 1.05) : 100 } } }
-        Fernzeile(name: art == 0 ? "Ziel-FTP" : "Länge") { Fernstufen(zahl: fmt(ziel), einheit: art == 0 ? "W" : "km") { ziel = art == 0 ? min(500, max(80, ziel + $0)) : min(400, max(30, ziel + $0 * 5)) } }
-        Fernzeile(name: "Bis", unter: Fern.tag(bis, "d. MMMM yyyy")) { Fernstufen(zahl: fmt(Double(bis - heute) / 7), einheit: "Wo.") { bis = min(heute + 364, max(heute + 7, bis + Int($0) * 7)) } }
-        Fernzeile(name: "Fahrten je Woche") { Fernstufen(zahl: fmt(tage), einheit: "") { tage = min(7, max(1, tage + $0)) } }
-        Fernzeile(name: "Minuten je Fahrt") { Fernstufen(zahl: fmt(minuten), einheit: "") { minuten = min(180, max(20, minuten + $0 * 5)) } }
-      }.frame(width: 1060)
-      VStack(alignment: .leading, spacing: 34) {
-        Fernzahl(schild: "Je Woche", zahl: fmt(tage * minuten / 60, 1), einheit: "h")
-        if art == 0 { Fernzahl(schild: "Reicht etwa für", zahl: fmt(reicht), einheit: "W", farbe: reicht >= ziel ? Farbe.gut : Farbe.bernstein) }
-        Button(m.saison == nil ? "Saison starten" : "Übernehmen") { speichern(heute); zu() }.buttonStyle(Fernknopf(haupt: true, pt: 34)).padding(.top, 20)
-        if m.saison != nil { Button(sicher ? "Wirklich beenden" : "Saison beenden") { if sicher { m.setze(saison: nil); m.waehleNeu(); zu() } else { sicher = true } }.buttonStyle(Fernknopf(rot: sicher)).focused($ende) }
-      }.focusSection()
+    let heute = heuteTag(), fit = form(m.fahrten, heute: heute).fitness, reicht = schaetzeFtp(m.werte.ftp, fitness: fit, tage: tage, minuten: minuten, wochenBis: max(0, Double(bis - heute) / 7))
+    HStack(alignment: .top, spacing: Fern.spalt) {
+      Fernkachel {
+        VStack(spacing: 0) {
+          Fernzeile(name: "Ziel") { Fernwahl(namen: ["FTP", "Lange Tour"], wahl: art) { if $0 != art { art = $0; ziel = $0 == 0 ? runde(m.werte.ftp * 1.05) : 100 } } }
+          Fernzeile(name: art == 0 ? "Ziel-FTP" : "Länge") { Fernstufen(zahl: fmt(ziel), einheit: art == 0 ? "W" : "km") { ziel = art == 0 ? min(500, max(80, ziel + $0)) : min(400, max(30, ziel + $0 * 5)) } }
+          Fernzeile(name: "Bis", unter: tagText(bis, "d. MMMM yyyy")) { Fernstufen(zahl: fmt(Double(bis - heute) / 7), einheit: "Wo.") { bis = min(heute + 364, max(heute + 7, bis + Int($0) * 7)) } }
+          Fernzeile(name: "Fahrten je Woche") { Fernstufen(zahl: fmt(tage), einheit: "") { tage = min(7, max(1, tage + $0)) } }
+          Fernzeile(name: "Minuten je Fahrt", letzte: true) { Fernstufen(zahl: fmt(minuten), einheit: "") { minuten = min(180, max(20, minuten + $0 * 5)) } }
+        }
+      }
+      Fernheld(saat: 71) {
+        if art == 0 { Fernheldkopf(name: "Reicht etwa für", zahl: fmt(reicht), einheit: "W", um: Um(text: fmt(abs(reicht - m.werte.ftp)) + " W", hoch: reicht >= m.werte.ftp, gut: reicht >= ziel ? true : nil), unter: "\(fmt(tage * minuten / 60, 1)) h je Woche") }
+        else { Fernheldkopf(name: "Je Woche", zahl: fmt(tage * minuten / 60, 1), einheit: "h") }
+        Spacer(minLength: 20)
+        VStack(alignment: .leading, spacing: 18) {
+          Button(m.saison == nil ? "Saison starten" : "Übernehmen") { speichern(heute); zu() }.buttonStyle(Fernknopf(haupt: true, held: true, pt: 33))
+          if m.saison != nil { Button(sicher ? "Wirklich beenden" : "Saison beenden") { if sicher { m.setze(saison: nil); m.waehleNeu(); zu() } else { sicher = true } }.buttonStyle(Fernknopf(rot: sicher, held: true)).focused($ende) }
+        }
+      }.environment(\.stimmung, .tanne).frame(width: 640).focusSection()
     }
     .onChange(of: ende) { _, da in if !da { sicher = false } }
     .onExitCommand { zu() }

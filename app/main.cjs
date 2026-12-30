@@ -2,7 +2,7 @@
  * Zwei Fenster: die Bühne (sichtbar: 3D-Welt und Anzeige) und der Maschinenraum (unsichtbar: Bluetooth, Fahrphysik,
  * Aufnahme). Stürzt die Bühne ab oder ruckelt sie, läuft die Aufnahme im Maschinenraum weiter; jede Sekunde landet
  * zusätzlich sofort im Journal auf der Platte. Die App lädt nichts aus dem Netz nach. */
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, powerSaveBlocker, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, protocol, session, powerSaveBlocker, shell } = require('electron');
 const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -88,9 +88,9 @@ function verbinde(nur) {
 
 function baueBuehne() {
   buehne = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Wattbuch Neu', backgroundColor: '#07060D', show: false,
+    width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Wattbuch Neu', backgroundColor: nativeTheme.shouldUseDarkColors ? '#0A0B0B' : '#F1F2F0', show: false,
     /* Ohne Titelbalken. Windows: die drei Fensterknöpfe liegen durchsichtig oben rechts über der Bühne (Platz dafür: body.win) */
-    ...(WIN ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#07060D00', symbolColor: '#F6F0E6', height: 40 } } : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } }),
+    ...(WIN ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0914168C', symbolColor: '#FFFFFF', height: 40 } } : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } }),
     webPreferences: prefs()
   });
   /* Windows hat kein Menü (es würde als Leiste erscheinen), Vollbild deshalb mit F11 */

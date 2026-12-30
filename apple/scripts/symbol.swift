@@ -10,7 +10,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 let wurzel = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "apple/Wattbuch/Assets.xcassets")
-CTFontManagerRegisterFontURLs([URL(fileURLWithPath: "apple/Wattbuch/Schrift/sora.woff2")] as CFArray, .process, true, nil)
+CTFontManagerRegisterFontURLs([URL(fileURLWithPath: "entwurf/sora.woff2")] as CFArray, .process, true, nil)
 
 func farbe(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
   CGColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: a)

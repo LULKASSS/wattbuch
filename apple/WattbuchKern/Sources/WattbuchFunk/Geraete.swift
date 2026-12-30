@@ -8,8 +8,13 @@
    sofort neu gestellt. Dazu ein Wachhund: Schweigt die Rolle oder der Gurt trotz Verbindung, wird neu verbunden.
 
    Ein Apple TV hält nur zwei Bluetooth-Geräte (neben der Fernbedienung). Sind mehr gemerkt, bekommen nur die ersten
-   zwei einen Verbindungswunsch, in der Reihe Rolle, Powermeter, Puls, Kadenz; die anderen ruhen. Sonst schnappt sich
-   ein Gurt oder Kadenzsensor den Platz, und das Powermeter steht für immer auf „wird gesucht“ (Lukas, 15.12.2026). */
+   zwei einen Verbindungswunsch, die anderen ruhen. Sonst schnappt sich ein Gurt oder Kadenzsensor den Platz, und das
+   Powermeter steht für immer auf „wird gesucht“ (Lukas, 15.12.2026). Vorn steht immer die Rolle, danach die Reihe
+   Powermeter, Puls, Kadenz, bis man in den Einstellungen ein anderes vorzieht (`bevorzuge`, 30.12.2026): etwa den
+   Gurt statt des Powermeters, dann kommen Watt und Kadenz wieder von der Rolle.
+
+   Trittfrequenz kommt meist nicht von einem eigenen Sensor, sondern vom Powermeter oder der Rolle, und beide schweigen,
+   solange niemand tritt. Deshalb merkt sich die App, welches Gerät schon einmal eine geliefert hat (`kadenzVon`). */
 import Foundation
 @preconcurrency import CoreBluetooth
 import WattbuchKern
@@ -18,11 +23,17 @@ import WattbuchKern
 @MainActor public protocol Geraetequelle: AnyObject {
   var stand: [GeraetArt: GeraetStand] { get }
   var namen: [GeraetArt: String] { get }
+  var kadenzVon: GeraetArt? { get }      // das verbundene Gerät, von dem die Trittfrequenz kommt (auch wenn gerade niemand tritt)
   func eingang() -> Eingang
   func steuere(grade: Double, erg: Double?)
 }
 /* Ein gefundenes Gerät für die Erstwahl */
-public struct Fund: Identifiable, Sendable, Equatable { public var id: UUID; public var name: String; public var arten: Set<GeraetArt> }
+public struct Fund: Identifiable, Sendable, Equatable {
+  public var id: UUID; public var name: String; public var arten: Set<GeraetArt>
+  public init(id: UUID, name: String, arten: Set<GeraetArt>) { self.id = id; self.name = name; self.arten = arten }
+  /* Wofür die App es hält. Ein reiner Leistungsmesser ist ein Powermeter; nur eine alte Rolle ohne FTMS meldet sich genauso. */
+  public var art: GeraetArt { arten.contains(.leistung) ? .leistung : arten.contains(.rolle) ? .rolle : arten.contains(.puls) ? .puls : .kadenz }
+}
 public struct Gemerkt: Codable, Sendable, Equatable { public var id: UUID; public var name: String }
 
 private enum U {
@@ -55,9 +66,25 @@ private enum U {
   public var platz = 8
   #endif
   /* Gemerkte Geräte, die eine Verbindung bekommen, und die, die mangels Platz ruhen */
-  public var dran: [GeraetArt] { Array(Geraete.reihe.filter { gemerkt[$0] != nil }.prefix(platz)) }
+  public var dran: [GeraetArt] { Array(reihe.filter { gemerkt[$0] != nil }.prefix(platz)) }
   public var ruht: Set<GeraetArt> { Set(gemerkt.keys).subtracting(dran) }
-  static let reihe: [GeraetArt] = [.rolle, .leistung, .puls, .kadenz]
+  public private(set) var reihe: [GeraetArt] = [.rolle, .leistung, .puls, .kadenz]
+  /* Dieses Gerät kommt gleich nach der Rolle; was dadurch keinen Platz mehr hat, ruht */
+  public func bevorzuge(_ art: GeraetArt) {
+    guard art != .rolle else { return }
+    reihe = [.rolle, art] + reihe.filter { $0 != .rolle && $0 != art }
+    ablage.set(reihe.map(\.rawValue), forKey: "geraeteReihe"); verbinde()
+  }
+  /* Wer weichen müsste, damit ein ruhendes Gerät dran ist */
+  public func statt(_ art: GeraetArt) -> GeraetArt? { ruht.contains(art) ? dran.last { $0 != .rolle } : nil }
+
+  private var kannKadenz: Set<String> = []      // Geräte, die schon einmal eine Trittfrequenz geliefert haben
+  public var kadenzVon: GeraetArt? { [GeraetArt.kadenz, .leistung, .rolle].first { a in stand[a] == .an && (a == .kadenz || gemerkt[a].map { kannKadenz.contains($0.id.uuidString) } == true) } }
+  func setzeStand(_ a: GeraetArt, _ s: GeraetStand) { stand[a] = s }   // nur für Tests
+  func lieferteKadenz(_ a: GeraetArt) {
+    guard let id = gemerkt[a]?.id.uuidString, !kannKadenz.contains(id) else { return }
+    kannKadenz.insert(id); ablage.set(kannKadenz.sorted(), forKey: "kannKadenz")
+  }
 
   public init(ablage: UserDefaults = .standard) {
     self.ablage = ablage
@@ -65,6 +92,9 @@ private enum U {
     if let d = ablage.data(forKey: "geraete"), let g = try? JSONDecoder().decode([String: Gemerkt].self, from: d) {
       for (k, v) in g { if let a = GeraetArt(rawValue: k) { gemerkt[a] = v } }
     }
+    kannKadenz = Set(ablage.stringArray(forKey: "kannKadenz") ?? [])
+    let r = (ablage.stringArray(forKey: "geraeteReihe") ?? []).compactMap(GeraetArt.init(rawValue:))
+    if r.count == GeraetArt.allCases.count, Set(r).count == r.count, r.first == .rolle { reihe = r }
   }
   /* Bluetooth einschalten. Erst hier fragt das System nach der Erlaubnis. */
   public func starte() { if central == nil { central = CBCentralManager(delegate: self, queue: .main) } }
@@ -73,7 +103,8 @@ private enum U {
   public func wahl(offen: Bool) { wahlOffen = offen; if !offen { funde = [] }; suche() }
   public func waehle(_ art: GeraetArt, _ fund: Fund) {
     vergiss(art)
-    gemerkt[art] = Gemerkt(id: fund.id, name: fund.name); merke(); verbinde()
+    gemerkt[art] = Gemerkt(id: fund.id, name: fund.name); merke()
+    if let weg = statt(art), weg != art { bevorzuge(art) } else { verbinde() }   // was man eben ausgesucht hat, soll auch drankommen
   }
   /* Gerät vergessen: trennen und nicht wieder verbinden */
   public func vergiss(_ art: GeraetArt) {
@@ -138,7 +169,7 @@ private enum U {
   }
   private func kadenzAus(_ k: Kurbelstand?, _ schluessel: String, _ a: GeraetArt) {
     guard let k else { return }
-    if let c = kurbeln[schluessel, default: Kurbel()].aus(k, jetzt: uhr) { puffer.feed(Messwert(cad: c), von: a, stand: stand, jetzt: uhr) }
+    if let c = kurbeln[schluessel, default: Kurbel()].aus(k, jetzt: uhr) { puffer.feed(Messwert(cad: c), von: a, stand: stand, jetzt: uhr); if c > 0 { lieferteKadenz(a) } }
   }
 
   /* ---------- Steuerung (FTMS Control Point) ---------- */
@@ -210,7 +241,7 @@ extension Geraete: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBP
     let b = [UInt8](d), m = merkmale[a] ?? []
     letztes[a] = uhr
     switch c.uuid {
-    case U.ibd: if let r = Paket.indoorBike(b) { puffer.feed(r, von: .rolle, stand: stand, jetzt: uhr) }
+    case U.ibd: if let r = Paket.indoorBike(b) { puffer.feed(r, von: .rolle, stand: stand, jetzt: uhr); if let c = r.cad, c > 0 { lieferteKadenz(.rolle) } }
     case U.cpm:
       guard let l = Paket.leistung(b) else { return }
       /* Leistung vom Powermeter immer, von der Rolle nur ohne FTMS; Trittfrequenz nur ohne eigenen Kadenzdienst */

@@ -1,6 +1,7 @@
-/* Geräte: Zeile in der Lobby und das Blatt für die Erstwahl. Gemerkte Geräte verbinden sich von selbst.
-   Die Kadenz kommt vom Powermeter oder von der Rolle, solange kein eigener Sensor verbunden ist (ein Apple TV hält
-   ohnehin nur zwei Bluetooth-Geräte sicher): Dann gilt sie als da, sobald eins von beiden sie liefert.
+/* Geräte: was davon ankommt, dazu Zeile und Blatt für die Erstwahl am iPhone mit -fahren (am Fernseher:
+   FernseherGeraete.swift). Gemerkte Geräte verbinden sich von selbst.
+   Die Kadenz kommt meist vom Powermeter oder von der Rolle. Sie gilt als da, sobald eins davon verbunden ist und schon
+   einmal eine geliefert hat, auch wenn gerade niemand tritt (Lukas, 30.12.2026: Sie stand auf Grau, obwohl sie ankommt).
    Mit Powermeter misst es Watt und Kadenz, die Rolle wird nur gesteuert (Rolle + Powermeter = zwei Geräte). */
 import SwiftUI
 import WattbuchKern
@@ -20,15 +21,14 @@ extension View {
 let geraetName: [GeraetArt: String] = [.rolle: "Rolle", .leistung: "Powermeter", .puls: "Puls", .kadenz: "Kadenz"]
 
 extension Modell {
-  /* Was die Oberfläche als Stand zeigt: Kadenz ist auch da, wenn die Rolle sie liefert */
   func zeigt(_ a: GeraetArt) -> GeraetStand {
     let s = z.geraete[a] ?? .aus
-    return a == .kadenz && s != .an && z.cad != nil ? .an : s
+    return a == .kadenz && s != .an && (kadenzArt != nil || z.cad != nil) ? .an : s
   }
   /* Woher die Kadenz kommt, wenn kein eigener Sensor verbunden ist */
-  var kadenzVon: String { z.geraete[.leistung] == .an ? "vom Powermeter" : "von der Rolle" }
+  var kadenzVon: String { kadenzArt == .leistung || (kadenzArt == nil && z.geraete[.leistung] == .an) ? "vom Powermeter" : "von der Rolle" }
   /* Das Powermeter erscheint in der Lobby erst, wenn eins gemerkt ist */
-  var arten: [GeraetArt] { GeraetArt.allCases.filter { $0 != .leistung || geraete?.gemerkt[.leistung] != nil || z.geraete[.leistung] == .an } }
+  var arten: [GeraetArt] { GeraetArt.allCases.filter { $0 != .leistung || gemerkt[.leistung] != nil || z.geraete[.leistung] == .an } }
 }
 
 #if os(iOS)   // am Fernseher: FernseherEinstellungen.swift
@@ -42,7 +42,7 @@ struct GeraeteZeile: View {
         let s = m.zeigt(a)
         HStack(spacing: h * 0.009) {
           Circle().fill(s == .an ? Farbe.gut : s == .sucht ? Farbe.bernstein : Farbe.linie).frame(width: h * 0.014, height: h * 0.014)
-          Text(geraetName[a]!).font(.manrope(h * 0.024, .semibold))
+          Text(geraetName[a]!).font(.s(h * 0.024, .semibold))
         }
       }
     }
@@ -66,19 +66,19 @@ struct GeraeteBlatt: View {
               let ruht = m.geraete?.ruht.contains(a) == true && !an
               HStack(spacing: h * 0.03) {
                 Circle().fill(an ? Farbe.gut : ruht ? Farbe.linie : Farbe.bernstein).frame(width: h * 0.016, height: h * 0.016)
-                Text(m.namen[a] ?? gem.name).font(.manrope(h * 0.036, .semibold))
-                Text(m.z.geraete[a] == .an ? "verbunden" : a == .kadenz && an ? "kommt \(m.kadenzVon)" : ruht ? "ruht · nur zwei gleichzeitig" : "wird gesucht").font(.manrope(h * 0.028, .medium)).foregroundStyle(an ? Farbe.gut : ruht ? Farbe.fg2 : Farbe.bernstein)
+                Text(m.namen[a] ?? gem.name).font(.s(h * 0.036, .semibold))
+                Text(m.z.geraete[a] == .an ? "verbunden" : a == .kadenz && an ? "kommt \(m.kadenzVon)" : ruht ? "ruht · nur zwei gleichzeitig" : "wird gesucht").font(.s(h * 0.028, .medium)).foregroundStyle(an ? Farbe.gut : ruht ? Farbe.fg2 : Farbe.bernstein)
                 Spacer()
                 Button("Vergessen") { m.geraete?.vergiss(a) }.buttonStyle(Knopf(h: h))
               }
               .fernsehBereich()   // über die ganze Breite: Von „Fertig“ links unten geht es hoch zu „Vergessen“ rechts
             } else if m.sim {
-              Text(m.namen[a] ?? "").font(.manrope(h * 0.036, .semibold))
+              Text(m.namen[a] ?? "").font(.s(h * 0.036, .semibold))
             } else {
               let belegt = Set((m.geraete?.gemerkt ?? [:]).values.map(\.id))
               let funde = m.funde.filter { $0.arten.contains(a) && !belegt.contains($0.id) }
-              if a == .kadenz { Text(an ? "Kommt \(m.kadenzVon)" : "Kommt von Powermeter oder Rolle").font(.manrope(h * 0.03, .semibold)).foregroundStyle(an ? Farbe.gut : Farbe.fg2) }
-              else if funde.isEmpty { Text("Suche …").font(.manrope(h * 0.03, .medium)).foregroundStyle(Farbe.fg2) }
+              if a == .kadenz { Text(an ? "Kommt \(m.kadenzVon)" : "Kommt von Powermeter oder Rolle").font(.s(h * 0.03, .semibold)).foregroundStyle(an ? Farbe.gut : Farbe.fg2) }
+              else if funde.isEmpty { Text("Suche …").font(.s(h * 0.03, .medium)).foregroundStyle(Farbe.fg2) }
               if !funde.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                   HStack(spacing: h * 0.02) { ForEach(funde) { f in Button(f.name) { m.geraete?.waehle(a, f) }.buttonStyle(Knopf(h: h)) } }.padding(h * 0.012)

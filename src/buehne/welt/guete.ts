@@ -1,11 +1,12 @@
 /* Detailstufen, die von selbst greifen: Dauert ein Bild über längere Zeit zu lang, geht es eine Stufe runter
    (weniger Auflösung, kürzere Sicht, weniger Bäume). Läuft es lange locker, geht es wieder eine hoch. */
-export interface Stufe { pixel: number; K: number; sicht: number; baeume: number }
+/* baeume = Umkreis des Waldes, fern = bis dahin stehen dahinter noch einzelne große Bäume, fein = bis dahin die feinen Modelle, klein = wie weit Gras und Blumen reichen */
+export interface Stufe { pixel: number; K: number; sicht: number; baeume: number; fern: number; fein: number; klein: number }
 export const STUFEN: Stufe[] = [
-  { pixel: 2, K: 2.6, sicht: 2600, baeume: 800 },
-  { pixel: 1.5, K: 2.3, sicht: 2200, baeume: 650 },
-  { pixel: 1.25, K: 2.0, sicht: 1800, baeume: 450 },
-  { pixel: 1, K: 1.7, sicht: 1400, baeume: 280 }
+  { pixel: 2, K: 2.6, sicht: 5200, baeume: 900, fern: 4200, fein: 120, klein: 1.15 },
+  { pixel: 1.5, K: 2.3, sicht: 4200, baeume: 700, fern: 3200, fein: 95, klein: 1 },
+  { pixel: 1.25, K: 2.0, sicht: 3200, baeume: 480, fern: 2000, fein: 70, klein: .8 },
+  { pixel: 1, K: 1.7, sicht: 2400, baeume: 320, fern: 1100, fein: 50, klein: .6 }
 ];
 export class Guete {
   stufe = 0; private ms = 16; private lahm = 0; private flott = 0; private ruhe = 0;

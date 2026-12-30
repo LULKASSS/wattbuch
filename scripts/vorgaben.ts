@@ -14,6 +14,9 @@ import { zeit } from '../src/kern/format';
 import type { Strecke, FahrtKurz } from '../src/kern/typen';
 import { form, serie, wocheIst, bestwerte, tagAus, montag, formWort, meilensteine, ftpHinweis, ftpVerlauf, zeitraeume } from '../src/kern/form';
 import { wochen, tagesplan, planTage, schaetzeFtp, stundenFuer, fortschritt, gewohnt, type Saison } from '../src/kern/saison';
+import { weltkurve, naehe } from '../src/kern/kurve';
+import { szenen } from '../src/kern/szenen';
+import { FORMEN, bergform, landschaft, richtung } from '../src/buehne/welt/landschaft';
 import { createRequire } from 'node:module';
 const kz = createRequire(import.meta.url)('../app/kennzahl.cjs');
 
@@ -150,7 +153,15 @@ const saisonT = (() => {
   };
 })();
 
-const out = { saison: saisonT, kennzahl, form: formT, physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
+/* ---------- Welt: Landschaft, Szenen, Abstand zur Straße ---------- */
+const welt = strecken.map(st => {
+  const rt = bahn(st, false), k = weltkurve(rt), nh = naehe(k), l = landschaft(rt.id, rt.gain / Math.max(1, rt.dist / 1000), k.max[1] - k.min[1]), orte: number[][] = [];
+  for (let i = 0; i < 40; i++) { const p = Math.floor(i / 39 * (k.n - 1)), w = i * 2.4, r = 4 + (i * 37) % 900; orte.push([k.x[p] + Math.cos(w) * r, k.z[p] + Math.sin(w) * r]); }
+  return { id: rt.id, land: l, n: k.n, abstand: orte.map(o => [...nh.nah(o[0], o[1]).slice(0, 2), ...nh.fern(o[0], o[1])]), berge: FORMEN.map(form => orte.map((_, i) => bergform({ ...l, form }, i * 411.5 - 7000, 5200 - i * 377.25))), seite: orte.slice(0, 12).map(o => richtung(l, o[0], o[1])), szenen: szenen(rt, k).map(e => [e.art, e.s, e.laenge, e.seite, e.saat]) };
+});
+
+const abstand = welt.map(w => w.abstand);
+const out = { abstand, welt: welt.map(w => ({ ...w, abstand: undefined })), saison: saisonT, kennzahl, form: formT, physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
 const ziel = path.join(process.argv[2] || 'apple/WattbuchKern/Tests/WattbuchKernTests/Vorgaben', 'kern.json');
 fs.mkdirSync(path.dirname(ziel), { recursive: true });
 fs.writeFileSync(ziel, JSON.stringify(out));

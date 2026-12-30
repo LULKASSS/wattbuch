@@ -3,11 +3,11 @@
    der TypeScript-Fassung: gleiche Kennung, gleiche Runde. */
 import Foundation
 
-struct Zufall {
+public struct Zufall: Sendable {
   var x: UInt32
-  init(_ seed: Int) { let s = UInt32(truncatingIfNeeded: seed); x = s == 0 ? 1 : s }
-  mutating func rnd() -> Double { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return Double(x) / 4294967296 }
-  mutating func r(_ a: Double, _ b: Double) -> Double { a + (b - a) * rnd() }
+  public init(_ seed: Int) { let s = UInt32(truncatingIfNeeded: seed); x = s == 0 ? 1 : s }
+  public mutating func rnd() -> Double { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return Double(x) / 4294967296 }
+  public mutating func r(_ a: Double, _ b: Double) -> Double { a + (b - a) * rnd() }
 }
 
 public enum Rundenart: String, Sendable, CaseIterable {

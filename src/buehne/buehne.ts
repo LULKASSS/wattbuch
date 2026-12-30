@@ -7,10 +7,11 @@ import { bahn, anstiege, fahrzeit, type Bahn } from '../kern/strecke';
 import { grundleistung, grundFuer, lage, zone } from '../kern/coach';
 import { fmt, zeit, tag } from '../kern/format';
 import { segmente, versuche } from '../kern/segmente';
-import { bestwerte, form, formWort, ftpHinweis, ftpVerlauf, isoTag, meilensteine, serie, tagAus, tagNr, wocheIst, zeitraeume, type FtpPunkt, type ZeitArt } from '../kern/form';
+import { bestwerte, form, formWort, ftpHinweis, HAERTEN, haerteStufe, haerteVon, ftpVerlauf, isoTag, meilensteine, serie, tagAus, tagNr, wocheIst, zeitraeume, type ZeitArt } from '../kern/form';
 import { ART, erzeugteRunde, fortschritt, gewohnt, passende, planTage, schaetzeFtp, stundenFuer, stundenVon, tagesplan, teilrunde, wochen, wochenplan, type Plantag, type Saison, type Tagesplan } from '../kern/saison';
 import { tempoBei } from '../kern/physik';
 import { Welt, type Akt } from './welt/welt';
+import { auf, aufTon, fahrtProfil, haerteFarbe, held, linie, profil, saatVon, stimmungFahrt, stimmungStrecke, strichBei, striche, ton, treppe, umriss, waechst, wort, type Stimmung, type Teil } from './bild';
 import type { KontoStand, Gemerkt, StravaStand } from '../bruecke';
 
 const W = window.wattbuch;
@@ -86,24 +87,13 @@ async function ladeRunden() {
   runden.sort((a, b) => (a === heute ? -1 : b === heute ? 1 : 0)); heuteId = heute ? heute.st.id : null;
   return heute ? runden.indexOf(heute) : 0;
 }
-function profil(cv: HTMLCanvasElement, rt: Bahn, done: number | null, hervor: { s: number; top: number } | null) {
-  const g = cv.getContext('2d')!, Wd = cv.width, H = cv.height, e = rt.ele, n = e.length - 1, st = Math.max(1, Math.floor(n / 400));
-  g.clearRect(0, 0, Wd, H);
-  let lo = Infinity, hi = -Infinity; for (const v of e) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-  const Y = (i: number) => H - H * .1 - (e[i] - lo) / Math.max(hi - lo, 30) * (H * .72), X = (i: number) => i / n * Wd;
-  const flaeche = () => { g.beginPath(); g.moveTo(0, H); for (let i = 0; i <= n; i += st) g.lineTo(X(i), Y(i)); g.lineTo(Wd, Y(n)); g.lineTo(Wd, H); g.closePath(); };
-  flaeche(); g.fillStyle = 'rgba(246,240,230,.10)'; g.fill();
-  if (done != null) { g.save(); g.beginPath(); g.rect(0, 0, done * Wd, H); g.clip(); flaeche(); g.fillStyle = 'rgba(243,181,107,.4)'; g.fill(); g.restore(); }
-  g.beginPath(); for (let i = 0; i <= n; i += st) i ? g.lineTo(X(i), Y(i)) : g.moveTo(X(i), Y(i)); g.lineTo(Wd, Y(n));
-  g.strokeStyle = '#F3B56B'; g.lineWidth = Math.max(2, H / 26); g.lineJoin = 'round'; g.stroke();
-  if (done != null && hervor) { const a = Math.round(hervor.s / rt.step), b = Math.round(hervor.top / rt.step); g.beginPath(); for (let i = a; i <= b; i++) i === a ? g.moveTo(X(i), Y(i)) : g.lineTo(X(i), Y(i)); g.strokeStyle = '#F6F0E6'; g.lineWidth = Math.max(3, H / 14); g.lineCap = 'round'; g.stroke(); }
-  if (done != null) { const i = Math.min(n, Math.round(done * n)); g.fillStyle = '#F6F0E6'; g.beginPath(); g.arc(X(i), Y(i), H / 9, 0, 7); g.fill(); }
-}
+/* Schrift so groß, dass der Text in seine Zeile passt */
+function einpassen(e: HTMLElement, hoch: number, tief: number) { let px = hoch; e.style.fontSize = px + 'px'; const da = e.clientWidth; if (!da) return; while (px > tief && e.scrollWidth > da) e.style.fontSize = (px -= 2) + 'px'; }
+const stimmungVon = (r: Runde): Stimmung => stimmungStrecke(r.st.gain, r.rt.dist);
 function fuelleLobby() {
   const r = runden[pick]; if (!r) return;
   $('hTag').textContent = r.tag; const h = $('hName'); h.innerHTML = '';
   [...r.st.name].forEach((ch, i) => { const s = document.createElement('span'); s.textContent = ch === ' ' ? ' ' : ch; s.style.animationDelay = (i * .035) + 's'; h.appendChild(s); });
-  h.style.fontSize = r.st.name.length > 12 ? `clamp(40px,${Math.max(3.6, 7.4 * 12 / r.st.name.length)}vw,${Math.round(112 * 12 / r.st.name.length)}px)` : '';
   /* in Gegenrichtung zählen Fahrzeit und Rivale dieser Richtung */
   const rt = rtVon(r), min = rev && !r.st.test ? Math.round(fahrzeit(rt, 0, rt.dist, leistungFuer(rt), gewicht) / 60) : r.min;
   const best = rev ? alleFahrten.filter(f => f.routeId === r.st.id && f.rev && f.rolle && f.ganz).sort((a, b) => a.dauer - b.dauer)[0] || null : r.best;
@@ -111,61 +101,76 @@ function fuelleLobby() {
   $('hRival').hidden = !best;
   if (best) { $('hWhen').textContent = tag(best.start); $('hBest').textContent = zeit(best.dauer); }
   $('oHalt').classList.toggle('on', halten); $('oRev').classList.toggle('on', rev); $('oRev').hidden = $('oHalt').hidden = !!r.st.test;
+  held($('heroH'), stimmungVon(r), saatVon(r.st.id)); zeichneLobby();
   $('stufe').textContent = fmt(ftp) + ' W';
   /* Stufe: mit einer Saison der Weg zum Ziel */
   $('stufeW').hidden = !saison; if (saison) $('stufeB').style.width = (fortschritt(saison, alleFahrten, ftp).anteil * 100).toFixed(1) + '%';
   fuelleStart();
 }
+/* Alles, was von der Größe des Fensters abhängt: Namen einpassen, Profile zeichnen */
+function zeichneLobby() {
+  const r = runden[pick]; if (!r) return; const klein = innerHeight <= 720;
+  einpassen($('hName'), klein ? 34 : 46, 20); einpassen($('stapel').querySelector('b')!, klein ? 26 : 34, 19);
+  profil($<HTMLCanvasElement>('hProf'), rtVon(r), { held: true, blase: !klein });
+  profil($('stapel').querySelector('canvas')!, r.rt, { held: true, blase: innerHeight > 800 });
+}
+/* Zwei Angaben in einer Zeile; im schmalen Fenster bleibt nur die erste stehen */
+function zwei(e: HTMLElement, a: string, b: string) { const x = document.createElement('i'), y = document.createElement('i'); x.textContent = a; y.textContent = b && ' · ' + b; y.className = 'mehr'; e.replaceChildren(x, y); }
 /* Startseite: die letzte Fahrt, die eigenen Zahlen und die Runde für heute */
 function fuelleStart() {
   const heute = heuteTag(), f = alleFahrten[alleFahrten.length - 1], vor = f ? heute - tagNr(f.start) : 0;
   $('hmL').textContent = f ? 'Letzte Fahrt · ' + (vor <= 0 ? 'heute' : vor === 1 ? 'gestern' : `vor ${vor} Tagen`) : 'Wattbuch'; $('hmL').classList.toggle('gut', !!f && vor <= 0);
   $('hmName').textContent = f ? f.name : 'Noch keine Fahrt'; $('hmF').hidden = !f;
   if (f) { $('hmKm').textContent = f.km ? fmt(f.km, 1) : '–'; $('hmZeit').textContent = zeit(f.zeit); $('hmW').textContent = f.avgW ? fmt(f.avgW) : '–'; $('hmP').textContent = fmt(f.tss || 0); }
-  const r = runden[pick]; $('hmHeute').textContent = r ? r.tag || 'oder einfach lostreten' : '';
+  const r = runden[pick]; $('hmHeute').textContent = r ? r.tag || 'Nächste Runde' : '';
   /* Stand: vier große Zahlen (Fitness, Woche, FTP, Jahr), darunter Fitness als Kurve und die Wochen als Balken */
   const F = form(alleFahrten, heute), v = F.verlauf, trend = v[v.length - 1] - v[v.length - 15];
   $('dFit').textContent = fmt(F.fitness);
-  $('saForm').textContent = alleFahrten.length ? `${formWort(F.form)[0].toUpperCase()}${formWort(F.form).slice(1)} · ${trend > 1 ? 'steigt' : trend < -1 ? 'sinkt' : 'hält'}` : '–'; $('saForm').classList.toggle('gut', trend > 1);
-  kurve($<HTMLCanvasElement>('saKurve'), v, trend > 1 ? '#8FD9B0' : '#F3B56B');
+  zwei($('saForm'), alleFahrten.length ? formWort(F.form)[0].toUpperCase() + formWort(F.form).slice(1) : '–', !alleFahrten.length ? '' : trend > 1 ? 'steigt' : trend < -1 ? 'sinkt' : 'hält'); $('saForm').classList.toggle('gut', trend > 1);
+  zeichneStand = () => {
+    linie($<HTMLCanvasElement>('saKurve'), v, ton('tanne'), { punkt: true });
+    wochenBalken($<HTMLCanvasElement>('dBalken'), W8);
+  };
   const W8 = zeitraeume(alleFahrten, 'woche', heute, 8), wo = W8[7], J = zeitraeume(alleFahrten, 'jahr', heute, 1)[0], da = alleFahrten.some(x => tagNr(x.start) === heute);
-  $('dWo').textContent = fmt(wo.km); $('dWoT').textContent = `${hMin(wo.sek / 60)} h · ${wo.n} ${wo.n === 1 ? 'Fahrt' : 'Fahrten'}${da ? ' · heute gefahren' : ''}`; $('dWoT').classList.toggle('gut', da);
-  balken($<HTMLCanvasElement>('dBalken'), W8.map(w => w.km));
+  $('dWo').textContent = fmt(wo.km); zwei($('dWoT'), `${hMin(wo.sek / 60)} h`, `${wo.n} ${wo.n === 1 ? 'Fahrt' : 'Fahrten'}`); $('dWoT').classList.toggle('gut', da);
+  farbenZeile($('dFarben'), W8.map(nachHaerte));
   /* FTP gestiegen (in den letzten 30 Tagen): grün, mit dem Zuwachs */
   const wj = werteJetzt, plus = wj && wj.ftpVor && wj.ftpAm && wj.ftpVor < ftp && Date.now() - Date.parse(wj.ftpAm) < 30 * 864e5 ? ftp - wj.ftpVor : 0;
   $('dFtpB2').classList.toggle('gut', plus > 0); $('dFtpPlus').hidden = !plus; $('dFtpPlus').textContent = `+${fmt(plus)} W`;
   $('hmFtp').textContent = fmt(ftp); $('hmWkg').textContent = fmt(ftp / koerper, 1);
   const n = serie(alleFahrten, heute);
-  $('dJahrL').textContent = J.name; $('dJahr').textContent = fmt(J.km); $('dJahrT').textContent = `${J.n} ${J.n === 1 ? 'Fahrt' : 'Fahrten'}${n >= 2 ? ` · Serie ${n}` : ''}`; $('dJahrT').classList.toggle('gut', n >= 2);
+  $('dJahrL').textContent = J.name; $('dJahr').textContent = fmt(J.km); zwei($('dJahrT'), `${J.n} ${J.n === 1 ? 'Fahrt' : 'Fahrten'}`, n >= 2 ? `Serie ${n}` : ''); $('dJahrT').classList.toggle('gut', n >= 2);
   const B = bestwerte(alleFahrten), mb = $('dMeilenT'); $('dMeilen').hidden = !B.length; mb.innerHTML = '';
   for (const x of B) { const e = document.createElement('div'); e.className = 'mt'; e.innerHTML = '<small></small><b></b><span></span>'; e.children[0].textContent = x.name; e.children[1].textContent = bestText(x); e.children[2].textContent = datum(x.start); if (heute - tagNr(x.start) <= 7) e.children[1].className = 'gut'; mb.appendChild(e); }
   zeigeSaison();
   if (popWas) fuellePop();
 }
+let zeichneStand = () => { /* bis die Daten da sind */ };
 const bestText = (x: { wert: number; art: string }) => x.art === 'km' ? `${fmt(x.wert)} km` : x.art === 'kmh' ? `${fmt(x.wert, 1)} km/h` : x.art === 'watt' ? `${fmt(x.wert)} W` : x.art === 'hm' ? `${fmt(x.wert)} Hm` : `${hMin(x.wert / 60)} h`;
-/* Balken (km je Zeitraum): einer ist hervorgehoben (sonst der letzte), die Zahl darüber, auf Wunsch Namen darunter */
-function balken(cv: HTMLCanvasElement, v: number[], sel = v.length - 1, namen: string[] | null = null) {
-  const g = cv.getContext('2d')!, Wd = cv.width, H = cv.height, hi = Math.max(1, ...v), n = v.length, bw = (Wd - 16) / n, fuss = namen ? 34 : 0;
-  g.clearRect(0, 0, Wd, H); g.font = '600 22px Manrope, sans-serif'; g.textAlign = 'center';
-  v.forEach((x, i) => {
-    const h = Math.max(4, (H - 36 - fuss) * x / hi), w = Math.min(bw - 12, 150), px = 8 + i * bw + (bw - w) / 2, y = H - fuss - h, an = i === sel;
-    g.fillStyle = an ? '#F3B56B' : 'rgba(246,240,230,.28)'; g.beginPath(); g.roundRect(px, y, w, h, 7); g.fill();
-    g.textBaseline = 'bottom'; if (x >= 1) { g.fillStyle = an ? '#F6F0E6' : '#CFC6D2'; g.fillText(fmt(x), px + w / 2, y - 5); }
-    if (namen) { g.textBaseline = 'top'; g.fillStyle = an ? '#F6F0E6' : '#CFC6D2'; g.fillText(namen[i], px + w / 2, H - fuss + 8); }
-  });
+/* Kilometer eines Zeitraums nach Härte (Locker, Grundlage, Zügig, Hart), als Teile eines Strichs */
+const nachHaerte = (z: { von: number; bis: number }) => { const k = [0, 0, 0, 0]; for (const f of alleFahrten) { const t = tagNr(f.start); if (t >= z.von && t <= z.bis) k[haerteVon(f)] += f.km || 0; } return k; };
+const teile = (k: number[]): Teil[] => k.map((w, i) => ({ w, farbe: haerteFarbe(i) }));
+/* die Farben, die vorkommen, stehen mit ihrem Namen dabei */
+function farbenZeile(e: HTMLElement, K: number[][]) { e.innerHTML = ''; HAERTEN.forEach((n, i) => { if (K.some(k => k[i] > 0)) { const s = document.createElement('span'), p = document.createElement('i'); p.style.background = `var(--z${i})`; s.append(p, n); e.appendChild(s); } }); }
+function wochenBalken(cv: HTMLCanvasElement, W8: { von: number; bis: number; km: number; kurz: string }[]) {
+  /* die Blase steht an der stärksten Woche davor; die laufende steht schon groß darüber */
+  let an = -1; W8.slice(0, -1).forEach((w, i) => { if (w.km >= 1 && (an < 0 || w.km > W8[an].km)) an = i; });
+  striche(cv, W8.map(w => teile(nachHaerte(w))), { an: an < 0 ? undefined : an, breit: 14, blase: an >= 0 && cv.clientHeight > 96 ? { zahl: `${fmt(W8[an].km)} km`, unter: `ab ${datum(isoTag(W8[an].von) + 'T12:00').replace(/ \d+$/, '')}` } : null });
 }
 function baueKarten() {
   const n = runden.length, box = $('cards'); box.innerHTML = '';
-  runden.forEach((r, i) => box.appendChild(karte(r, i === pick, () => waehle(i), true)));
+  runden.forEach((r, i) => box.appendChild(karte(r, i === pick, () => waehle(i))));
+  zeichneKarten();
   (box.children[pick] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   /* Startseite: nur die gewählte Runde, als Stapel; ein Klick führt in die Lobby zu allen Runden */
-  const r = runden[pick], st = $('stapel'); st.hidden = !r; st.classList.toggle('einzeln', n < 2); $('stapelN').textContent = n > 1 ? `${n} Runden` : '';
-  if (r) { st.children[0].textContent = r.st.name; st.children[1].textContent = `${fmt(r.rt.dist / 1000, 1)} km · ${fmt(r.st.gain)} Hm · ${r.min} min`; profil(st.children[2] as HTMLCanvasElement, r.rt, null, null); }
+  const r = runden[pick], st = $('stapel'); st.hidden = !r; $('stapelN').textContent = n > 1 ? `Alle ${n} Runden` : '';
+  if (r) { st.querySelector('b')!.textContent = r.st.name; st.querySelector('small')!.textContent = `${fmt(r.rt.dist / 1000, 1)} km · ${fmt(r.st.gain)} Hm · ${r.min} min`; held($('hmH'), stimmungVon(r), saatVon(r.st.id)); }
 }
-function karte(r: Runde, an: boolean, klick: () => void, mitTag: boolean) {
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'glass card' + (an ? ' on' : ''); b.innerHTML = '<b></b><small></small><canvas width="480" height="88"></canvas>';
-  b.children[0].textContent = r.st.name; b.children[1].textContent = `${fmt(r.rt.dist / 1000, 1)} km · ${fmt(r.st.gain)} Hm${r.tag && mitTag ? ' · ' + r.tag.split(' · ')[0] : ''}`;
-  profil(b.children[2] as HTMLCanvasElement, r.rt, null, null); b.onclick = klick; return b;
+const zeichneKarten = () => runden.forEach((r, i) => { const cv = $('cards').children[i]?.querySelector('canvas'); if (cv) profil(cv, r.rt, { farbe: ton(stimmungVon(r)) }); });
+function karte(r: Runde, an: boolean, klick: () => void) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'card' + (an ? ' on' : ''); b.innerHTML = '<b></b><small></small><canvas></canvas>';
+  b.children[0].textContent = r.st.name; b.children[1].textContent = `${fmt(r.rt.dist / 1000, 1)} km · ${fmt(r.st.gain)} Hm${r.tag.startsWith('Heute') ? ' · Heute' : ''}`;
+  b.onclick = klick; return b;
 }
 const basis = () => plan ? plan.watt : undefined, oben = () => plan ? Math.round(ftp * ART[plan.art].oben) : undefined;
 const wahl = (r: Runde) => W.befehl({ was: 'wahl', streckeId: r.st.id, rev: rev && !r.st.test, basis: basis(), oben: oben() });
@@ -176,6 +181,7 @@ function blende(fn: () => void) {
   setTimeout(() => { fn(); setTimeout(() => { if (--blenden <= 0) { blenden = 0; document.body.classList.remove('wechsel'); } }, 140); }, 290);
 }
 let weltVon = '';   // 'r': Runde der Lobby, 'f<id>': Welt zu einer angesehenen Fahrt
+welt.blende = blende;   // Sprünge der Kamera (Ende der Vorschau, Start weit weg) gehen durch dieselbe weiche Überblendung
 function zeige(i: number) { const r = runden[i]; welt.strecke(rtVon(r), r.seed); weltVon = 'r'; wahl(r); }
 function waehle(i: number) {
   const n = runden.length; i = (i + n) % n;
@@ -270,7 +276,7 @@ function leistungFuer(rt: Bahn) { return plan ? plan.watt : grundFuer(ftp, fahrz
 /* ---------- Anzeige während der Fahrt ---------- */
 function anzeige() {
   if (!z || !aktRt) return;
-  const rt = aktRt, w = z.w, ok = 'var(--ok)', a = 'var(--a)', bad = 'var(--bad)';
+  const rt = aktRt, w = z.w, ok = 'var(--gut)', a = 'var(--achtung)', bad = 'var(--rot)';
   /* Watt: grün im Ziel, bernstein darunter, rot darüber */
   const lg = w == null ? 'ok' : lage(w, z.ziel), wc = w == null ? 'var(--fg2)' : lg === 'ok' ? ok : lg === 'drunter' ? a : bad, skala = Math.max(400, z.ftp * 2);
   $('watt').textContent = w == null ? '–' : String(Math.round(w)); $('arc').setAttribute('stroke-dasharray', (clamp((w || 0) / skala, 0, 1) * 688) + ' 917');
@@ -290,7 +296,7 @@ function anzeige() {
   const zahl = (id: string, v: number | null) => { const e = $(id); e.textContent = v == null ? '–' : String(Math.round(v)); e.classList.toggle('leer', v == null); };
   zahl('hr', z.hr); zahl('rpm', z.cad);
   /* Steigung: bernstein bergauf, rot steil bergauf, kühl bergab */
-  const gr = z.grade, gc = gr >= 6 ? bad : gr >= 2.5 ? a : gr <= -2.5 ? 'var(--cool)' : 'var(--fg)';
+  const gr = z.grade, gc = gr >= 6 ? bad : gr >= 2.5 ? a : gr <= -2.5 ? 'var(--kuehl)' : 'var(--fg)';
   $('grade').textContent = fmt(Math.abs(gr), 1) + ' %'; $('grade').style.color = gc; $('gWord').style.color = gr >= 2.5 || gr <= -2.5 ? gc : 'var(--fg2)';
   $('gWord').textContent = gr >= 6 ? 'steil bergauf' : gr >= 1 ? 'bergauf' : gr <= -6 ? 'steil bergab' : gr <= -1 ? 'bergab' : 'flach';
   $('left').textContent = fmt(Math.max(0, rt.dist - z.s) / 1000, 1); $('up').textContent = fmt(z.up);
@@ -302,7 +308,7 @@ function anzeige() {
     const gap = z.gap, even = Math.abs(gap) < .5, g = $('gap'); g.textContent = even ? '0:00' : (gap > 0 ? '+' : '−') + zeit(Math.abs(gap)); g.style.color = even ? 'var(--fg)' : gap > 0 ? bad : ok;
     const off = clamp(-gap * 2.2, -42, 42); $('dMe').style.left = (50 + off / 2) + '%'; $('dGhost').style.left = (50 - off / 2) + '%';
   }
-  profil($<HTMLCanvasElement>('prof'), rt, z.s / rt.dist, haupt);
+  fahrtProfil($<HTMLCanvasElement>('prof'), rt, z.s / rt.dist, haupt);
 }
 
 /* ---------- Blätter: Geräte und Profil ---------- */
@@ -432,21 +438,24 @@ function setzeSicht(x: Sicht) {
 document.querySelectorAll<HTMLElement>('nav button').forEach(b => { b.onclick = () => { if (akt === 'lobby') setzeSicht(b.dataset.s as Sicht); }; });
 const datum = (iso: string) => new Date(iso).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: '2-digit' });
 /* Rivalen: die Segmente der gewählten Runde (ganze Runde und Anstiege) mit Bestzeit; ein Klick zeigt die Versuche */
-let rvFuer = '', rvAuf = '';
+let rvFuer = '', rvAuf = '', zeichneRivalen = () => { /* bis eine Runde offen ist */ };
 async function zeigeRivalen() {
   const r = runden[pick]; if (!r) return;
   $('rvName').textContent = r.st.name + (rev && !r.st.test ? ' (umgekehrt)' : ''); ($('rvWeg') as HTMLButtonElement).textContent = 'Runde entfernen'; $('rvWeg').dataset.sicher = '';
   const fuer = r.st.id; rvFuer = fuer;
   const laeufe = await W.laeufe(r.st.id, rev && !r.st.test); if (rvFuer !== fuer || sicht !== 'rivalen') return;
-  const box = $('rvListe'); box.innerHTML = '';
-  for (const seg of segmente(rtVon(r))) {
-    const v = versuche(seg, laeufe), b = document.createElement('button'); b.className = 'rv' + (rvAuf === seg.id ? ' auf' : ''); b.type = 'button';
+  const box = $('rvListe'), S = segmente(rtVon(r)), kopf = $('rvGanz'); box.innerHTML = kopf.innerHTML = '';
+  /* der Held: ihr Profil mit der Bestzeit; ein aufgeklappter Anstieg leuchtet darin */
+  $('rvL').textContent = `${fmt(r.rt.dist / 1000, 1)} km · ${fmt(r.st.gain)} Hm`; held($('rvH'), stimmungVon(r), saatVon(r.st.id));
+  zeichneRivalen = () => { const a = S.find(x => x.id === rvAuf && x.art === 'anstieg'); profil($<HTMLCanvasElement>('rvProf'), rtVon(r), { held: true, teil: a ? [a.von, a.von + a.len] : null }); }; zeichneRivalen();
+  for (const seg of S) {
+    const v = versuche(seg, laeufe), b = document.createElement('button'); b.className = 'rv' + (seg.art === 'runde' ? ' gr' : '') + (rvAuf === seg.id ? ' auf' : ''); b.type = 'button';
     b.innerHTML = '<b></b><span class="z"></span><span class="d"></span><span class="n"></span>';
     const titel = b.children[0] as HTMLElement; titel.textContent = seg.art === 'runde' ? 'Ganze Runde' : `Anstieg km ${fmt(seg.von / 1000, 1)}`;
     if (seg.art === 'anstieg') { const k = document.createElement('small'); k.textContent = `${fmt(seg.len / 1000, 1)} km · ${fmt(seg.g, 1)} %`; titel.appendChild(k); }
     b.children[1].textContent = v.length ? zeit(v[0].zeit) : '–'; b.children[2].textContent = v.length ? datum(v[0].start) : ''; b.children[3].textContent = v.length ? v.length + '×' : '';
     b.onclick = () => { rvAuf = rvAuf === seg.id ? '' : seg.id; zeigeRivalen(); };
-    box.appendChild(b);
+    (seg.art === 'runde' ? kopf : box).appendChild(b);
     if (rvAuf === seg.id && v.length) {
       const l = document.createElement('div'); l.className = 'vs';
       for (const x of v.slice(0, 8)) { const z = document.createElement('div'); z.innerHTML = '<span></span><span></span><span></span><span></span>'; z.children[0].textContent = datum(x.start); z.children[1].textContent = zeit(x.zeit); z.children[2].textContent = x === v[0] ? 'Bestzeit' : '+' + zeit(x.zeit - v[0].zeit); l.appendChild(z); }
@@ -484,7 +493,7 @@ function weltZurFahrt() {
 function zeigeDetail() {
   const d = fhDet, f = alleFahrten.find(x => x.id === fhAuf); $('fhDetail').hidden = !d || !f; if (!d || !f) return;
   $('fdL').textContent = new Date(d.start).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (f.draussen ? ' · draußen' : f.rolle ? ' · Rolle' : '');
-  $('fdName').textContent = d.name;
+  $('fdL').textContent += ` · ${wort(f)}`; $('fdName').textContent = d.name; held($('fdHeld'), stimmungFahrt(f), saatVon(f.id));
   const n = (x: number | null, st = 0) => x ? fmt(x, st) : null;
   type Z = [string, string, string | null];
   const fuelle = (id: string, zz: Z[]) => { const box = $(id); box.innerHTML = ''; for (const [k, l, v] of zz) if (v) { const e = document.createElement('span'), bb = document.createElement('b'); bb.textContent = v; bb.dataset.k = k; e.append(bb, l); box.appendChild(e); } return box.children.length; };
@@ -498,25 +507,19 @@ function zeigeDetail() {
     e.children[0].textContent = l; (e.children[1].firstChild as HTMLElement).style.width = (v / hi * 100).toFixed(1) + '%'; e.children[2].textContent = `${fmt(v)} W`; (e.children[2] as HTMLElement).dataset.k = k; bb.appendChild(e);
   }
   $('fdBestC').hidden = !bb.children.length;
-  $('fdKurveC').hidden = d.kurve.length < 2; if (d.kurve.length >= 2) leistung($<HTMLCanvasElement>('fdKurve'), d.kurve, d.avgW || 0, d.ftp);
-  const hz = d.hoehe && d.hoehe.some(x => Math.abs(x[1] - d.hoehe![0][1]) > 3) ? d.hoehe : null;
-  $('fdHoeheC').hidden = !hz; if (hz) flaeche($<HTMLCanvasElement>('fdHoehe'), hz.map(x => x[1]), Math.min(...hz.map(x => x[1])), 30, 'rgba(246,240,230,.12)', '#F3B56B');
+  $('fdKurveC').hidden = d.kurve.length < 2;
+  const hz = d.hoehe && d.hoehe.some(x => Math.abs(x[1] - d.hoehe![0][1]) > 3) ? d.hoehe : null; $('fdHoeheC').hidden = !hz;
+  zeichneDetail = () => {
+    if (d.kurve.length >= 2) leistung($<HTMLCanvasElement>('fdKurve'), d.kurve, d.avgW || 0, d.ftp);
+    if (hz) linie($<HTMLCanvasElement>('fdHoehe'), hz.map(x => x[1]), ton('tanne'), { spanne: 30 });
+  }; zeichneDetail();
 }
-/* Fläche mit Linie darüber */
-function flaeche(cv: HTMLCanvasElement, v: number[], lo: number, spanne: number, fuell: string | CanvasGradient, farbe: string) {
-  const g = cv.getContext('2d')!, Wd = cv.width, H = cv.height, hi = Math.max(lo + spanne, ...v), n = v.length - 1;
-  const X = (i: number) => i / n * Wd, Y = (x: number) => H - 6 - (H - 22) * (x - lo) / (hi - lo);
-  g.clearRect(0, 0, Wd, H); g.beginPath(); g.moveTo(0, H); v.forEach((x, i) => g.lineTo(X(i), Y(x))); g.lineTo(Wd, H); g.closePath(); g.fillStyle = fuell; g.fill();
-  g.beginPath(); v.forEach((x, i) => i ? g.lineTo(X(i), Y(x)) : g.moveTo(X(i), Y(x))); g.strokeStyle = farbe; g.lineWidth = 3.5; g.lineJoin = g.lineCap = 'round'; g.stroke();
-  return Y;
-}
-/* Leistung über die Fahrt: Fläche, dazu der Schnitt (hell) und die FTP (gestrichelt) */
+let zeichneDetail = () => { /* bis eine Fahrt offen ist */ };
+/* Leistung über die Fahrt als Striche, dazu der Schnitt und die FTP (gestrichelt) */
 function leistung(cv: HTMLCanvasElement, v: number[], schnitt: number, ftpF: number) {
-  const g = cv.getContext('2d')!, Wd = cv.width, H = cv.height, gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(243,181,107,.5)'); gr.addColorStop(1, 'rgba(243,181,107,.04)');
-  const Y = flaeche(cv, v, 0, Math.max(ftpF * 1.08, 50), gr, '#F3B56B');
-  g.font = '600 22px Manrope, sans-serif'; g.textBaseline = 'bottom'; g.lineWidth = 2;
-  const linie = (w: number, t: string, farbe: string, strich: number[], rechts: boolean) => { if (!(w > 0)) return; const y = Y(w); g.setLineDash(strich); g.strokeStyle = farbe; g.beginPath(); g.moveTo(0, y); g.lineTo(Wd, y); g.stroke(); g.setLineDash([]); g.fillStyle = farbe; g.textAlign = rechts ? 'right' : 'left'; g.fillText(t, rechts ? Wd - 8 : 8, y - 5); };
-  linie(ftpF, `FTP ${fmt(ftpF)} W`, 'rgba(246,240,230,.55)', [10, 10], true); linie(schnitt, `Schnitt ${fmt(schnitt)} W`, '#F6F0E6', [], false);
+  const n = Math.min(v.length, Math.max(20, Math.floor(cv.clientWidth / 6))), s = Array.from({ length: n }, (_, i) => { const a = Math.floor(i / n * v.length), b = Math.max(a + 1, Math.floor((i + 1) / n * v.length)); let x = 0; for (let k = a; k < b; k++) x += v[k]; return [{ w: x / (b - a), farbe: auf(.85) }]; });
+  const nah = Math.abs(schnitt - ftpF) < ftpF * .16;   // liegen beide fast gleich hoch, steht nur der Schnitt da
+  striche(cv, s, { held: true, breit: 4, marken: [...(ftpF > 0 && !nah ? [{ w: ftpF, text: `FTP ${fmt(ftpF)} W`, strich: true }] : []), ...(schnitt > 0 ? [{ w: schnitt, text: `Schnitt ${fmt(schnitt)} W` }] : [])] });
 }
 function zeigeFahrten() {
   const box = $('fhListe'); box.innerHTML = ''; let mon = '';
@@ -525,14 +528,15 @@ function zeigeFahrten() {
   for (const f of liste) {
     const m = new Date(f.start).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
     if (m !== mon) { mon = m; const h = document.createElement('div'); h.className = 'mon'; h.textContent = m; box.appendChild(h); }
-    const row = document.createElement('div'); row.className = 'fh' + (fhAuf === f.id ? ' on' : ''); row.onclick = e => { if (!(e.target as HTMLElement).closest('button')) oeffneFahrt(fhAuf === f.id ? '' : f.id); }; row.innerHTML = '<span></span><b></b><span></span><span></span><span></span>';
-    row.children[0].textContent = new Date(f.start).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }); row.children[1].textContent = f.name;
+    const row = document.createElement('div'); row.className = 'fh' + (fhAuf === f.id ? ' on' : ''); row.onclick = e => { if (!(e.target as HTMLElement).closest('button')) oeffneFahrt(fhAuf === f.id ? '' : f.id); }; row.innerHTML = '<i class="mk"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></i><div><b></b><small></small></div><span></span><span></span><span></span>';
+    const mk = row.children[0] as HTMLElement, st = f.routeId ? runden.find(x => x.st.id === f.routeId)?.st : undefined; mk.dataset.t = stimmungFahrt(f); mk.querySelector('path')!.setAttribute('d', umriss(st ? st.id : '', st?.line));
+    row.querySelector('b')!.textContent = f.name; row.querySelector('small')!.textContent = `${wort(f)}, ${new Date(f.start).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}${f.draussen ? ', draußen' : f.rolle ? '' : ', Strava'}`;
     row.children[2].textContent = f.km ? fmt(f.km, 1) + ' km' : ''; row.children[3].textContent = zeit(f.zeit); row.children[4].textContent = f.avgW ? fmt(f.avgW) + ' W' : '';
     if (f.draussen && f.stravaId) {
       const da = runden.some(r => r.st.id === 'sr' + f.stravaId), b = document.createElement('button'); b.type = 'button'; b.textContent = da ? 'ist Strecke' : 'Als Strecke'; b.disabled = da;
       b.onclick = async () => { b.disabled = true; b.textContent = 'holt'; const r = await W.alsStrecke(f.id); b.textContent = r.ok ? 'ist Strecke' : 'geht nicht'; };
       row.appendChild(b);
-    } else { const e = document.createElement('em'); e.textContent = f.draussen ? 'draußen' : f.rolle ? '' : 'Strava'; row.appendChild(e); }
+    } else row.appendChild(document.createElement('em'));
     {
       /* die Rückfrage merkt sich die Liste selbst: sie baut sich bei jeder Änderung der Daten neu auf */
       const b = document.createElement('button'), fragt = loFrage === f.id; b.type = 'button'; b.className = 'lo'; b.textContent = fragt ? 'Wirklich?' : 'Löschen'; if (fragt) b.dataset.sicher = '1';
@@ -552,7 +556,7 @@ let saEdit = false;
 function tageStreifen(box: HTMLElement, P: Plantag[], heute: number) {
   const WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'], hi = Math.max(30, ...P.map(d => d.minuten)); box.innerHTML = '';
   P.forEach((d, i) => {
-    const e = document.createElement('div'); e.className = 'tg' + (d.heute ? ' heute' : '') + (d.gefahren ? ' fertig' : d.minuten ? '' : ' frei'); e.innerHTML = '<span></span><div class="tb"><i></i></div><b></b><small></small>';
+    const e = document.createElement('div'); const h = d.gefahren ? Math.max(0, ...alleFahrten.filter(f => tagNr(f.start) === d.tag).map(haerteVon)) : d.art === 'test' ? 3 : haerteStufe(ART[d.art].anteil); e.style.setProperty('--h', `var(--z${h})`); e.className = 'tg' + (d.heute ? ' heute' : '') + (d.gefahren ? ' fertig' : d.minuten ? '' : ' frei'); e.innerHTML = '<span></span><div class="tb"><i></i></div><b></b><small></small>';
     e.children[0].textContent = WT[i % 7]; (e.children[1].firstChild as HTMLElement).style.height = (d.minuten ? Math.max(12, d.minuten / hi * 100) : 4).toFixed(0) + '%';
     e.children[2].textContent = d.gefahren ? (d.km >= 1 ? `${fmt(d.km)} km` : `${d.minuten} min`) : d.minuten ? `${d.minuten} min` : '–';
     e.children[3].textContent = d.gefahren ? `${hMin(d.minuten)} h` : d.minuten ? (d.art === 'test' ? 'FTP-Test' : `${ART[d.art].name} · ${d.watt} W`) : d.tag < heute ? '' : 'frei';
@@ -588,33 +592,14 @@ function zeigeSaison() {
 function passeAn() {
   const d = $('dash'), g = d.querySelector<HTMLElement>('.dg')!; d.classList.remove('knapp', 'eng1', 'eng2', 'eng3');
   for (const k of ['knapp', 'eng1', 'eng2', 'eng3']) { if (g.scrollHeight <= g.clientHeight + 1) break; d.classList.add(k); }
+  zeichneStand();
 }
-/* Die Wochen der Saison als Balken: Höhe = Pensum in Stunden. Vergangene Wochen sind so weit gefüllt, wie sie
-   geschafft wurden (grün ab vier Fünfteln), die laufende ist hell umrandet, darüber ihr Pensum. */
+/* Die Wochen der Saison als Striche auf dem Helden: Höhe = Pensum in Stunden. Vergangene Wochen sind so weit hell, wie sie
+   geschafft wurden (grün ab vier Fünfteln), kommende blass; an der gewählten steht ihr Pensum. */
 function weg(cv: HTMLCanvasElement, s: Saison, heute: number, sel = -1) {
-  const g = cv.getContext('2d')!, Wd = cv.width, H = cv.height, Wo = wochen(s), n = Wo.length;
-  g.clearRect(0, 0, Wd, H);
-  const hi = Math.max(...Wo.map(w => w.soll)), bw = (Wd - 8) / n, lu = Math.min(14, bw * .18), unten = H - 34, hoch = unten - 44;
-  const jetzt = clamp(Math.floor((heute - Wo[0].mo) / 7), 0, n - 1);
-  g.textAlign = 'center'; g.textBaseline = 'top'; g.font = '600 22px Manrope, sans-serif';
-  Wo.forEach((w, i) => {
-    const x = 4 + i * bw + lu / 2, b = bw - lu, h = Math.max(8, hoch * w.soll / hi), y = unten - h, r = Math.min(8, b / 2);
-    g.fillStyle = i > jetzt ? 'rgba(246,240,230,.13)' : 'rgba(246,240,230,.2)'; g.beginPath(); g.roundRect(x, y, b, h, r); g.fill();
-    if (i <= jetzt) {
-      const a = clamp(wocheIst(alleFahrten, w.mo).punkte / Math.max(w.soll, 1), 0, 1);
-      if (a > 0) { g.save(); g.beginPath(); g.roundRect(x, y, b, h, r); g.clip(); g.fillStyle = a >= .8 ? '#8FD9B0' : '#F3B56B'; g.fillRect(x, unten - h * a, b, h * a); g.restore(); }
-    }
-    if (i === jetzt) { g.strokeStyle = '#F6F0E6'; g.lineWidth = 3; g.beginPath(); g.roundRect(x, y, b, h, r); g.stroke(); }
-    if (i === sel && sel !== jetzt) { g.strokeStyle = '#F3B56B'; g.lineWidth = 4; g.beginPath(); g.roundRect(x, y, b, h, r); g.stroke(); }
-    if (i === (sel < 0 ? jetzt : sel)) { g.fillStyle = '#F6F0E6'; g.textBaseline = 'bottom'; g.fillText(`${hMin(stundenVon(w.soll) * 60)} h`, clamp(x + b / 2, 44, Wd - 44), y - 8); g.textBaseline = 'top'; }
-    if (n <= 30 || i % 4 === 0 || i === n - 1) { g.fillStyle = i === jetzt || i === sel ? '#F6F0E6' : w.art === 'ruhe' ? 'rgba(207,198,210,.55)' : '#CFC6D2'; g.fillText(String(w.nr), x + b / 2, unten + 8); }
-  });
-}
-function kurve(cv: HTMLCanvasElement, v: number[], farbe = '#F3B56B') {
-  const g = cv.getContext('2d')!, Wd = cv.width, H = cv.height, hi = Math.max(10, ...v), lo = Math.min(...v);
-  g.clearRect(0, 0, Wd, H); g.beginPath();
-  v.forEach((x, i) => { const px = 3 + (Wd - 6) * i / (v.length - 1), py = H - 5 - (H - 10) * (x - lo) / Math.max(hi - lo, 5); i ? g.lineTo(px, py) : g.moveTo(px, py); });
-  g.strokeStyle = farbe; g.lineWidth = 3.5; g.lineJoin = g.lineCap = 'round'; g.stroke();
+  const Wo = wochen(s), jetzt = clamp(Math.floor((heute - Wo[0].mo) / 7), 0, Wo.length - 1), an = sel < 0 ? jetzt : sel;
+  const S = Wo.map((w, i): Teil[] => { const a = i > jetzt ? 0 : clamp(wocheIst(alleFahrten, w.mo).punkte / Math.max(w.soll, 1), 0, 1); return [{ w: w.soll * a, farbe: a >= .8 ? '#9CF5C2' : auf(.9) }, { w: w.soll * (1 - a), farbe: auf(i > jetzt ? .32 : .2) }]; });
+  striche(cv, S, { held: true, breit: 26, an, namen: Wo.map(w => String(w.nr)), blase: { zahl: `${hMin(stundenVon(Wo[an].soll) * 60)} h`, unter: an === jetzt ? 'diese Woche' : Wo[an].art === 'ruhe' ? 'ruhig' : Wo[an].art === 'ziel' ? 'Zielwoche' : undefined } });
 }
 /* Neues Ziel: Vorgabe ist eine FTP gut 8 % über der jetzigen in zwölf Wochen, bei der Tour 100 km */
 let saArt: 'ftp' | 'tour' = 'ftp';
@@ -674,26 +659,10 @@ function pop(was: Pop | null, art?: ZeitArt) {
   if (art) { kmArt = art; kmSel = -1; }
   blatt(null); document.body.dataset.pop = was; fuellePop();
 }
-/* FTP über die Zeit als Treppe, an jeder Stufe der Wert */
-function stufen(cv: HTMLCanvasElement, V: FtpPunkt[], ziel = 0) {
-  const g = cv.getContext('2d')!, Wd = cv.width, H = cv.height, t0 = Date.parse(V[0].start), t1 = Math.max(Date.now(), t0 + 864e5), lo = Math.min(...V.map(p => p.ftp)) - 12, hi = Math.max(ziel, ...V.map(p => p.ftp)) + 12;
-  const X = (t: number) => 30 + (Wd - 90) * (t - t0) / (t1 - t0), Y = (w: number) => H - 30 - (H - 90) * (w - lo) / (hi - lo);
-  g.clearRect(0, 0, Wd, H);
-  if (ziel) { g.setLineDash([12, 10]); g.strokeStyle = '#8FD9B0'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, Y(ziel)); g.lineTo(Wd, Y(ziel)); g.stroke(); g.setLineDash([]); g.font = '600 24px Manrope, sans-serif'; g.fillStyle = '#8FD9B0'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(`Ziel ${fmt(ziel)} W`, 8, Y(ziel) + 8); }
-  g.beginPath(); g.moveTo(X(t0), Y(V[0].ftp));
-  V.forEach((p, i) => { const x = X(Date.parse(p.start)); if (i) { g.lineTo(x, Y(V[i - 1].ftp)); g.lineTo(x, Y(p.ftp)); } });
-  g.lineTo(X(t1), Y(V[V.length - 1].ftp)); g.strokeStyle = '#F3B56B'; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round'; g.stroke();
-  g.font = '600 24px Manrope, sans-serif'; g.textBaseline = 'bottom'; let xVor = -1e9;
-  V.forEach((p, i) => {
-    const x = X(Date.parse(p.start)), y = Y(p.ftp), letzter = i === V.length - 1;
-    g.fillStyle = letzter ? '#F6F0E6' : '#F3B56B'; g.beginPath(); g.arc(x, y, letzter ? 9 : 6, 0, 7); g.fill();
-    if (x - xVor > 90 || letzter) { g.textAlign = x > Wd - 120 ? 'right' : 'left'; g.fillStyle = letzter ? '#F6F0E6' : '#CFC6D2'; g.fillText(`${fmt(p.ftp)} W`, x + (x > Wd - 120 ? -12 : 0), y - 14); xVor = x; }
-  });
-}
 function fuellePop() {
   const was = popWas; if (!was) return;
   const heute = heuteTag(), H = $('ppH'), cv = $<HTMLCanvasElement>('ppBild'), li = $('ppListe');
-  H.innerHTML = ''; li.innerHTML = ''; li.className = 'rolle'; $('ppWahl').hidden = was !== 'km'; cv.hidden = was === 'meilen'; cv.onclick = null; cv.classList.toggle('klick', was === 'km' || was === 'wochen'); $('ppTage').hidden = was !== 'wochen';
+  H.innerHTML = ''; li.innerHTML = ''; li.className = 'kachel rolle'; $('ppWahl').hidden = was !== 'km'; cv.hidden = was === 'meilen'; cv.onclick = null; held($('ppHeld'), ({ ftp: 'glut', km: 'tanne', meilen: 'ocker', wochen: 'tanne', ziel: 'tanne' } as Record<Pop, Stimmung>)[was], saatVon(was)); cv.classList.toggle('klick', was === 'km' || was === 'wochen'); $('ppTage').hidden = was !== 'wochen';
   const oeffne = (id: string) => () => { pop(null); setzeSicht('fahrten'); oeffneFahrt(id); };
   const kopf = (l: string, t: string) => { $('ppL').textContent = l; $('ppT').textContent = t; };
   const gross = (zz: [string, string][]) => { for (const [w, l] of zz) { const e = document.createElement('span'), bb = document.createElement('b'); bb.textContent = w; e.append(bb, l); H.appendChild(e); } };
@@ -705,7 +674,7 @@ function fuellePop() {
     const V = ftpVerlauf(alleFahrten, ftp); let b20 = 0; for (const x of alleFahrten) if (x.b20 && tagNr(x.start) > heute - 42 && x.b20 > b20) b20 = x.b20;
     kopf('FTP', `${fmt(ftp)} W`);
     gross([[fmt(ftp / koerper, 1), 'W/kg'], [b20 ? `${fmt(b20)} W` : '–', 'beste 20 Minuten in sechs Wochen'], [`${V[V.length - 1].ftp - V[0].ftp >= 0 ? '+' : ''}${fmt(V[V.length - 1].ftp - V[0].ftp)} W`, `seit ${datum(V[0].start)}`]]);
-    stufen(cv, V);
+    treppe(cv, V);
     for (let i = V.length - 1; i >= 0; i--) { const d = i ? V[i].ftp - V[i - 1].ftp : 0; zeile([datum(V[i].start), `${fmt(V[i].ftp)} W`, i ? `${d > 0 ? '+' : ''}${fmt(d)} W` : 'Anfang'], undefined, d > 0); }
   } else if (was === 'km') {
     const jahre = alleFahrten.length ? clamp(new Date().getFullYear() - new Date(alleFahrten[0].start).getFullYear() + 1, 1, 8) : 1;
@@ -714,8 +683,8 @@ function fuellePop() {
     document.querySelectorAll<HTMLElement>('#ppWahl button').forEach(x => x.classList.toggle('on', x.dataset.art === kmArt));
     kopf(kmArt === 'woche' ? 'Woche' : kmArt === 'monat' ? 'Monat' : 'Jahr', z.name);
     gross([[fmt(z.km), 'km'], [hMin(z.sek / 60), 'Stunden'], [String(z.n), z.n === 1 ? 'Fahrt' : 'Fahrten'], [fmt(z.hm), 'Höhenmeter']]);
-    balken(cv, Z.map(x => x.km), kmSel, Z.map(x => x.kurz));
-    cv.onclick = e => { const i = Math.floor((e.offsetX / cv.clientWidth * cv.width - 8) / ((cv.width - 16) / Z.length)); if (i >= 0 && i < Z.length) { kmSel = i; fuellePop(); } };
+    striche(cv, Z.map(x => [{ w: x.km, farbe: auf(.88) }]), { held: true, breit: 30, an: kmSel, dimmt: true, namen: Z.map(x => x.kurz), blase: null });
+    cv.onclick = e => { kmSel = strichBei(cv, e, Z.length); fuellePop(); };
     const F = alleFahrten.filter(f => { const t = tagNr(f.start); return t >= z.von && t <= z.bis; }).reverse();
     for (const f of F) zeile([datum(f.start), f.name, f.km ? `${fmt(f.km, 1)} km` : '', zeit(f.zeit), f.avgW ? `${fmt(f.avgW)} W` : ''], oeffne(f.id));
     if (!F.length) { const e = document.createElement('p'); e.className = 'leer'; e.textContent = 'Keine Fahrt'; li.appendChild(e); }
@@ -737,7 +706,7 @@ function fuellePop() {
     kopf('Saison', `Woche ${w.nr} von ${n}${w.art === 'ruhe' ? ' · ruhig' : w.art === 'ziel' ? ' · Zielwoche' : ''}`);
     gross([[hMin(S.min), 'Stunden'], [String(S.fahrten), S.fahrten === 1 ? 'Fahrt' : 'Fahrten'], [fmt(S.km), 'km'], [fmt(S.hm), 'Höhenmeter'], ...(a == null ? [] : [[`${a} %`, 'geschafft'] as [string, string]])]);
     weg(cv, s, heute, woSel);
-    cv.onclick = e => { const i = Math.floor((e.offsetX / cv.clientWidth * cv.width - 4) / ((cv.width - 8) / n)); if (i >= 0 && i < n) { woSel = i; fuellePop(); } };
+    cv.onclick = e => { woSel = strichBei(cv, e, n); fuellePop(); };
     tageStreifen($('ppTage'), S.T, heute);
     const oben = li.scrollTop;
     Wo.forEach((x, i) => { const Z = summe(i), p = anteil(x); zeile([`Woche ${x.nr}`, `ab ${datum(isoTag(x.mo) + 'T12:00')}${x.art === 'ruhe' ? ' · ruhig' : x.art === 'ziel' ? ' · Ziel' : ''}`, `${Z.fahrten} ${Z.fahrten === 1 ? 'Fahrt' : 'Fahrten'}`, `${hMin(Z.min)} h`, `${fmt(Z.km)} km`, `${fmt(Z.hm)} Hm`, p == null ? '' : `${p} %`], () => { woSel = i; fuellePop(); }, p != null && p >= 80, ' w7' + (i === woSel ? ' on' : '')); });
@@ -749,12 +718,12 @@ function fuellePop() {
       kopf('Ziel', `${fmt(s.ziel)} W bis ${tagLang(s.bis)}`);
       const e = s.tage && s.minuten ? schaetzeFtp(ftp, form(alleFahrten, heute).fitness, s.tage, s.minuten, Math.max(1, rest / 7)) : 0;
       gross([[`${fmt(ftp)} W`, 'jetzt'], [`${fmt(Math.max(0, s.ziel - ftp))} W`, 'fehlen'], [String(Math.max(0, rest)), rest === 1 ? 'Tag' : 'Tage'], ...(e ? [[`${fmt(e)} W`, 'mit deiner Zeit etwa'] as [string, string]] : [])]);
-      stufen(cv, ftpVerlauf(alleFahrten, ftp), s.ziel);
+      treppe(cv, ftpVerlauf(alleFahrten, ftp), s.ziel);
       for (const f of alleFahrten.filter(x => x.b20).reverse().slice(0, 60)) { const w95 = Math.round(f.b20! * .95); zeile([datum(f.start), f.name, `${fmt(f.b20!)} W`, '20 min', `${fmt(w95)} W`], oeffne(f.id), w95 >= ftp); }
     } else {
       kopf('Ziel', `${fmt(s.ziel)} km bis ${tagLang(s.bis)}`);
       gross([[`${fmt(fo.jetzt)} km`, 'längste Fahrt der Saison'], [`${fmt(Math.max(0, s.ziel - fo.jetzt))} km`, 'fehlen'], [String(Math.max(0, rest)), rest === 1 ? 'Tag' : 'Tage']]);
-      const F = alleFahrten.filter(f => tagNr(f.start) >= tagAus(s.von) && f.km > 0); balken(cv, F.slice(-16).map(f => f.km));
+      const F = alleFahrten.filter(f => tagNr(f.start) >= tagAus(s.von) && f.km > 0); striche(cv, F.slice(-24).map(f => [{ w: f.km, farbe: f.km >= s.ziel ? '#9CF5C2' : auf(.88) }]), { held: true, breit: 18, marken: [{ w: s.ziel, text: `Ziel ${fmt(s.ziel)} km`, strich: true }] });
       for (const f of F.slice().sort((x, y) => y.km - x.km).slice(0, 40)) zeile([datum(f.start), f.name, `${fmt(f.km, 1)} km`, zeit(f.zeit), f.avgW ? `${fmt(f.avgW)} W` : ''], oeffne(f.id), f.km >= s.ziel);
     }
     if (!li.children.length) { const e = document.createElement('p'); e.className = 'leer'; e.textContent = 'Noch keine Fahrt, die zählt'; li.appendChild(e); }
@@ -766,8 +735,9 @@ document.querySelectorAll<HTMLElement>('#ppWahl button').forEach(x => { x.onclic
 $('dkFtp').onclick = () => pop('ftp'); $('dkWoche').onclick = () => pop('km', 'woche'); $('dkJahr').onclick = () => pop('km', 'jahr');
 $('dMeilen').onclick = () => pop('meilen'); $('saWoZ').onclick = () => { woSel = -1; pop('wochen'); }; $('saZielZ').onclick = () => pop('ziel');
 $('stapel').onclick = () => setzeSicht('lobby');
+$('hmO').onclick = () => { const f = alleFahrten[alleFahrten.length - 1]; if (f) { setzeSicht('fahrten'); oeffneFahrt(f.id); } };
 /* ein Klick auf einen Wochenbalken öffnet genau diese Woche mit ihren Fahrten */
-$('dBalken').onclick = e => { const cv = $<HTMLCanvasElement>('dBalken'), i = Math.floor((e.offsetX / cv.clientWidth * cv.width - 8) / ((cv.width - 16) / 8)); if (i < 0 || i > 7) return; pop('km', 'woche'); kmSel = 4 + i; fuellePop(); };
+$('dBalken').onclick = e => { const i = strichBei($<HTMLCanvasElement>('dBalken'), e, 8); pop('km', 'woche'); kmSel = 4 + i; fuellePop(); };
 
 /* ---------- Bedienung ---------- */
 $('start').onclick = $('startH').onclick = start; $('end').onclick = () => W.befehl({ was: 'ende' });
@@ -790,8 +760,9 @@ addEventListener('keydown', e => {
   else if (e.key === 'h' && akt === 'ride') W.befehl({ was: 'halten' });
   else if (e.key === 'Escape' && akt === 'count') W.befehl({ was: 'abbruch' });
 });
-function groesse() { const pc = $<HTMLCanvasElement>('prof'), pr = Math.min(devicePixelRatio || 1, 2); pc.width = Math.max(200, Math.round((innerWidth - 80) * pr)); pc.height = Math.round(44 * pr); welt.groesse(); passeAn(); }
-addEventListener('resize', groesse);
+function zeichneAlles() { zeichneLobby(); zeichneKarten(); zeichneStand(); if (sicht === 'rivalen') zeichneRivalen(); if (fhAuf) zeichneDetail(); if (popWas) fuellePop(); }
+function groesse() { welt.groesse(); passeAn(); zeichneAlles(); }
+addEventListener('resize', groesse); aufTon(zeichneAlles); waechst();
 W.aufVollbild(v => document.body.classList.toggle('voll', v));
 W.fenster().then(f => document.body.classList.toggle('win', f === 'win'));
 /* Neue Version geladen (Windows): kommt beim Beenden */
@@ -814,7 +785,7 @@ function bild() {
       else { const vorS = sZeig; sZeig += vZeig * dt; sZeig += (soll - sZeig) * (1 - Math.exp(-dt * 1.5)); if (sZeig < vorS) sZeig = vorS; }
       ruck = Math.max(ruck * .995, fahr && dt > 0 ? Math.abs((sZeig - sVor) / dt - vZeig) : 0); sVor = sZeig;
       if (z.gs != null) { const g = z.gs; if (!fahr || Math.abs(g - gZeig) > 30) { gZeig = g; gv = 0; } else { gv = lerp(gv, clamp((g - gZeig) / .35 + gvRoh, 0, 25), 1 - Math.exp(-dt * 3)); gZeig += gv * dt; } if (g !== gLetzt) { gvRoh = clamp((g - gLetzt) / Math.max((now - gT) / 1000, .05), 0, 25); gLetzt = g; gT = now; } }
-      welt.bild(echt > .25 ? dt : echt, { akt, s: sZeig, v: vZeig, cad: z.cad, grade: z.grade, gs: z.gs == null ? null : gZeig, gv: clamp(gv, 0, 25), pause: z.pause, maus });
+      welt.bild(echt > .25 ? dt : echt, { akt, s: sZeig, v: vZeig, cad: z.cad, grade: z.grade, gs: z.gs == null ? null : gZeig, gv: clamp(gv, 0, 25), pause: z.pause, zeit: z.t, gut: z.w != null && z.ziel > 0 && Math.abs(z.w / z.ziel - 1) <= .05, maus });
       hudT += dt; if (akt === 'ride' && hudT > .12) { hudT = 0; anzeige(); }
     }
   } catch (err) { console.error(err); }   // ein Fehler in der Grafik darf die Schleife nicht beenden

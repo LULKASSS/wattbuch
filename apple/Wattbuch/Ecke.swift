@@ -448,7 +448,7 @@ struct Glas: View {
     if durchsichtig {
       /* halb durchsichtig und rund: was dahinter läuft, scheint durch (nur mit Video mit Durchsicht) */
       ZStack {
-        LinearGradient(colors: [Color(red: 0.20, green: 0.18, blue: 0.26).opacity(0.62), Color(red: 0.08, green: 0.07, blue: 0.12).opacity(0.72)], startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [Color(red: 0.14, green: 0.19, blue: 0.20).opacity(0.62), Color(red: 0.04, green: 0.08, blue: 0.085).opacity(0.72)], startPoint: .top, endPoint: .bottom)
         RadialGradient(colors: [Color.white.opacity(0.14), .clear], center: UnitPoint(x: 0.22, y: -0.3), startRadius: 0, endRadius: 520)
         LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
         RoundedRectangle(cornerRadius: Glas.rund, style: .continuous).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.5), Color.white.opacity(0.08), Color.white.opacity(0.22)], startPoint: .top, endPoint: .bottom), lineWidth: 3)
@@ -458,9 +458,9 @@ struct Glas: View {
   }
   private var deckend: some View {
     ZStack {
-      LinearGradient(colors: [Color(red: 0.24, green: 0.22, blue: 0.30), Color(red: 0.12, green: 0.11, blue: 0.17), Color(red: 0.09, green: 0.08, blue: 0.13)], startPoint: .top, endPoint: .bottom)
+      LinearGradient(colors: [Color(red: 0.15, green: 0.20, blue: 0.21), Color(red: 0.07, green: 0.11, blue: 0.12), Color(red: 0.04, green: 0.08, blue: 0.085)], startPoint: .top, endPoint: .bottom)
       RadialGradient(colors: [Color.white.opacity(0.16), .clear], center: UnitPoint(x: 0.22, y: -0.3), startRadius: 0, endRadius: 520)
-      RadialGradient(colors: [Color(red: 1, green: 0.55, blue: 0.4).opacity(0.10), .clear], center: UnitPoint(x: 0.95, y: 1.3), startRadius: 0, endRadius: 520)
+      RadialGradient(colors: [Color(red: 0.55, green: 0.95, blue: 0.72).opacity(0.08), .clear], center: UnitPoint(x: 0.95, y: 1.3), startRadius: 0, endRadius: 520)
       LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
       RoundedRectangle(cornerRadius: 0).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.06), Color.white.opacity(0.18)], startPoint: .top, endPoint: .bottom), lineWidth: 3)
     }
@@ -476,22 +476,22 @@ struct EckeBild: View {
     let farbe = !faehrt ? Farbe.fg : lg == .ok ? Farbe.gut : lg == .drunter ? Farbe.bernstein : Farbe.rot
     HStack(alignment: z.phase == .lobby || z.phase == .count ? .lastTextBaseline : .center, spacing: 0) {
       if z.phase == .lobby {
-        Text("Tritt los").font(.sora(84)).tracking(-3)
+        Text("Tritt los").font(.breit(84)).tracking(-3)
         Spacer(minLength: 24)
-        Text(name).font(.manrope(46, .semibold)).foregroundStyle(Farbe.fg2).lineLimit(1).minimumScaleFactor(0.5)
+        Text(name).font(.s(46, .semibold)).foregroundStyle(Farbe.fg2).lineLimit(1).minimumScaleFactor(0.5)
       } else if z.phase == .count {
-        Text(String(Int(z.count.rounded(.up)))).font(.sora(130))
+        Text(String(Int(z.count.rounded(.up)))).font(.breit(130))
         Spacer()
       } else {
         HStack(alignment: .lastTextBaseline, spacing: 6) {
-          Text(z.w.map { fmt($0) } ?? "–").font(.sora(124)).tracking(-5).foregroundStyle(farbe).fixedSize()
-          Text("W").font(.manrope(34, .bold)).foregroundStyle(Farbe.fg2)
+          Text(z.w.map { fmt($0) } ?? "–").font(.breit(124)).tracking(-5).foregroundStyle(farbe).fixedSize()
+          Text("W").font(.s(34, .bold)).foregroundStyle(Farbe.fg2)
         }
         .fixedSize()
         /* Das Ziel hängt an der Wattzahl: da müsste ich sein (Wunsch von Lukas, 10.12.2026) */
         VStack(alignment: .leading, spacing: -6) {
-          Text(z.pause ? "Pause" : z.phase == .done ? "Fertig" : z.coach ? (z.wechselGleich ? nil : z.wechsel) ?? "Coach" : "Ziel").font(.manrope(26, .bold))
-          HStack(alignment: .lastTextBaseline, spacing: 4) { Text(fmt(z.ziel)).font(.sora(64)).tracking(-2); Text("W").font(.manrope(24, .bold)) }
+          Text(z.pause ? "Pause" : z.phase == .done ? "Fertig" : z.coach ? (z.wechselGleich ? nil : z.wechsel) ?? "Coach" : "Ziel").font(.s(26, .bold))
+          HStack(alignment: .lastTextBaseline, spacing: 4) { Text(fmt(z.ziel)).font(.breit(64)).tracking(-2); Text("W").font(.s(24, .bold)) }
         }
         .foregroundStyle(Farbe.bernstein).fixedSize()
         .padding(.leading, 22).overlay(alignment: .leading) { Rectangle().fill(Farbe.bernstein.opacity(0.6)).frame(width: 3).padding(.vertical, 6) }
@@ -514,14 +514,14 @@ struct EckeBild: View {
   }
   private func klein(_ zahl: String, _ was: String, farbe: Color = Farbe.fg) -> some View {
     HStack(alignment: .lastTextBaseline, spacing: 7) {
-      Text(zahl).font(.sora(52)).tracking(-2).foregroundStyle(farbe)
-      Text(was).font(.manrope(24, .bold)).foregroundStyle(Farbe.fg2)
+      Text(zahl).font(.breit(52)).tracking(-2).foregroundStyle(farbe)
+      Text(was).font(.s(24, .bold)).foregroundStyle(Farbe.fg2)
     }
   }
   private func wert(_ was: String, _ zahl: String, betont: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: -4) {
-      Text(was).font(.manrope(24, .bold)).foregroundStyle(betont ? Farbe.bernstein : Farbe.fg2)
-      Text(zahl).font(.sora(58)).tracking(-2)
+      Text(was).font(.s(24, .bold)).foregroundStyle(betont ? Farbe.bernstein : Farbe.fg2)
+      Text(zahl).font(.breit(58)).tracking(-2)
     }
   }
 }

@@ -1,5 +1,5 @@
 /* Der Held einer Seite und die Bilder dazu (24.12.2026, siehe Kopf von Handy.swift). Eine Karte in der
-   Farbe ihrer Stimmung (HandyStimmung.swift) trägt die wichtigste Zahl; darunter stehen feine Striche, je Wert einer: echte Tage, Wochen, Dauern, keine geglättete Deko-Kurve. Ein
+   Farbe ihrer Stimmung (Look.swift) trägt die wichtigste Zahl; darunter stehen feine Striche, je Wert einer: echte Tage, Wochen, Dauern, keine geglättete Deko-Kurve. Ein
    Strich ist hervorgehoben, seine Blase sagt etwas, das nicht schon in der großen Zahl steht; der Finger zieht sie weiter.
    Regeln von Lukas (23.12.2026) gelten weiter: keine Sätze, keine Figuren, keine Kurve doppelt, Grün heißt besser. */
 #if os(iOS)
@@ -46,10 +46,6 @@ struct Held<Rechts: View, Bild: View>: View {
     }
   }
 }
-struct Heldchip: View {
-  let um: Um
-  var body: some View { HStack(spacing: 3) { Image(systemName: um.hoch ? "arrow.up.right" : "arrow.down.right").font(.s(10.5, .bold)); Text(um.text).font(.s(13, .semibold)) }.foregroundStyle(um.gut == true ? Auf.gut : um.gut == false ? Auf.achtung : Auf.fg).padding(.horizontal, 9).frame(height: 24).background(Auf.chip, in: Capsule()).fixedSize() }
-}
 /* Werte am Fuß der Karte, etwa die Phasen einer Nacht */
 struct Heldreihe: View {
   let teile: [(name: String, zahl: String, farbe: Color?)]
@@ -66,18 +62,6 @@ struct Heldreihe: View {
 }
 
 /* ---------- Striche ---------- */
-struct Strich: Equatable {
-  struct Teil: Equatable { var wert: Double, farbe: Color }
-  var teile: [Teil]                                                        // von unten nach oben
-  init(_ t: [Teil]) { teile = t }
-  init(_ w: Double, _ f: Color) { teile = w > 0 ? [Teil(wert: w, farbe: f)] : [] }
-  /* heute gegen damals: der Gewinn sitzt grün obenauf, was fehlt, bleibt als Schatten stehen */
-  init(neu: Double?, alt: Double?) {
-    let n = neu ?? 0, a = alt ?? n; teile = n >= a ? [Teil(wert: a, farbe: Auf.fg.opacity(0.62)), Teil(wert: n - a, farbe: Auf.gut)] : [Teil(wert: n, farbe: Auf.fg.opacity(0.62)), Teil(wert: a - n, farbe: Auf.fg.opacity(0.2))]
-  }
-  var summe: Double { teile.reduce(0) { $0 + $1.wert } }
-}
-struct Blase: Equatable { var zahl: String, einheit = "", unter = ""; var um: Um? = nil }
 struct Striche: View {
   let s: [Strich]; @Binding var wahl: Int?
   var ruhe: Int? = nil                                                     // ohne Finger steht die Blase hier
@@ -117,29 +101,6 @@ private struct Blasenbild: View {
     }.lineLimit(1).padding(.horizontal, 11).padding(.vertical, 7).background(held ? Color.white : Ton.fg, in: RoundedRectangle(cornerRadius: 13, style: .continuous)).fixedSize()
   }
 }
-private struct StrichBild: View, Animatable {
-  let s: [Strich], hoch: Double, an: Int?, dimmt: Bool, held: Bool, breit: CGFloat, oben: CGFloat, marken: [Double]; nonisolated var p: Double
-  nonisolated var animatableData: Double { get { p } set { p = newValue } }
-  var body: some View {
-    Canvas { c, g in
-      guard !s.isEmpty else { return }
-      let n = s.count, feld = g.width / CGFloat(n), b = max(1.4, min(breit, feld * (n > 40 ? 0.52 : 0.62))), H = g.height - oben, rund = min(b / 2, 4)
-      for m in marken { var q = Path(); let y = g.height - H * CGFloat(m / hoch); q.move(to: CGPoint(x: 0, y: y)); q.addLine(to: CGPoint(x: g.width, y: y)); c.stroke(q, with: .color(held ? Auf.fg.opacity(0.35) : Ton.fg3.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [3, 4])) }
-      for (i, x) in s.enumerated() {
-        let auf = CGFloat(min(1, max(0, p * 1.5 - Double(i) / Double(n) * 0.5))), mx = feld * (CGFloat(i) + 0.5), h = H * CGFloat(min(x.summe / hoch, 1)) * auf, blass = dimmt && i != an ? 0.45 : 1.0
-        guard x.summe > 0 else { c.fill(Path(roundedRect: CGRect(x: mx - b / 2, y: g.height - 2, width: b, height: 2), cornerRadius: 1), with: .color(held ? Auf.fg.opacity(0.22) : Ton.mulde)); continue }
-        let r = CGRect(x: mx - b / 2, y: g.height - max(h, 2), width: b, height: max(h, 2)); var k = c; k.clip(to: Path(roundedRect: r, cornerRadius: rund)); var y = g.height
-        for (j, t) in x.teile.enumerated() where t.wert > 0 {
-          let d = r.height * CGFloat(t.wert / x.summe), q = Path(CGRect(x: r.minX, y: y - d, width: b, height: d + 0.5))
-          /* auf dem Helden läuft der unterste Teil zum Fuß hin aus, je höher, desto heller */
-          k.fill(q, with: held && j == 0 && x.teile.count < 3 ? .linearGradient(Gradient(colors: [t.farbe.opacity(blass), t.farbe.opacity(blass * 0.5)]), startPoint: CGPoint(x: 0, y: oben + H * 0.25), endPoint: CGPoint(x: 0, y: g.height)) : .color(t.farbe.opacity(blass))); y -= d
-        }
-      }
-      if let i = an { let y = g.height - H * CGFloat(min(s[i].summe / hoch, 1)) * CGFloat(p), x = feld * (CGFloat(i) + 0.5); c.fill(Path(ellipseIn: CGRect(x: x - 4, y: y - 4, width: 8, height: 8)), with: .color(held ? Auf.fg : Ton.fg)) }
-    }
-  }
-}
-
 /* ---------- Leiste: wo man zwischen wenig und viel steht ---------- */
 struct Leiste: View {
   let stufen: Int, stelle: Double; var farbe = Ton.fg; var namen: [String] = []   // stelle 0…1 über alle Stufen, jede gleich breit
@@ -174,36 +135,6 @@ struct Bandlinie: View {
   }
 }
 
-/* ---------- Der Umriss einer Strecke: daran erkennt man sie, wie an einem Logo ---------- */
-struct Umriss: View, Equatable {
-  let line: [[Double]]; var farbe = Ton.fg; var dick: CGFloat = 1.8; var start = false
-  var body: some View {
-    Canvas { c, g in
-      let p = line.filter { $0.count >= 2 }; guard p.count > 2, let a = p.map({ $0[0] }).min(), let b = p.map({ $0[0] }).max(), let e = p.map({ $0[1] }).min(), let f = p.map({ $0[1] }).max() else { return }
-      let k = cos((a + b) / 2 * .pi / 180), w = max((f - e) * k, 1e-9), h = max(b - a, 1e-9), rand = start ? 5 : dick, m = min((g.width - 2 * rand) / w, (g.height - 2 * rand) / h), ox = (g.width - w * m) / 2, oy = (g.height - h * m) / 2
-      let q = p.map { CGPoint(x: ox + ($0[1] - e) * k * m, y: oy + (b - $0[0]) * m) }; var l = Path(); l.addLines(q)
-      c.stroke(l, with: .color(farbe), style: StrokeStyle(lineWidth: dick, lineCap: .round, lineJoin: .round))
-      if start { c.fill(Path(ellipseIn: CGRect(x: q[0].x - 4.5, y: q[0].y - 4.5, width: 9, height: 9)), with: .color(Ton.heute)) }
-    }
-  }
-}
-/* Das Zeichen einer Fahrt in Listen: der Umriss ihrer Strecke, sonst ihre eigene Leistung, in der Farbe ihrer Härte */
-struct Fahrtmarke: View {
-  @Environment(Modell.self) private var m
-  let f: FahrtKurz; var gross: CGFloat = 44
-  var body: some View {
-    let r = f.routeId.flatMap { id in m.runden.first { $0.id == id } }, t = Haerte(f).stimmung
-    ZStack {
-      if let r, r.line.count > 2 { Umriss(line: r.line, farbe: .white).equatable().padding(gross * 0.2) }
-      else if f.spur.count > 8 {
-        Canvas { c, g in
-          let w = stride(from: 0, to: 32, by: 4).map { i in f.spur[i..<min(i + 4, f.spur.count)].reduce(0, +) }, hi = max(w.max() ?? 1, 1), feld = g.width / CGFloat(w.count)
-          for (i, v) in w.enumerated() { let h = max(2, g.height * CGFloat(pow(v / hi, 1.6))); c.fill(Path(roundedRect: CGRect(x: feld * CGFloat(i) + feld * 0.2, y: g.height - h, width: feld * 0.6, height: h), cornerRadius: 1), with: .color(.white)) }
-        }.padding(gross * 0.27)
-      } else { Image(systemName: f.rolle ? "figure.indoor.cycle" : "bicycle").font(.s(gross * 0.36)).foregroundStyle(.white) }
-    }.frame(width: gross, height: gross).background { Ausschnitt(t: t, rund: gross * 0.29) }
-  }
-}
 /* Eine Fahrt als Zeile: Zeichen, Name, Tag, rechts wie weit und wie lange. Von hier wächst sie zur Seite auf. */
 struct Fahrtzeile: View {
   @Environment(\.bilder) private var bilder

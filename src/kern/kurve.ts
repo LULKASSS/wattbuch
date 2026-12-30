@@ -74,6 +74,31 @@ export function kurve(rt: Bahn): Kurve {
   for (let i = 0; i < n; i += 4) radius = Math.max(radius, Math.hypot(x[i] - mitte[0], z[i] - mitte[1]));
   return { n, ds, len: rt.dist, x, y, z, tx, tz, c, min, max, mitte, radius };
 }
+/* Kommen sich zwei Stellen einer Strecke nah, liegen aber sehr verschieden hoch (erzeugte Runden, deren Ende über dem Start
+   liegt), stünde dort eine Klippe: dann die Kurve so weit aufrollen, bis das kaum noch vorkommt. Kurven, Längen und Höhen
+   bleiben. Gleiche Rechnung wie `weltkurve` in apple/Wattbuch/Welt/Bau.swift. */
+export function klippen(k: Kurve): number {
+  const schritt = Math.max(4, Math.floor(k.n / 400)), p: number[] = []; for (let i = 0; i < k.n; i += schritt) p.push(i); p.push(k.n - 1);
+  let summe = 0; for (let a = 0; a < p.length; a++) for (let b = a + 1; b < p.length; b++) { const i = p[a], j = p[b], h = Math.abs(k.y[i] - k.y[j]); if (h <= 7) continue; const d = Math.hypot(k.x[i] - k.x[j], k.z[i] - k.z[j]); if (h > 7 + d * .28) summe += h - 7 - d * .28; }
+  return summe;
+}
+export function weltkurve(rt: Bahn): Kurve {
+  const k = kurve(rt); let bester = k, wenig = klippen(k); if (wenig === 0) return k;
+  let dreh = 0; for (let i = 1; i < k.n; i++) dreh += Math.atan2(k.tx[i - 1] * k.tz[i] - k.tz[i - 1] * k.tx[i], k.tx[i - 1] * k.tx[i] + k.tz[i - 1] * k.tz[i]);
+  for (const teil of [.3, .5, .7, .85, 1, -.4]) { const q = aufgerollt(k, (Math.abs(dreh) > 3 ? dreh : 6.2) * teil), n = klippen(q); if (n < wenig * .9) { bester = q; wenig = n; } if (n === 0) break; }
+  return bester;
+}
+function aufgerollt(alt: Kurve, dreh: number): Kurve {
+  const k: Kurve = { ...alt, x: alt.x.slice(), z: alt.z.slice(), tx: alt.tx.slice(), tz: alt.tz.slice(), c: alt.c.slice() }, auf = dreh / (k.n - 1); let x = 0, z = 0;
+  const min: Kurve['min'] = [0, k.min[1], 0], max: Kurve['max'] = [0, k.max[1], 0];
+  for (let i = 0; i < k.n; i++) {
+    const w = -auf * i, a = alt.tx[i], b = alt.tz[i]; k.tx[i] = a * Math.cos(w) - b * Math.sin(w); k.tz[i] = a * Math.sin(w) + b * Math.cos(w); k.c[i] -= auf / k.ds;
+    if (i > 0) { x += (k.tx[i - 1] + k.tx[i]) / 2 * k.ds; z += (k.tz[i - 1] + k.tz[i]) / 2 * k.ds; } k.x[i] = x; k.z[i] = z;
+    min[0] = Math.min(min[0], x); max[0] = Math.max(max[0], x); min[2] = Math.min(min[2], z); max[2] = Math.max(max[2], z);
+  }
+  k.min = min; k.max = max; k.mitte = [(min[0] + max[0]) / 2, (min[2] + max[2]) / 2]; k.radius = 0; for (let i = 0; i < k.n; i++) k.radius = Math.max(k.radius, Math.hypot(k.x[i] - k.mitte[0], k.z[i] - k.mitte[1]));
+  return k;
+}
 /* Stelle auf der Kurve für s gefahrene Meter: Index und Anteil bis zum nächsten Punkt */
 export function stelle(k: Kurve, s: number): [number, number] {
   const f = Math.min(Math.max(s / k.len, 0), 1) * (k.n - 1), i = Math.min(k.n - 2, Math.floor(f));
@@ -82,8 +107,13 @@ export function stelle(k: Kurve, s: number): [number, number] {
 
 /* Nächster Straßenpunkt zu einer Stelle im Gelände: Abstand und Straßenhöhe dort.
    Nah (bis ~250 m) genau über ein Raster, weiter weg aus einem groben Feld. */
-export interface Naehe { nah(x: number, z: number): [number, number]; fern(x: number, z: number): [number, number] }
-export function naehe(k: Kurve): Naehe {
+export const AUSLAUF = 30;
+export const rund = (k: Kurve) => Math.hypot(k.x[0] - k.x[k.n - 1], k.z[0] - k.z[k.n - 1]) < 40;
+export interface Naehe { nah(x: number, z: number): [number, number, number]; fern(x: number, z: number): [number, number] }
+export function naehe(bahn: Kurve): Naehe {
+  /* Ist die Runde offen, geht die Straße vor dem Start und hinter dem Ziel noch ein Stück geradeaus weiter */
+  const pad = rund(bahn) ? 0 : AUSLAUF, lang = (f: Float32Array, t: Float32Array | null) => { const o = new Float32Array(bahn.n + 2 * pad); for (let i = 0; i < o.length; i++) { const j = Math.min(bahn.n - 1, Math.max(0, i - pad)); o[i] = f[j] + (t ? t[j] * (i - pad - j) * bahn.ds : 0); } return o; };
+  const k = { ...bahn, n: bahn.n + 2 * pad, x: lang(bahn.x, bahn.tx), y: lang(bahn.y, null), z: lang(bahn.z, bahn.tz) }, nr = (i: number) => Math.min(bahn.n - 1, Math.max(0, i - pad));
   const CELL = 128, grid = new Map<number, number[]>(), key = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
   for (let i = 0; i < k.n; i += 2) {
     const q = key(Math.floor(k.x[i] / CELL), Math.floor(k.z[i] / CELL));
@@ -109,7 +139,8 @@ export function naehe(k: Kurve): Naehe {
     const dx = k.x[a] + vx * t - x, dz = k.z[a] + vz * t - z;
     return [dx * dx + dz * dz, k.y[a] + (k.y[b] - k.y[a]) * t];
   }
-  function nah(x: number, z: number): [number, number] {
+  /* … dazu der Index des nächsten Straßenpunkts, −1 ohne Straße in der Nähe */
+  function nah(x: number, z: number): [number, number, number] {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
     let b1 = Infinity, i1 = -1, b2 = Infinity, i2 = -1;
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
@@ -120,16 +151,16 @@ export function naehe(k: Kurve): Naehe {
         else if (d < b2 && Math.abs(i - i1) > 60) { b2 = d; i2 = i; }
       }
     }
-    if (i1 < 0) return fern(x, z);
+    if (i1 < 0) return [...fern(x, z), -1];
     const at = (i: number): [number, number] => {
       const p = seg(Math.max(0, i - 2), i, x, z), q = seg(i, Math.min(k.n - 1, i + 2), x, z);
       return p[0] < q[0] ? p : q;
     };
     const [d1, y1] = at(i1);
-    if (i2 < 0) return [Math.sqrt(d1), y1];
+    if (i2 < 0) return [Math.sqrt(d1), y1, nr(i1)];
     /* Zwei Straßenstücke in der Nähe (Kehre, Hin- und Rückweg): Höhe nach Abstand gewichtet, damit keine Kante entsteht */
     const [d2, y2] = at(i2), w1 = 1 / (d1 * d1 + 1), w2 = 1 / (d2 * d2 + 1);
-    return [Math.sqrt(Math.min(d1, d2)), (y1 * w1 + y2 * w2) / (w1 + w2)];
+    return [Math.sqrt(Math.min(d1, d2)), (y1 * w1 + y2 * w2) / (w1 + w2), nr(i1)];
   }
   return { nah, fern };
 }

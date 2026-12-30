@@ -10,6 +10,7 @@ import WattbuchKern
   public var tritt = true
   public private(set) var erg: Double?, grade = 0.0
   private var puls = 95.0, t = 0.0
+  public var kadenzVon: GeraetArt? { [GeraetArt.kadenz, .leistung, .rolle].first { stand[$0] == .an } }
   public init() {}
   public func eingang() -> Eingang {
     t += 0.1

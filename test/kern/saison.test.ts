@@ -1,7 +1,7 @@
 /* Prüft Kennzahlen, Form, Saison und die Runde zum Tag, ohne App. Alle Fahrten sind erfunden. */
 import { describe, expect, it } from 'vitest';
 import type { FahrtKurz, Strecke } from '../../src/kern/typen';
-import { form, formWort, ftpHinweis, isoTag, meilensteine, montag, serie, tagAus, wocheIst, wochentag } from '../../src/kern/form';
+import { form, formWort, ftpHinweis, haerteVon, HAERTEN, isoTag, meilensteine, montag, serie, tagAus, wocheIst, wochentag } from '../../src/kern/form';
 import { erzeugteRunde, fortschritt, gewohnt, passende, tagesplan, teilrunde, wochen, type Saison, wochenplan, stundenVon, planTage, schaetzeFtp, stundenFuer } from '../../src/kern/saison';
 import { bahn, fahrzeit } from '../../src/kern/strecke';
 import { erzeuge } from '../../src/kern/erzeugen';
@@ -266,5 +266,14 @@ describe('Plan nach eigener Zeit', () => {
     const a = schaetzeFtp(240, 14, 4, 60, 22), b = schaetzeFtp(240, 14, 5, 90, 22);
     expect(a).toBeGreaterThan(245); expect(b).toBeGreaterThan(a); expect(schaetzeFtp(240, 14, 7, 300, 22)).toBe(288); expect(schaetzeFtp(240, 14, 7, 300, 4)).toBe(250);
     const h = stundenFuer(240, 14, 280, 22)!; expect(h).toBeGreaterThan(4); expect(h).toBeLessThan(8); expect(stundenFuer(240, 14, 280, 4)).toBeNull(); expect(stundenFuer(240, 14, 230, 4)).toBe(0);
+  });
+});
+
+describe('Härte einer Fahrt', () => {
+  /* eine Stunde bei x % der FTP gibt x² Punkte; die Grenzen wie in Fortschritt.swift */
+  const wort = (anteil: number, zeit = 3600) => HAERTEN[haerteVon({ tss: anteil * anteil * 100 * zeit / 3600, zeit })];
+  it('sagt aus Punkten und Zeit, wie hart sie war', () => {
+    expect([.55, .64, .66, .77, .79, .89, .91, 1.1].map(x => wort(x))).toEqual(['Locker', 'Locker', 'Grundlage', 'Grundlage', 'Zügig', 'Zügig', 'Hart', 'Hart']);
+    expect(wort(.72, 5400)).toBe('Grundlage'); expect(haerteVon({ tss: 0, zeit: 0 })).toBe(0);
   });
 });

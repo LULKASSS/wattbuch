@@ -31,6 +31,10 @@ import WattbuchFunk
   private(set) var grossText: String?
   private(set) var namen: [GeraetArt: String] = [:]
   private(set) var funde: [Fund] = []
+  /* Stand der Geräteverwaltung für die Oberfläche: was gemerkt ist, was dran ist, woher die Trittfrequenz kommt */
+  private(set) var gemerkt: [GeraetArt: Gemerkt] = [:]
+  private(set) var dran: [GeraetArt] = []
+  private(set) var kadenzArt: GeraetArt?
   private(set) var bahn: Bahn?
   private(set) var minuten: Int?            // Fahrzeit der gewählten Runde bei der Grundleistung
   private(set) var profile: [Bahn] = []     // die Runden für die kleinen Profile der Lobby
@@ -161,7 +165,8 @@ import WattbuchFunk
     if z.phase == .done && neu.phase == .lobby && !sim { strava.gibFrei() }   // Ergebnis weggedrückt: jetzt darf die Fahrt zu Strava
     if neu != z { z = neu }
     if namen != quelle.namen { namen = quelle.namen }
-    if let g = geraete, funde != g.funde { funde = g.funde }
+    if kadenzArt != quelle.kadenzVon { kadenzArt = quelle.kadenzVon }
+    if let g = geraete { if funde != g.funde { funde = g.funde }; if gemerkt != g.gemerkt { gemerkt = g.gemerkt }; if dran != g.dran { dran = g.dran } }
     zeige(aus.ereignisse, jetzt)
     if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; rechnePlan(); gleicheAb(); holeRouten() } }   // in der Lobby alle fünf Minuten nachsehen
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
@@ -490,7 +495,7 @@ import WattbuchFunk
 
 /* Am iPhone gibt es keine Rolle: eine Quelle, die nichts liefert */
 @MainActor final class Stumm: Geraetequelle {
-  let stand: [GeraetArt: GeraetStand] = [:], namen: [GeraetArt: String] = [:]
+  let stand: [GeraetArt: GeraetStand] = [:], namen: [GeraetArt: String] = [:], kadenzVon: GeraetArt? = nil
   func eingang() -> Eingang { Eingang() }
   func steuere(grade: Double, erg: Double?) {}
 }

@@ -1,76 +1,49 @@
-/* Straße der Welt: Asphaltband mit Markierung, Leitpfosten, Tore am größten Anstieg und am Ziel,
-   dazu die Leuchtlinie, die in der Lobby die Strecke nachzeichnet. */
+/* Straße der Welt: Belag mit runder Kante, Rand in der Farbe der Steigung, dazu die Leuchtlinie, die in der Lobby die
+   Strecke nachzeichnet. In Stücken, damit nur gezeichnet wird, was zu sehen ist. */
 import * as THREE from 'three';
-import type { Kurve } from '../../kern/kurve';
-import { stelle } from '../../kern/kurve';
+import { AUSLAUF, rund, type Kurve } from '../../kern/kurve';
+import { strassenStoff } from './stoff';
 
-export const HALB = 4.2;
-let asphalt: THREE.CanvasTexture | null = null;
-function textur() {
-  if (asphalt) return asphalt;
-  const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d')!;
-  g.fillStyle = '#1b1626'; g.fillRect(0, 0, 128, 256);
-  let s = 7; const r = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-  for (let i = 0; i < 500; i++) { g.fillStyle = 'rgba(255,255,255,' + (r() * .035) + ')'; g.fillRect(r() * 128, r() * 256, 2, 2); }
-  g.fillStyle = '#FFB347'; g.fillRect(6, 0, 3, 256); g.fillRect(119, 0, 3, 256); g.fillStyle = '#F3E9D8'; g.fillRect(61, 24, 6, 110);
-  const t = new THREE.CanvasTexture(c); t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
-  return asphalt = t;
-}
-export function leuchtpunkt() {
-  const sz = 128, c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d')!, gr = g.createRadialGradient(sz / 2, sz / 2, 0, sz / 2, sz / 2, sz / 2);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.25, 'rgba(255,220,170,.7)'); gr.addColorStop(1, 'rgba(255,150,90,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, sz, sz); return new THREE.CanvasTexture(c);
-}
+export const HALB = 4.3;
+/* Querschnitt: Meter von der Mitte, Höhe, Neigung der Kante */
+const QUER: [number, number, number][] = [[-5.05, -.42, -1], [-4.86, .02, -.9], [-4.55, .125, -.25], [-4.12, .12, 0], [4.12, .12, 0], [4.55, .125, .25], [4.86, .02, .9], [5.05, -.42, 1]];
 
 export class Strasse {
   readonly group = new THREE.Group();
-  private linie: THREE.ShaderMaterial;
-  private mats: THREE.Material[] = [];
+  private linie: THREE.ShaderMaterial; private belag = strassenStoff(); private lange: THREE.Mesh;
 
-  constructor(k: Kurve, glow: THREE.Texture, tore: { s: number; farbe: number }[]) {
-    const n = k.n, pos = new Float32Array(n * 6), uv = new Float32Array(n * 4), idx = new Uint32Array((n - 1) * 6);
-    for (let i = 0; i < n; i++) {
-      const nx = -k.tz[i], nz = k.tx[i], y = k.y[i] + .12;
-      pos.set([k.x[i] - nx * HALB, y, k.z[i] - nz * HALB, k.x[i] + nx * HALB, y, k.z[i] + nz * HALB], i * 6);
-      uv.set([0, i * k.ds / 9, 1, i * k.ds / 9], i * 4);
-      if (i < n - 1) { const a = i * 2; idx.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], i * 6); }
+  constructor(k: Kurve, ziel: number) {
+    const n = k.n, S = QUER.length, STUECK = 160, aus = rund(k) ? 0 : AUSLAUF, m1 = n - 1; this.belag.uniforms.uZiel.value = ziel;
+    for (let ab = -aus; ab < m1 + aus; ab += STUECK) {
+      const m = Math.min(STUECK, m1 + aus - ab) + 1, pos = new Float32Array(m * S * 3), nor = new Float32Array(m * S * 3), bahn = new Float32Array(m * S * 3), idx: number[] = [];
+      for (let q = 0; q < m; q++) {
+        const e = ab + q, i = Math.min(m1, Math.max(0, e)), weiter = (e - i) * k.ds, nx = -k.tz[i], nz = k.tx[i], x = k.x[i] + k.tx[i] * weiter, z = k.z[i] + k.tz[i] * weiter, a = Math.max(0, i - 3), b = Math.min(m1, i + 3), steig = (k.y[b] - k.y[a]) / ((b - a) * k.len / m1) * 100;
+        QUER.forEach(([w, h, c], j) => {
+          const o = (q * S + j) * 3; pos[o] = x + nx * w; pos[o + 1] = k.y[i] + h; pos[o + 2] = z + nz * w; nor[o] = nx * c; nor[o + 1] = 1 - Math.abs(c) * .5; nor[o + 2] = nz * c; bahn[o] = w; bahn[o + 1] = e / m1 * k.len + 900; bahn[o + 2] = steig;
+          if (q < m - 1 && j < S - 1) { const v = q * S + j; idx.push(v, v + 1, v + S, v + 1, v + S + 1, v + S); }
+        });
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('bahn', new THREE.BufferAttribute(bahn, 3)); g.setIndex(idx); g.computeBoundingSphere();
+      const e = new THREE.Mesh(g, this.belag); e.matrixAutoUpdate = false; this.group.add(e);
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const band = new THREE.Mesh(g, this.m(new THREE.MeshBasicMaterial({ map: textur(), side: THREE.DoubleSide }))); band.frustumCulled = false; this.group.add(band);
-
     /* Leuchtlinie: Breite kommt aus der Kameraentfernung, damit sie von weit oben sichtbar bleibt */
-    const lp = new Float32Array(n * 6), lq = new Float32Array(n * 6), lu = new Float32Array(n * 2);
+    const lp = new Float32Array(n * 6), lq = new Float32Array(n * 6), lu = new Float32Array(n * 2), idx = new Uint32Array((n - 1) * 6);
     for (let i = 0; i < n; i++) {
       const nx = -k.tz[i], nz = k.tx[i];
       lp.set([k.x[i], k.y[i], k.z[i], k.x[i], k.y[i], k.z[i]], i * 6); lq.set([-nx, 0, -nz, nx, 0, nz], i * 6); lu.set([i / (n - 1), i / (n - 1)], i * 2);
+      if (i < n - 1) { const a = i * 2; idx.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], i * 6); }
     }
     const lg = new THREE.BufferGeometry();
     lg.setAttribute('position', new THREE.BufferAttribute(lp, 3)); lg.setAttribute('quer', new THREE.BufferAttribute(lq, 3)); lg.setAttribute('u', new THREE.BufferAttribute(lu, 1)); lg.setIndex(new THREE.BufferAttribute(idx, 1));
     this.linie = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       uniforms: { breite: { value: 6 }, hub: { value: 2 }, kopf: { value: 0 }, kraft: { value: 1 } },
-      vertexShader: 'attribute vec3 quer;attribute float u;uniform float breite;uniform float hub;varying float vu;void main(){vu=u;vec4 mv=modelViewMatrix*vec4(position,1.);float b=breite*length(mv.xyz);vec3 p=position+quer*b+vec3(0.,hub+b*.3,0.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',
-      fragmentShader: 'uniform float kopf;uniform float kraft;varying float vu;void main(){float gez=step(vu,kopf);float spur=gez*exp(-(kopf-vu)*9.);float aus=1.-smoothstep(1.05,1.35,kopf);vec3 c=vec3(1.,.70,.28)*(.34+.7*gez*aus)+vec3(1.,.9,.7)*spur*1.3*aus;gl_FragColor=vec4(c*kraft,1.);}'
+      vertexShader: 'attribute vec3 quer;attribute float u;uniform float breite;uniform float hub;varying float vu;varying float vq;void main(){vu=u;vq=float(gl_VertexID%2)*2.-1.;vec4 mv=modelViewMatrix*vec4(position,1.);float b=breite*length(mv.xyz);vec3 p=position+quer*b+vec3(0.,hub+b*.5,0.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',
+      fragmentShader: 'uniform float kopf;uniform float kraft;varying float vu;varying float vq;void main(){float gez=step(vu,kopf);float spur=gez*exp(-(kopf-vu)*9.);float aus=1.-smoothstep(1.05,1.35,kopf);vec3 c=mix(vec3(1.,.97,.90),vec3(1.,.55,.20),gez*aus*.85);c=mix(c,vec3(1.,.93,.70),spur*aus);float a=(1.-smoothstep(.62,1.,abs(vq)))*(.80+.20*gez*aus);gl_FragColor=vec4(c,a*kraft);}'
     });
-    const l = new THREE.Mesh(lg, this.m(this.linie)); l.frustumCulled = false; l.renderOrder = 5; this.group.add(l);
-
-    /* Leitpfosten alle 35 m */
-    const step = Math.max(1, Math.round(35 / k.ds)), posts = new THREE.InstancedMesh(new THREE.BoxGeometry(.22, 1.1, .22), this.m(new THREE.MeshBasicMaterial({ color: 0xff5c8a })), Math.ceil(n / step) * 2);
-    const mt = new THREE.Matrix4(); let pi = 0;
-    for (let i = 0; i < n; i += step) for (const s of [-1, 1]) { mt.makeTranslation(k.x[i] - k.tz[i] * 5 * s, k.y[i] + .55, k.z[i] + k.tx[i] * 5 * s); posts.setMatrixAt(pi++, mt); }
-    posts.count = pi; posts.frustumCulled = false; this.group.add(posts);
-
-    for (const t of tore) {
-      const [i] = stelle(k, t.s), p = new THREE.Vector3(k.x[i], k.y[i], k.z[i]);
-      const a = new THREE.Mesh(new THREE.TorusGeometry(7, .35, 8, 40, Math.PI), this.m(new THREE.MeshBasicMaterial({ color: t.farbe })));
-      a.position.copy(p); a.lookAt(p.x + k.tx[i], p.y, p.z + k.tz[i]); this.group.add(a);
-      const sp = new THREE.Sprite(this.m(new THREE.SpriteMaterial({ map: glow, color: t.farbe, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .5 })) as THREE.SpriteMaterial);
-      sp.position.copy(p).y += 6; sp.scale.setScalar(46); this.group.add(sp);
-    }
+    const l = this.lange = new THREE.Mesh(lg, this.linie); l.frustumCulled = false; l.renderOrder = 5; this.group.add(l);
   }
-  private m<T extends THREE.Material>(x: T): T { this.mats.push(x); return x; }
-  /* kopf 0…1,35: wie weit die Linie gezeichnet ist; kraft 0…1: Helligkeit; breite in m */
-  leuchte(kopf: number, kraft: number, breite: number) { const u = this.linie.uniforms; u.kopf.value = kopf; u.kraft.value = kraft; u.breite.value = breite; u.hub.value = 1; this.linie.visible = kraft > .01; }
-  dispose() { this.group.traverse(o => { const g = (o as THREE.Mesh).geometry; if (g) g.dispose(); }); for (const m of this.mats) m.dispose(); }
+  /* kopf 0…1,35: wie weit die Linie gezeichnet ist; kraft 0…1: Deckkraft; breite in m */
+  leuchte(kopf: number, kraft: number, breite: number) { const u = this.linie.uniforms; u.kopf.value = kopf; u.kraft.value = kraft; u.breite.value = breite; u.hub.value = 1; this.lange.visible = kraft > .01; }
+  dispose() { this.group.traverse(o => { const g = (o as THREE.Mesh).geometry; if (g) g.dispose(); }); this.belag.dispose(); this.linie.dispose(); }
 }
