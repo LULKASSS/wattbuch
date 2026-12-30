@@ -353,3 +353,4 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - **Mac und Apple TV:** Die goldenen Kugeln auf der Spur und ihre Funken sind weg („kann eig weg“). Konfetti am Tor, Blätter und Glühwürmchen bleiben.
 - Karte und Profil gibt es am iPhone und Apple TV in dieser Form noch nicht (**Lukas fragen**).
 - Geprüft: `npm test` (22 App-Tests), Swift-Tests (63), Apple TV baut, Bilder vom Mac in drei Fenstergrößen. **Nicht geprüft:** Wege der Draußen-Fahrten mit echtem Strava, die Fahrt ohne Kugeln am Apple TV im Bild.
+- Am 30.12.2026 zu TestFlight hochgeladen: Mac Build 2612302022, Apple TV Build 2612302032 (beide angenommen, Verarbeitung bei Apple nicht abgewartet). Das iPhone behält Build 2612301815.
