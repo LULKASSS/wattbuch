@@ -1,5 +1,5 @@
-/* Was sich in der Welt bewegt: Schafe, Kühe, Publikum, Vögel, rollende Heuballen, Zug, Windräder, Ballons, goldene Kugeln,
-   dazu Funken, Blätter und Glühwürmchen. Jede Szene lebt nur, solange der Fahrer in der Nähe ist. Gleiches Verhalten wie
+/* Was sich in der Welt bewegt: Schafe, Kühe, Publikum, Vögel, rollende Heuballen, Zug, Windräder, Ballons,
+   dazu Blätter und Glühwürmchen. Jede Szene lebt nur, solange der Fahrer in der Nähe ist. Gleiches Verhalten wie
    apple/Wattbuch/Welt/Leben.swift; reines Bild, gerechnet wird damit nichts. */
 import * as THREE from 'three';
 import type { Kurve } from '../../kern/kurve';
@@ -13,23 +13,23 @@ import { SONNE, fleckStoff } from './stoff';
 import { lerp, smooth } from './rauschen';
 
 const zufall = (a: number, b: number) => a + Math.random() * (b - a), HOCH: V = [0, 1, 0];
-const ROT = rgb(0xE2556B), GELB = rgb(0xF7BE57), PETROL = rgb(0x4FA9A4), CREME = rgb(0xFFF3DF), GOLD = rgb(0xFFD55E);
-const FARBE = { funke: rgb(0xFFE39A), gruen: rgb(0x8FEBA6), rot: ROT, blau: PETROL, creme: CREME, staub: rgb(0xE6CDB0), dampf: rgb(0xFFF8F0), blatt: rgb(0xF0A64E), blattRot: rgb(0xDE6A55), wurm: rgb(0xEAFF9C) };
+const ROT = rgb(0xE2556B), GELB = rgb(0xF7BE57), PETROL = rgb(0x4FA9A4), CREME = rgb(0xFFF3DF);
+const FARBE = { rot: ROT, blau: PETROL, creme: CREME, staub: rgb(0xE6CDB0), dampf: rgb(0xFFF8F0), blatt: rgb(0xF0A64E), blattRot: rgb(0xDE6A55), wurm: rgb(0xEAFF9C) };
 type Sorte = keyof typeof FARBE;
 
-/* Kugel und Schnipsel, im Aufbau der Modelle: Fach 1 = Farbe je Stück, Glut = leuchtet selbst */
+/* Leuchtpunkt, Wölkchen und Schnipsel, im Aufbau der Modelle: Fach 1 = Farbe je Stück, Glut = leuchtet selbst */
 function klein(g: THREE.BufferGeometry, glut: number) {
   const n = g.attributes.position.count, f = new Uint8Array(n * 4).fill(255), m = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { m[i * 4] = glut; m[i * 4 + 2] = 1; }
   g.deleteAttribute('uv'); g.setAttribute('farbe', new THREE.BufferAttribute(f, 4, true)); g.setAttribute('mal', new THREE.BufferAttribute(m, 4, true)); return g;
 }
 export function kleinteile(netze: Record<string, THREE.BufferGeometry>) {
-  if (netze.kugel) return; const rund = (a: number, b: number) => new THREE.SphereGeometry(1, a, b);
-  netze.kugel = klein(rund(16, 12), 255); netze.funke = klein(rund(7, 5), 255); netze.puff = klein(rund(10, 8), 0); netze.schnipsel = klein(new THREE.BoxGeometry(1.6, .12, 1), 0);
+  if (netze.funke) return; const rund = (a: number, b: number) => new THREE.SphereGeometry(1, a, b);
+  netze.funke = klein(rund(7, 5), 255); netze.puff = klein(rund(10, 8), 0); netze.schnipsel = klein(new THREE.BoxGeometry(1.6, .12, 1), 0);
 }
 
 interface T { sorte: Sorte; p: V; v: V; alter: number; dauer: number; r: number; fall: number; dreh: number; waechst: boolean }
 type Tu = (dt: number, vor: number, v: number) => void;
-export interface Lage { s: number; v: number; faehrt: boolean; gut: boolean; nacht: number; dunkel: number }
+export interface Lage { s: number; v: number; faehrt: boolean; nacht: number; dunkel: number }
 
 export class Leben {
   readonly group = new THREE.Group(); private vorrat: Vorraete; private akte = new Map<number, Tu>(); private uhr = 0; private blattZeit = 0; private sVor = 0;
@@ -78,12 +78,8 @@ export class Leben {
       const a = mitte(e) - s, fern = e.art === 'windrad' || e.art === 'ballone', weit = fern ? 1100 : e.art === 'viadukt' ? 460 : 300;
       if (a < weit && a > (fern ? -260 : -90)) { let tu = this.akte.get(e.id); if (!tu) { const n = this.neu(e); if (!n) continue; this.akte.set(e.id, tu = n); } tu(dt, a, v); } else this.akte.delete(e.id);
     }
-    /* Goldene Kugeln auf der eigenen Spur, alle 40 m; im Ziel platzen sie grün */
-    const AB = 40, erste = Math.ceil(s / AB);
-    if (l.faehrt || s < 1) for (let i = 0; i < 6; i++) { const nr = erste + i, x = nr * AB; if (x > k.len - 20 || x < 30) continue; const p = ort(k, x, 2.1 - this.schlenker(x)).p; this.stell('kugel', plus(p, HOCH, 1.05 + Math.sin(this.uhr * 2 + nr) * .12), [0, 0, 1], .17 * (1 + Math.sin(this.uhr * 5 + nr * 1.7) * .12), GOLD); }
     if (l.faehrt) {
       const ich = plus(ort(k, s, 2.1 - this.schlenker(s)).p, HOCH, .12), t = ort(k, s).t;
-      if (Math.floor(s / AB) === Math.floor(this.sVor / AB) + 1) for (let i = 0; i < (l.gut ? 16 : 8); i++) this.wirf(l.gut ? 'gruen' : 'funke', plus(ich, HOCH, 1.1), plus([zufall(-3, 3), zufall(.5, 4.5), zufall(-3, 3)], t, v * .8), zufall(.03, .07), zufall(.4, .9), 5);
       for (const x of this.tore) if (this.sVor < x && s >= x && s - this.sVor < 40) this.konfetti(plus(plus(ich, t, 6), HOCH, 3), 60, 9);
       this.blattZeit -= dt;
       if (this.blattZeit <= 0 && l.dunkel < .3) {
@@ -94,7 +90,7 @@ export class Leben {
     this.sVor = s;
     this.teile = this.teile.filter(x => (x.alter += dt) < x.dauer);
     for (const x of this.teile) {
-      const u = x.alter / x.dauer, flach = x.sorte === 'rot' || x.sorte === 'blau' || x.sorte === 'creme' || x.sorte === 'blatt' || x.sorte === 'blattRot', leuchtet = x.sorte === 'funke' || x.sorte === 'gruen' || x.sorte === 'wurm';
+      const u = x.alter / x.dauer, flach = x.sorte === 'rot' || x.sorte === 'blau' || x.sorte === 'creme' || x.sorte === 'blatt' || x.sorte === 'blattRot', leuchtet = x.sorte === 'wurm';
       x.v[1] -= x.fall * dt; if (flach) { const m = 1 - Math.min(1, dt * 1.6); x.v = [x.v[0] * m, x.v[1] * m, x.v[2] * m]; } x.p = plus(x.p, x.v, dt);
       const r = x.r * (x.waechst ? (.4 + 1.6 * u) * Math.min(1, (1 - u) * 3) : Math.min(1, (1 - u) * 2.5));
       if (flach) this.Q.setFromAxisAngle(this.P.set(.6, .5, Math.sin(x.dreh)).normalize(), x.alter * x.dreh); this.stell(flach ? 'schnipsel' : leuchtet ? 'funke' : 'puff', x.p, [0, 0, 1], r, FARBE[x.sorte], flach ? this.Q : undefined);

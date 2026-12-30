@@ -14,7 +14,7 @@ describe('Modelle der Welt', () => {
     }
   });
   it('alles, was der Bau beim Namen nennt, gibt es', () => {
-    const text = ['bau', 'leben'].map(f => readFileSync(`src/buehne/welt/${f}.ts`, 'utf8')).join('\n'), eigene = new Set(['kugel', 'funke', 'puff', 'schnipsel']);
+    const text = ['bau', 'leben'].map(f => readFileSync(`src/buehne/welt/${f}.ts`, 'utf8')).join('\n'), eigene = new Set(['funke', 'puff', 'schnipsel']);
     const namen = new Set([...text.matchAll(/(?:setz\(f, |an\([^']{1,40}, |stell\()'([a-z_0-9]+)'/g)].map(m => m[1])); expect(namen.size).toBeGreaterThan(20);
     expect([...namen].filter(n => !eigene.has(n) && !alle[n] && !alle[n + '1'])).toEqual([]);
   });

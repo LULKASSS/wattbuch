@@ -151,8 +151,7 @@ struct Stufe: Sendable { var K: Double, sicht: Double, baeume: Double, fern: Dou
       gsVor = gs; let g = min(max(gs, 0), k.len); setze(L, rivale, g, 0.85 - L.leben.schlenker(g), faehrt ? dt : 0, gv, nil, 0, L.kruemmung(g) * gv * 1.6, 0)
     } else { gsVor = nil }
 
-    let gut = z.w != nil && z.ziel > 0 && abs(z.w! - z.ziel) <= z.ziel * 0.05
-    L.leben.bild(z.pause ? 0 : dt, Leben.Lage(s: so, v: faehrt ? z.v : 0, faehrt: faehrt, gut: gut, nacht: l.nacht, dunkel: dunkel, endlos: L.endlos))
+    L.leben.bild(z.pause ? 0 : dt, Leben.Lage(s: so, v: faehrt ? z.v : 0, faehrt: faehrt, nacht: l.nacht, dunkel: dunkel, endlos: L.endlos))
     /* Fahrtwind: helle Striche, die ab etwa 25 km/h an der Kamera vorbeiziehen */
     if windKraft > 0.01 { let lang = 0.3 + z.v * 0.13; wind?.setze(striche.indices.map { i in striche[i].z += z.v * dt * 2.6; if striche[i].z > 2 { striche[i].z -= 70 }; let q = striche[i]; return simd_float4x4([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, Float(lang), 0], SIMD4(F3(q), 1)) }) } else { wind?.setze([]) }
   }

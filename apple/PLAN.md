@@ -344,5 +344,12 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - `node scripts/mac-testflight.mjs`: Electron in der Fassung für den Store, signiert, als Archiv verpackt, Xcode setzt das Profil ein und lädt hoch. Gleiche Kennung und gleicher Eintrag wie iPhone und Apple TV. Lukas hat dafür das Zertifikat „Mac Installer Distribution“ angelegt (im Schlüsselbund dieses Macs, gilt bis 30.12.2027).
 - Am 30.12.2026 als Mac Build 2612301858 (Version 0.2.0) hochgeladen, Upload angenommen, Verarbeitung bei Apple nicht abgewartet.
 - Geprüft, abgeschottet auf diesem Mac: Start, Welt (8,3 ms je Bild), Umzug mit erfundenen Daten, Suche nach einem Gurt, alte Daten lesbar und nicht änderbar, Sicherung in iCloud Drive schreibbar, localhost und Netz offen; Rechte und Profil im fertigen Paket; `npm test` (22).
-- **Nicht geprüft:** Installation aus TestFlight (auf Lukas' Mac liegt dort bisher die iPhone-Fassung mit derselben Kennung), echte Rolle, Strava-Anmeldung im echten Browser, der Umzug mit den echten Daten.
+- Aus TestFlight auf Lukas' Mac installiert (30.12.2026), der Umzug hat alles mitgenommen (Fahrten, Strecken, Geräte gezählt). Lag vorher die iPhone-Fassung auf dem Mac, muss man in TestFlight oben rechts die Plattform auf macOS umstellen.
+- **Nicht geprüft:** echte Rolle, Strava-Anmeldung im echten Browser.
 - Von der Probe bleibt ein leerer Ordner `~/Library/Containers/de.rueckborn.wattbuch.probe` (40 KB), den macOS vor dem Löschen schützt.
+
+## Karte, Klicks ohne Ruckler, keine Kugeln (Wunsch von Lukas, 30.12.2026)
+- **Mac:** Karte und Höhenprofil in Fahrten, Startseite, Lobby und Rivalen; die Welt baut sich nur noch bei anderer Strecke oder Richtung neu. Regeln in `CLAUDE.md` („Karte“, „Klicks ohne Ruckler“). Verlorene Zeit je Klick vorher und nachher, mit erfundenen Daten in der Entwicklungsfassung auf Lukas' Mac: Lobby 889 → 64 ms, Rivalen 1113 → 54, Fahrten 632 → 112, andere Runde 1062 → 174.
+- **Mac und Apple TV:** Die goldenen Kugeln auf der Spur und ihre Funken sind weg („kann eig weg“). Konfetti am Tor, Blätter und Glühwürmchen bleiben.
+- Karte und Profil gibt es am iPhone und Apple TV in dieser Form noch nicht (**Lukas fragen**).
+- Geprüft: `npm test` (22 App-Tests), Swift-Tests (63), Apple TV baut, Bilder vom Mac in drei Fenstergrößen. **Nicht geprüft:** Wege der Draußen-Fahrten mit echtem Strava, die Fahrt ohne Kugeln am Apple TV im Bild.

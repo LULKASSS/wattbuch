@@ -8,7 +8,7 @@
 <title>Wattbuch Neu</title>
 </head>
 <body data-stage="lobby" data-sicht="start">
-<canvas id="gl"></canvas>
+<canvas id="gl"></canvas><canvas id="weich" width="320" height="200" aria-hidden="true"></canvas>
 <div id="zieh"></div>
 
 <div class="layer" id="lobby">
@@ -23,7 +23,7 @@
     <div class="lbl" id="hTag"></div>
     <h1 class="breit" id="hName"></h1>
     <div class="stats"><span><b id="hKm"></b>km</span><span><b id="hHm"></b>Höhenmeter</span><span><b id="hMin"></b>Minuten</span></div>
-    <canvas class="bild" id="hProf"></canvas>
+    <div class="kp"><canvas class="lk" id="hKarte"></canvas><canvas class="bild" id="hProf"></canvas></div>
     <div class="rival" id="hRival" hidden><span>Dein Rivale</span><b>du, <span id="hWhen"></span></b><b id="hBest"></b></div>
     <div class="go"><button class="gobtn" id="start">Losfahren</button><div class="opt"><button type="button" id="oHalt">Watt halten</button><button type="button" id="oRev">Gegenrichtung</button></div></div>
   </section>
@@ -34,12 +34,12 @@
   <div class="hm">
     <button class="kachel hmo" id="hmO" type="button">
       <span class="lbl" id="hmL"></span>
-      <b class="titel" id="hmName"></b>
+      <b class="titel" id="hmName"></b><canvas id="hmKarte" hidden></canvas>
       <span class="stats" id="hmF"><span><b id="hmKm"></b>km</span><span><b id="hmZeit"></b>Fahrzeit</span><span><b id="hmW"></b>Watt</span><span><b id="hmP"></b>Punkte</span></span>
     </button>
     <div class="hmu">
       <section class="held" id="hmH"><canvas class="hl"></canvas>
-        <button class="stapel" id="stapel" type="button"><span class="lbl" id="hmHeute"></span><b class="breit"></b><small></small><em id="stapelN"></em><canvas class="bild"></canvas></button>
+        <button class="stapel" id="stapel" type="button"><span class="lbl" id="hmHeute"></span><b class="breit"></b><small></small><em id="stapelN"></em><span class="kp"><canvas class="lk"></canvas><canvas class="bild"></canvas></span></button>
         <div class="go"><button class="gobtn" id="startH">Losfahren</button></div>
       </section>
       <div class="opt frei"><button type="button" id="hmProfil">Profil</button><button type="button" id="hmKonto">Konto</button><button type="button" id="hmStrava">Strava</button></div>
@@ -84,7 +84,7 @@
     <div class="lbl" id="rvL"></div>
     <h2 class="breit" id="rvName"></h2>
     <div id="rvGanz"></div>
-    <canvas class="bild" id="rvProf"></canvas>
+    <div class="kp"><canvas class="lk" id="rvKarte"></canvas><canvas class="bild" id="rvProf"></canvas></div>
   </section>
   <div class="rolle" id="rvListe"></div>
   <button class="klein" id="rvWeg" type="button">Runde entfernen</button>
@@ -97,10 +97,11 @@
     <div class="pk"><div class="lbl" id="fdL"></div><button class="klein" id="fdZu" type="button">Schließen</button></div>
     <h2 class="breit" id="fdName"></h2>
     <div class="fdh" id="fdH"></div>
+    <div class="fkarte"><canvas id="fdKarte" hidden></canvas></div>
     <div id="fdKurveC"><canvas class="bild" id="fdKurve"></canvas></div>
   </section>
   <div class="fdg">
-    <section class="kachel fdc breit" id="fdHoeheC"><div class="lbl">Höhe</div><canvas id="fdHoehe"></canvas></section>
+    <section class="kachel fdc breit" id="fdHoeheC"><div class="lbl">Strecke<span id="fdWeit"></span></div><canvas id="fdHoehe"></canvas></section>
     <section class="kachel fdc" id="fdBestC"><div class="lbl">Bestwerte</div><div id="fdBest"></div></section>
     <section class="kachel fdc"><div class="lbl">Belastung</div><div class="fdz" id="fdZ"></div></section>
     <section class="kachel fdc" id="fdKoerperC"><div class="lbl">Körper</div><div class="fdz" id="fdK"></div></section>

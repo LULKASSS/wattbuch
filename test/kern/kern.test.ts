@@ -11,6 +11,7 @@ import { kurve, naehe, stelle } from '../../src/kern/kurve';
 import { zeit } from '../../src/kern/format';
 import { segmente, versuche, zeitAuf } from '../../src/kern/segmente';
 import { Guete } from '../../src/buehne/welt/guete';
+import { hash, rng, wert } from '../../src/buehne/welt/rauschen';
 
 /* Erfundene Strecke: 6 km nach Osten mit einem Berg in der Mitte und einer Ecke, Höhen verrauscht */
 function punkte(rauschen = 0) {
@@ -164,6 +165,18 @@ describe('Detailstufen', () => {
     expect(g.stufe).toBe(0);
     for (let i = 0; i < 400; i++) g.bild(1 / 25);
     expect(g.stufe).toBeGreaterThan(0);
+  });
+  it('springen nicht hin und her: War es eine Stufe höher schon einmal zu langsam, bleibt es darunter', () => {
+    const g = new Guete(), lauf = (s: number, dt: number) => { for (let t = 0; t < s; t += dt) g.bild(dt); };
+    while (g.stufe < 1) g.bild(1 / 25); lauf(120, 1 / 120); expect(g.stufe).toBe(0);
+    while (g.stufe < 1) g.bild(1 / 25); lauf(300, 1 / 120); expect(g.stufe).toBe(1);
+  });
+});
+
+describe('Rauschen der Landschaft', () => {
+  it('gemerkte Gitterpunkte geben genau dieselben Werte wie frisch gerechnete', () => {
+    const roh = (x: number, z: number) => { const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi, u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf), a = hash(xi, zi), b = hash(xi + 1, zi), c = hash(xi, zi + 1), d = hash(xi + 1, zi + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
+    const z = rng(5); for (let i = 0; i < 60000; i++) { const g = i % 3 ? 40 : 90000, x = (z() - .5) * g, y = (z() - .5) * g; if (wert(x, y) !== roh(x, y)) throw new Error(`anders bei ${x}, ${y}`); }
   });
 });
 

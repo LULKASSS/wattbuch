@@ -5,6 +5,7 @@ import type { Bahn } from '../kern/strecke';
 import { HAERTEN, haerteVon } from '../kern/form';
 import type { FahrtKurz } from '../kern/typen';
 import { fmt } from '../kern/format';
+import { einpassung, hoeheBei, kmSchritt, steigungBei, stelle, stueck, type Profil, type Weg } from '../kern/karte';
 
 const SCHRIFT = '-apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -120,6 +121,47 @@ export function profil(cv: HTMLCanvasElement, rt: Bahn, o: { held?: boolean; far
   const v = Array.from({ length: n }, (_, i) => e[Math.round((i + .5) / n * (e.length - 1))] - lo), km = (i: number) => (i + .5) / n * rt.dist, drin = (i: number) => !o.teil || km(i) >= o.teil[0] && km(i) <= o.teil[1];
   let an = -1; v.forEach((x, i) => { if (drin(i) && (an < 0 || x > v[an])) an = i; });
   striche(cv, v.map((x, i) => [{ w: x + sp * .12, farbe: drin(i) ? f : o.held ? auf(.3) : ton('mulde') }]), { held: o.held, hoch: sp * 1.12, breit: o.held ? 5 : 3.4, an: o.blase ? an : undefined, blase: o.blase ? { zahl: `${fmt(v[an] + lo)} m`, unter: `bei km ${fmt(km(an) / 1000, 1)}` } : null });
+}
+
+/* Die Karte einer Runde, Norden oben (Wunsch von Lukas, 30.12.2026: sehen, welche Runde das war): der ganze Weg halb
+   durchsichtig, das Gefahrene oder ein Anstieg darin hell. Ring = Start, Punkt = so weit kam die Fahrt, Bernstein = die
+   Stelle, auf die man im Profil zeigt. */
+export function landkarte(cv: HTMLCanvasElement, w: Weg | null, o: { von?: number; bis?: number; farbe?: string; zeiger?: number | null } = {}) {
+  cv.hidden = !w; if (!w) return; const z = leinwand(cv); if (!z) return;
+  const { g, w: B, h: H } = z, klein = Math.min(B, H) < 90, held = !o.farbe, dick = klein ? 2.2 : 3.4, e = einpassung(w, B, H, klein ? 5 : 11), von = o.von ?? 0, bis = o.bis ?? 1, hell = o.farbe || '#fff';
+  const zug = (a: number, b: number, farbe: string, breite: number) => { g.beginPath(); stueck(w, a, b).forEach(([x, y], i) => i ? g.lineTo(x * e.m + e.dx, y * e.m + e.dy) : g.moveTo(x * e.m + e.dx, y * e.m + e.dy)); g.strokeStyle = farbe; g.lineWidth = breite; g.lineJoin = g.lineCap = 'round'; g.stroke(); };
+  const punkt = (a: number, r: number, innen: string, rand: string, breite: number) => { const [x, y] = stelle(w, a); g.beginPath(); g.arc(clamp(x * e.m + e.dx, r + breite, B - r - breite), clamp(y * e.m + e.dy, r + breite, H - r - breite), r, 0, 7); g.fillStyle = innen; g.fill(); g.strokeStyle = rand; g.lineWidth = breite; g.stroke(); };
+  if (held) zug(0, 1, 'rgba(0,0,0,.22)', dick + 5);   // ein dunkler Saum, damit sich der Weg von den Höhenlinien abhebt
+  if (von > 0 || bis < 1) { g.globalAlpha = held ? .42 : .34; zug(0, 1, hell, dick); g.globalAlpha = 1; }
+  zug(von, bis, hell, dick);
+  if (klein) return;
+  punkt(0, 4.5, held ? '#1b1b1b' : ton('karte'), hell, 2.2); if (bis < 1 && !von) punkt(bis, 5.5, hell, 'rgba(0,0,0,.35)', 2);
+  if (o.zeiger != null) punkt(o.zeiger, 6.5, '#E8902A', '#fff', 2.2);
+}
+
+/* Das Profil der ganzen Strecke mit Kilometern darunter: gefahren kräftig, der Rest halb durchsichtig. Anstiege bernstein ab
+   2,5 %, rot ab 6 %, wie in der Fahrt. Wer darauf zeigt, sieht Höhe, Kilometer und Steigung. */
+export function streckenprofil(cv: HTMLCanvasElement, p: Profil, o: { bis?: number; zeiger?: number | null } = {}) {
+  const z = leinwand(cv); if (!z) return; const { g, w, h } = z, bis = o.bis ?? 1, fuss = 20, kopf = 22, unten = h - fuss, lo = Math.min(...p.ele), hi = Math.max(...p.ele), sp = Math.max(hi - lo, 30), n = Math.max(2, Math.min(360, Math.floor(w / 3)));
+  const X = (a: number) => 1 + a * (w - 2), Y = (a: number) => unten - 4 - (hoeheBei(p, a) - lo) / sp * (unten - kopf - 4);
+  const farbe = (a: number) => { const s = steigungBei(p, a); return ton(s >= 6 ? 'rot' : s >= 2.5 ? 'achtung' : 'tanne'); };
+  const teil = (a: number, b: number, stark: number) => {
+    if (b <= a) return; g.save(); g.beginPath(); const links = X(a) - (a ? 0 : 3), rechts = X(b) + (b < 1 ? 0 : 3); g.rect(links, 0, rechts - links, h); g.clip();
+    g.beginPath(); g.moveTo(X(0), unten); for (let i = 0; i <= n; i++) g.lineTo(X(i / n), Y(i / n)); g.lineTo(X(1), unten); g.closePath(); const f = g.createLinearGradient(0, kopf, 0, unten), t = ton('tanne'); f.addColorStop(0, t); f.addColorStop(1, t + '10'); g.globalAlpha = .3 * stark; g.fillStyle = f; g.fill();
+    g.globalAlpha = stark; g.lineWidth = 2.6; g.lineCap = g.lineJoin = 'round';
+    /* gleiche Farbe am Stück, sonst sieht man die Nähte */
+    for (let i = 0; i < n;) { const c = farbe((i + .5) / n); let j = i + 1; while (j < n && farbe((j + .5) / n) === c) j++; g.beginPath(); g.moveTo(X(i / n), Y(i / n)); for (let k = i + 1; k <= j; k++) g.lineTo(X(k / n), Y(k / n)); g.strokeStyle = c; g.stroke(); i = j; }
+    g.restore();
+  };
+  teil(bis, 1, .36); teil(0, bis, 1);
+  const km = p.dist / 1000, st = kmSchritt(km, Math.max(2, Math.floor(w / 80))); schrift(g, 12); g.fillStyle = ton('fg3'); g.textBaseline = 'bottom';
+  for (let k = 0; k < km && X(k / km) < w - 66; k += st) { g.textAlign = k ? 'center' : 'left'; g.fillText(fmt(k, st < 1 ? 1 : 0), X(k / km), h - 1); }
+  g.textAlign = 'right'; g.fillText(`${fmt(km, 1)} km`, w, h - 1);
+  if (bis < 1) { g.fillStyle = ton('karte'); g.beginPath(); g.arc(X(bis), Y(bis), 6.5, 0, 7); g.fill(); g.fillStyle = ton('fg'); g.beginPath(); g.arc(X(bis), Y(bis), 4.2, 0, 7); g.fill(); }
+  const zeig = o.zeiger, a = zeig ?? p.ele.indexOf(hi) / (p.ele.length - 1), x = X(a), y = Y(a);
+  if (zeig != null) { g.fillStyle = ton('fg3'); g.fillRect(x - .5, kopf - 2, 1, unten - kopf + 2); g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.fillStyle = '#E8902A'; g.fill(); g.strokeStyle = ton('karte'); g.lineWidth = 2; g.stroke(); }
+  /* oben: die gezeigte Stelle, sonst wie hoch der höchste Punkt liegt */
+  schrift(g, 13, zeig != null ? 600 : 500); const s = steigungBei(p, a), t = zeig != null ? `${fmt(hoeheBei(p, a))} m · km ${fmt(a * km, 1)} · ${fmt(s, 1)} %` : `${fmt(hi)} m`, tb = g.measureText(t).width; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = ton(zeig != null ? 'fg' : 'fg2'); g.fillText(t, clamp(x - tb / 2, 0, w - tb), 0);
 }
 
 /* Das Profil am unteren Rand der Fahrt: Gefahrenes hell, der größte Anstieg kräftig, der Punkt bin ich */

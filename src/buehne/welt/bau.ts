@@ -154,7 +154,7 @@ export class Bau {
         for (const s of [-19, 19]) { const x = ort(k, mitte(e) + s); n.pfeiler(x.p, x.r, 4.7, x.t, 1.2, x.p[1] - 13, x.p[1] - .4, STEIN); }
         const m = o.p, B = 40, T = 14, pos: number[] = [], tief: number[] = [], idx: number[] = [];
         for (let a = 0; a <= B; a++) for (let b = 0; b <= T; b++) { const x = plus(plus(m, o.r, (a / B - .5) * 176), o.t, (b / T - .5) * 74); pos.push(x[0], wy, x[2]); tief.push(Math.min(1, Math.max(0, (wy - this.gel.hoehe(x[0], x[2])) / 3.2))); if (a < B && b < T) { const i = a * (T + 1) + b; idx.push(i, i + 1, i + T + 1, i + 1, i + T + 2, i + T + 1); } }
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('tiefe', new THREE.Float32BufferAttribute(tief, 1)); g.setIndex(idx); g.computeBoundingSphere(); this.wasser.side = THREE.DoubleSide; const see = new THREE.Mesh(g, this.wasser); see.matrixAutoUpdate = false; f.fest.push(see); this.group.add(see);
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('tiefe', new THREE.Float32BufferAttribute(tief, 1)); g.setIndex(idx); g.computeBoundingSphere(); const see = new THREE.Mesh(g, this.wasser); see.matrixAutoUpdate = false; f.fest.push(see); this.group.add(see);
         for (const q of [-36, 26, 47]) { const p = plus(plus(m, o.r, q), o.t, w.r(-9, 9)); this.setz(f, 'boot', [p[0], wy + .12, p[2]], w.r(-1, 1), w.r(-1, 1), w.r(1.2, 1.7), { a: farbe(WIMPEL) }); }
         break;
       }

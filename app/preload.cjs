@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('wattbuch', {
   alsStrecke: id => ipcRenderer.invoke('strava:alsStrecke', id),
   streckeWeg: id => ipcRenderer.invoke('daten:streckeWeg', id),
   fahrtLoeschen: id => ipcRenderer.invoke('daten:fahrtLoeschen', id),
+  wege: () => ipcRenderer.invoke('daten:wege'),
   fahrtDetail: id => ipcRenderer.invoke('daten:fahrtDetail', id),
   /* Bühne */
   befehl: b => ipcRenderer.send('b:befehl', b),

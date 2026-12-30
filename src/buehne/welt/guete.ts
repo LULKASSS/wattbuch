@@ -9,14 +9,15 @@ export const STUFEN: Stufe[] = [
   { pixel: 1, K: 1.7, sicht: 2400, baeume: 320, fern: 1100, fein: 50, klein: .6 }
 ];
 export class Guete {
-  stufe = 0; private ms = 16; private lahm = 0; private flott = 0; private ruhe = 0;
+  /* grenze: War es eine Stufe höher schon einmal zu langsam, bleibt es darunter. Jeder Wechsel der Stufe kostet einen Hänger. */
+  stufe = 0; private hoch = false; private grenze = 0; private ms = 16; private lahm = 0; private flott = 0; private ruhe = 0;
   /* dt = echte Bildzeit in Sekunden; gibt true zurück, wenn sich die Stufe geändert hat */
   bild(dt: number): boolean {
     if (dt > .25) return false;   // Fenster war verdeckt oder Seite hing kurz: zählt nicht
     this.ms += (dt * 1000 - this.ms) * .05; this.ruhe = Math.max(0, this.ruhe - dt);
     this.lahm = this.ms > 22 ? this.lahm + dt : 0; this.flott = this.ms < 12 ? this.flott + dt : 0;
-    if (this.lahm > 4 && this.stufe < STUFEN.length - 1) { this.stufe++; this.lahm = 0; this.ruhe = 60; return true; }
-    if (this.flott > 30 && this.ruhe === 0 && this.stufe > 0) { this.stufe--; this.flott = 0; this.ruhe = 60; return true; }
+    if (this.lahm > 4 && this.stufe < STUFEN.length - 1) { this.stufe++; if (this.hoch) this.grenze = this.stufe; this.lahm = 0; this.ruhe = 60; return true; }
+    if (this.flott > 30 && this.ruhe === 0 && this.stufe > this.grenze) { this.stufe--; this.hoch = true; this.flott = 0; this.ruhe = 60; return true; }
     return false;
   }
   get jetzt() { return STUFEN[this.stufe]; }

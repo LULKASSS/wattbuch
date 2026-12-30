@@ -2,16 +2,16 @@
    Hier wird nichts aufgenommen und nichts gerechnet, was die Fahrt ausmacht: Hängt die Grafik, läuft die Fahrt weiter. */
 import '../stil.css';
 import type { Strecke, FahrtKurz, FahrtDetail, Werte, Zustand, Ereignis, Ergebnis } from '../kern/typen';
-import { ausFahrt } from '../kern/erzeugen';
 import { bahn, anstiege, fahrzeit, type Bahn } from '../kern/strecke';
 import { grundleistung, grundFuer, lage, zone } from '../kern/coach';
 import { fmt, zeit, tag } from '../kern/format';
 import { segmente, versuche } from '../kern/segmente';
+import { gefahren, profilAus, weg as wegAus, type Profil, type Weg } from '../kern/karte';
 import { bestwerte, form, formWort, ftpHinweis, HAERTEN, haerteStufe, haerteVon, ftpVerlauf, isoTag, meilensteine, serie, tagAus, tagNr, wocheIst, zeitraeume, type ZeitArt } from '../kern/form';
 import { ART, GRUND, einheit, erzeugteRunde, fortschritt, gewohnt, passende, planTage, schaetzeFtp, stundenFuer, stundenVon, tagesplan, teilrunde, wochen, wochenplan, type Plantag, type Saison, type Tagesplan } from '../kern/saison';
 import { tempoBei } from '../kern/physik';
 import { Welt, type Akt } from './welt/welt';
-import { auf, aufTon, fahrtProfil, haerteFarbe, held, linie, profil, saatVon, stimmungFahrt, stimmungStrecke, strichBei, striche, ton, treppe, umriss, waechst, wort, type Stimmung, type Teil } from './bild';
+import { auf, aufTon, fahrtProfil, haerteFarbe, held, landkarte, linie, profil, saatVon, stimmungFahrt, stimmungStrecke, streckenprofil, strichBei, striche, ton, treppe, umriss, waechst, wort, type Stimmung, type Teil } from './bild';
 import type { KontoStand, Gemerkt, StravaStand } from '../bruecke';
 
 const W = window.wattbuch;
@@ -22,6 +22,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 interface Runde { st: Strecke; rt: Bahn; rtR?: Bahn; best: FahrtKurz | null; zuletzt: string | null; tag: string; min: number; seed: number }
 let runden: Runde[] = [], alleFahrten: FahrtKurz[] = [], pick = 0, ftp = 200, gewicht = 84, koerper = 75;
 let saison: Saison | null = null, plan: Tagesplan | null = null, heuteId: string | null = null;
+let wege: Record<string, [number, number][]> = {};   // Strava-ID → Weg der Fahrt
 let testR: Runde | null = null, rev = false, halten = true, werteJetzt: Werte | null = null;
 /* Bahn der Runde in der gewählten Richtung */
 const rtVon = (r: Runde) => rev && !r.st.test ? (r.rtR || (r.rtR = bahn(r.st, true))) : r.rt;
@@ -34,7 +35,7 @@ addEventListener('pointermove', e => { maus[0] = e.clientX / innerWidth - .5; ma
 /* ---------- Lobby ---------- */
 const seedOf = (id: string) => { let h = 7; for (const c of id) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0; return h % 1000; };
 async function ladeRunden() {
-  let [strecken, fahrten, werte, sa] = await Promise.all([W.strecken(), W.fahrten(), W.werte(), W.saison()]);
+  let [strecken, fahrten, werte, sa, wg] = await Promise.all([W.strecken(), W.fahrten(), W.werte(), W.saison(), W.wege()]); wege = wg;
   /* beim allerersten Start legt der Maschinenraum die ersten Runden gerade erst an */
   for (let i = 0; !strecken.length && i < 40; i++) { await new Promise(r => setTimeout(r, 250)); strecken = await W.strecken(); }
   werteJetzt = werte;
@@ -89,6 +90,16 @@ async function ladeRunden() {
 }
 /* Schrift so groß, dass der Text in seine Zeile passt */
 function einpassen(e: HTMLElement, hoch: number, tief: number) { let px = hoch; e.style.fontSize = px + 'px'; const da = e.clientWidth; if (!da) return; while (px > tief && e.scrollWidth > da) e.style.fontSize = (px -= 2) + 'px'; }
+/* Der Weg einer Runde für die Karte; die flache Bahn des FTP-Tests ist keine */
+const wegVon = (rt: Bahn) => testR && rt.id === testR.st.id ? null : wegAus(rt.line);
+/* Welche Runde war das? Draußen zählt der Weg aus Strava, sonst die Strecke, auf der gefahren wurde (mit dem Stück, das
+   geschafft ist), sonst Stravas Weg (Zwift). Eine freie Fahrt hat keinen. */
+function rundeVon(f: FahrtKurz): { r: Runde | null; rt: Bahn | null; w: Weg | null; bis: number; runden: number } {
+  const r = (f.routeId ? runden.find(x => x.st.id === f.routeId) || (testR && testR.st.id === f.routeId ? testR : null) : null) || (f.stravaId ? runden.find(x => x.st.id === 'sr' + f.stravaId) : null) || null, eigen = f.stravaId ? wege[f.stravaId] : undefined;
+  if (eigen && (f.draussen || !r)) return { r, rt: null, w: wegAus(eigen), bis: 1, runden: 1 };
+  if (!r) return { r, rt: null, w: null, bis: 1, runden: 1 };
+  const rt = f.rev && !r.st.test ? bahn(r.st, true) : r.rt; return { r, rt, w: wegVon(rt), ...gefahren(f.km, rt.dist) };
+}
 const stimmungVon = (r: Runde): Stimmung => stimmungStrecke(r.st.gain, r.rt.dist);
 function fuelleLobby() {
   const r = runden[pick]; if (!r) return;
@@ -111,8 +122,8 @@ function fuelleLobby() {
 function zeichneLobby() {
   const r = runden[pick]; if (!r) return; const klein = innerHeight <= 720;
   einpassen($('hName'), klein ? 34 : 46, 20); einpassen($('stapel').querySelector('b')!, klein ? 26 : 34, 19);
-  profil($<HTMLCanvasElement>('hProf'), rtVon(r), { held: true, blase: !klein });
-  profil($('stapel').querySelector('canvas')!, r.rt, { held: true, blase: innerHeight > 800 });
+  profil($<HTMLCanvasElement>('hProf'), rtVon(r), { held: true, blase: !klein }); landkarte($<HTMLCanvasElement>('hKarte'), wegVon(rtVon(r)));
+  profil($('stapel').querySelector<HTMLCanvasElement>('.bild')!, r.rt, { held: true, blase: innerHeight > 800 }); landkarte($('stapel').querySelector<HTMLCanvasElement>('.lk')!, wegVon(r.rt));
 }
 /* Zwei Angaben in einer Zeile; im schmalen Fenster bleibt nur die erste stehen */
 function zwei(e: HTMLElement, a: string, b: string) { const x = document.createElement('i'), y = document.createElement('i'); x.textContent = a; y.textContent = b && ' · ' + b; y.className = 'mehr'; e.replaceChildren(x, y); }
@@ -122,6 +133,7 @@ function fuelleStart() {
   $('hmL').textContent = f ? 'Letzte Fahrt · ' + (vor <= 0 ? 'heute' : vor === 1 ? 'gestern' : `vor ${vor} Tagen`) : 'Wattbuch'; $('hmL').classList.toggle('gut', !!f && vor <= 0);
   $('hmName').textContent = f ? f.name : 'Noch keine Fahrt'; $('hmF').hidden = !f;
   if (f) { $('hmKm').textContent = f.km ? fmt(f.km, 1) : '–'; $('hmZeit').textContent = zeit(f.zeit); $('hmW').textContent = f.avgW ? fmt(f.avgW) : '–'; $('hmP').textContent = fmt(f.tss || 0); }
+  zeichneLetzte = () => { const x = f && rundeVon(f), cv = $<HTMLCanvasElement>('hmKarte'); landkarte(cv, x ? x.w : null, { bis: x ? x.bis : 1, farbe: ton('fg') }); $('hmO').classList.toggle('mk1', !cv.hidden); }; zeichneLetzte();
   const r = runden[pick]; $('hmHeute').textContent = r ? r.tag || 'Nächste Runde' : '';
   /* Stand: vier große Zahlen (Fitness, Woche, FTP, Jahr), darunter Fitness als Kurve und die Wochen als Balken */
   const F = form(alleFahrten, heute), v = F.verlauf, trend = v[v.length - 1] - v[v.length - 15];
@@ -145,7 +157,7 @@ function fuelleStart() {
   zeigeSaison();
   if (popWas) fuellePop();
 }
-let zeichneStand = () => { /* bis die Daten da sind */ };
+let zeichneStand = () => { /* bis die Daten da sind */ }, zeichneLetzte = () => { /* bis die Daten da sind */ };
 const bestText = (x: { wert: number; art: string }) => x.art === 'km' ? `${fmt(x.wert)} km` : x.art === 'kmh' ? `${fmt(x.wert, 1)} km/h` : x.art === 'watt' ? `${fmt(x.wert)} W` : x.art === 'hm' ? `${fmt(x.wert)} Hm` : `${hMin(x.wert / 60)} h`;
 /* Kilometer eines Zeitraums nach Härte (Locker, Grundlage, Zügig, Hart), als Teile eines Strichs */
 const nachHaerte = (z: { von: number; bis: number }) => { const k = [0, 0, 0, 0]; for (const f of alleFahrten) { const t = tagNr(f.start); if (t >= z.von && t <= z.bis) k[haerteVon(f)] += f.km || 0; } return k; };
@@ -168,7 +180,7 @@ function baueKarten() {
 }
 const zeichneKarten = () => runden.forEach((r, i) => { const cv = $('cards').children[i]?.querySelector('canvas'); if (cv) profil(cv, r.rt, { farbe: ton(stimmungVon(r)) }); });
 function karte(r: Runde, an: boolean, klick: () => void) {
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'card' + (an ? ' on' : ''); b.innerHTML = '<b></b><small></small><canvas></canvas>';
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'card' + (an ? ' on' : ''); b.innerHTML = '<b></b><small></small><span class="kz"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><canvas></canvas></span>'; b.querySelector('path')!.setAttribute('d', umriss(r.st.id, r.st.line)); b.dataset.t = stimmungVon(r);
   b.children[0].textContent = r.st.name; b.children[1].textContent = `${fmt(r.rt.dist / 1000, 1)} km · ${fmt(r.st.gain)} Hm${r.tag.startsWith('Heute') ? ' · Heute' : ''}`;
   b.onclick = klick; return b;
 }
@@ -177,12 +189,18 @@ const wahl = (r: Runde) => W.befehl({ was: 'wahl', streckeId: r.st.id, rev: rev 
 /* Wechsel der Welt ohne Schwarzbild: das Bild dahinter wird kurz weich, die neue Welt entsteht, es wird wieder scharf */
 let blenden = 0;
 function blende(fn: () => void) {
-  blenden++; document.body.classList.add('wechsel');
+  if (!blenden++) welt.abbild($<HTMLCanvasElement>('weich')); document.body.classList.add('wechsel');
   setTimeout(() => { fn(); setTimeout(() => { if (--blenden <= 0) { blenden = 0; document.body.classList.remove('wechsel'); } }, 140); }, 290);
 }
-let weltVon = '';   // 'r': Runde der Lobby, 'f<id>': Welt zu einer angesehenen Fahrt
+/* Die Welt baut sich nur neu, wenn wirklich eine andere Strecke oder Richtung dran ist (Wunsch von Lukas, 30.12.2026).
+   weltVon = Strecke, die gerade steht; Länge und Höhenmeter dazu, falls sich ihre Daten geändert haben */
+let weltVon = '';
+const weltName = (r: Runde) => { const rt = rtVon(r); return `${r.st.id}${rt.rev ? ' umgekehrt' : ''}|${Math.round(rt.dist)}|${Math.round(rt.gain)}`; };
+function setzeWelt(r: Runde) { const von = weltName(r); if (von === weltVon) return; welt.strecke(rtVon(r), r.seed); weltVon = von; }
 welt.blende = blende;   // Sprünge der Kamera (Ende der Vorschau, Start weit weg) gehen durch dieselbe weiche Überblendung
-function zeige(i: number) { const r = runden[i]; welt.strecke(rtVon(r), r.seed); weltVon = 'r'; wahl(r); }
+function zeige(i: number) { const r = runden[i]; setzeWelt(r); wahl(r); }
+/* weich nur, wenn sich dahinter wirklich etwas ändert */
+function zeigeWeich() { const r = runden[pick]; if (!r) return; if (weltName(r) === weltVon) zeige(pick); else blende(() => zeige(pick)); }
 function waehle(i: number) {
   const n = runden.length; i = (i + n) % n;
   if (i === pick || akt !== 'lobby') return;
@@ -218,7 +236,8 @@ function setzeAkt(a: Akt) {
   if (a === 'lobby' && vor === 'done') ladeRunden().then(i => {
     pick = i; rev = false; baueKarten(); fuelleLobby();
     const id = nachFahrt; nachFahrt = '';
-    if (id && alleFahrten.some(f => f.id === id)) { if (runden[pick]) wahl(runden[pick]); setzeSicht('fahrten'); oeffneFahrt(id); } else zeige(pick);
+    if (id && alleFahrten.some(f => f.id === id)) { setzeSicht('fahrten'); oeffneFahrt(id); }
+    zeigeWeich();
   });
 }
 let cntVor = 0;
@@ -230,7 +249,7 @@ W.aufZustand((n: Zustand) => {
     if (r) {
       const neu = i !== pick || !aktRt || rev !== n.rev; rev = n.rev;
       if (i >= 0 && neu) { pick = i; baueKarten(); fuelleLobby(); }
-      if (neu || i < 0 || weltVon !== 'r') { welt.strecke(rtVon(r), r.seed); weltVon = 'r'; }
+      setzeWelt(r);
       aktRt = rtVon(r); const a = anstiege(aktRt).sort((x, y) => y.gain - x.gain)[0]; haupt = a ? { s: a.s, top: a.top } : null; $('rName').textContent = aktRt.name;
     }
   }
@@ -420,7 +439,7 @@ function neuLaden() {
     pick = i >= 0 && heuteId === hVor ? i : heute; baueKarten(); fuelleLobby();
     if (!n || !runden[pick] || runden[pick].st.id !== vor) { rev = false; fuelleLobby(); zeige(pick); } else wahl(runden[pick]);
     if (sicht === 'rivalen') zeigeRivalen(); if (sicht === 'fahrten') zeigeFahrten();
-    if (fhAuf) { if (!alleFahrten.some(f => f.id === fhAuf)) oeffneFahrt(''); else if (weltVon !== 'f' + fhAuf) weltZurFahrt(); }
+    if (fhAuf) { if (!alleFahrten.some(f => f.id === fhAuf)) oeffneFahrt(''); else zeigeDetail(); }
   }, 300);
 }
 W.aufDaten(neuLaden);
@@ -447,7 +466,7 @@ async function zeigeRivalen() {
   const box = $('rvListe'), S = segmente(rtVon(r)), kopf = $('rvGanz'); box.innerHTML = kopf.innerHTML = '';
   /* der Held: ihr Profil mit der Bestzeit; ein aufgeklappter Anstieg leuchtet darin */
   $('rvL').textContent = `${fmt(r.rt.dist / 1000, 1)} km · ${fmt(r.st.gain)} Hm`; held($('rvH'), stimmungVon(r), saatVon(r.st.id));
-  zeichneRivalen = () => { const a = S.find(x => x.id === rvAuf && x.art === 'anstieg'); profil($<HTMLCanvasElement>('rvProf'), rtVon(r), { held: true, teil: a ? [a.von, a.von + a.len] : null }); }; zeichneRivalen();
+  zeichneRivalen = () => { const a = S.find(x => x.id === rvAuf && x.art === 'anstieg'); profil($<HTMLCanvasElement>('rvProf'), rtVon(r), { held: true, teil: a ? [a.von, a.von + a.len] : null }); const L = r.rt.dist; landkarte($<HTMLCanvasElement>('rvKarte'), wegVon(rtVon(r)), a ? { von: a.von / L, bis: Math.min(1, (a.von + a.len) / L) } : {}); }; zeichneRivalen();
   for (const seg of S) {
     const v = versuche(seg, laeufe), b = document.createElement('button'); b.className = 'rv' + (seg.art === 'runde' ? ' gr' : '') + (rvAuf === seg.id ? ' auf' : ''); b.type = 'button';
     b.innerHTML = '<b></b><span class="z"></span><span class="d"></span><span class="n"></span>';
@@ -472,23 +491,13 @@ $('rvWeg').onclick = async () => {
 /* Fahrten: alle Fahrten, neueste zuerst, nach Monat. Draußen-Fahrten aus Strava lassen sich als Strecke anlegen,
    jede Fahrt lässt sich löschen (erster Klick fragt, zweiter löscht). */
 let loFrage = '', loT = 0;
-/* Fahrt ansehen: ein Klick auf die Zeile zeigt rechts ihre Zahlen und dahinter ihre Welt. Gibt es die Strecke, ist es
-   deren Welt; sonst wird aus Höhe über Strecke eine Schleife erzeugt (die Höhen sind echt, der Weg nicht). */
+/* Fahrt ansehen: ein Klick auf die Zeile zeigt rechts ihre Karte und ihre Zahlen. Die Welt dahinter bleibt stehen. */
 let fhAuf = '', fhDet: FahrtDetail | null = null;
 async function oeffneFahrt(id: string) {
   fhAuf = id;
-  if (!id) { fhDet = null; delete document.body.dataset.fahrt; $('fhDetail').hidden = true; if (sicht === 'fahrten') zeigeFahrten(); if (weltVon !== 'r' && runden[pick]) blende(() => zeige(pick)); return; }
+  if (!id) { fhDet = null; delete document.body.dataset.fahrt; $('fhDetail').hidden = true; if (sicht === 'fahrten') zeigeFahrten(); return; }
   const d = await W.fahrtDetail(id); if (fhAuf !== id) return; if (!d) { oeffneFahrt(''); return; }
-  fhDet = d; document.body.dataset.fahrt = '1'; zeigeFahrten(); zeigeDetail(); weltZurFahrt();
-}
-function weltZurFahrt() {
-  const f = alleFahrten.find(x => x.id === fhAuf), d = fhDet; if (!f || !d) return;
-  const r = (f.routeId ? runden.find(x => x.st.id === f.routeId) || (testR && testR.st.id === f.routeId ? testR : null) : null) || (f.stravaId ? runden.find(x => x.st.id === 'sr' + f.stravaId) : null) || null;
-  let rt: Bahn | null = null, seed = seedOf(f.id);
-  if (r) { rt = f.rev && !r.st.test ? bahn(r.st, true) : r.rt; seed = r.seed; }
-  else if (d.hoehe) { const st = ausFahrt(f.name, d.hoehe, seed); if (st) rt = bahn(st); }
-  if (!rt) { if (weltVon !== 'r' && runden[pick]) blende(() => zeige(pick)); return; }
-  const id = f.id, bahnF = rt; blende(() => { if (fhAuf !== id) return; welt.strecke(bahnF, seed); weltVon = 'f' + id; });
+  fhDet = d; document.body.dataset.fahrt = '1'; zeigeFahrten(); zeigeDetail();
 }
 function zeigeDetail() {
   const d = fhDet, f = alleFahrten.find(x => x.id === fhAuf); $('fhDetail').hidden = !d || !f; if (!d || !f) return;
@@ -508,10 +517,15 @@ function zeigeDetail() {
   }
   $('fdBestC').hidden = !bb.children.length;
   $('fdKurveC').hidden = d.kurve.length < 2;
-  const hz = d.hoehe && d.hoehe.some(x => Math.abs(x[1] - d.hoehe![0][1]) > 3) ? d.hoehe : null; $('fdHoeheC').hidden = !hz;
+  /* Die Karte im Kopf und darunter das Profil: die ganze Runde halb durchsichtig, das Gefahrene kräftig. Wer auf das Profil
+     zeigt, sieht die Stelle auf der Karte. */
+  const x = rundeVon(f), P: Profil | null = x.rt && !x.r!.st.test ? { ele: x.rt.ele, dist: x.rt.dist } : profilAus(d.hoehe), flach = !P || Math.max(...P.ele) - Math.min(...P.ele) <= 3, km = P ? P.dist / 1000 : 0; $('fdHoeheC').hidden = flach; $('fdHeld').classList.toggle('mitkarte', !!x.w); $('fdHeld').classList.toggle('ohnekurve', d.kurve.length < 2);
+  $('fdWeit').textContent = x.bis < 1 ? `${fmt(d.km, 1)} von ${fmt(km, 1)} km` : x.runden > 1.05 ? `${fmt(x.runden, 1)} Runden` : '';
+  const strecke = (zeiger: number | null = null) => { landkarte($<HTMLCanvasElement>('fdKarte'), x.w, { bis: x.bis, zeiger }); if (P && !flach) streckenprofil($<HTMLCanvasElement>('fdHoehe'), P, { bis: x.bis, zeiger }); };
+  const hc = $<HTMLCanvasElement>('fdHoehe'); hc.onpointermove = e => strecke(Math.min(1, Math.max(0, e.offsetX / Math.max(1, hc.clientWidth)))); hc.onpointerleave = () => strecke();
   zeichneDetail = () => {
     if (d.kurve.length >= 2) leistung($<HTMLCanvasElement>('fdKurve'), d.kurve, d.avgW || 0, d.ftp);
-    if (hz) linie($<HTMLCanvasElement>('fdHoehe'), hz.map(x => x[1]), ton('tanne'), { spanne: 30 });
+    strecke();
   }; zeichneDetail();
 }
 let zeichneDetail = () => { /* bis eine Fahrt offen ist */ };
@@ -521,15 +535,19 @@ function leistung(cv: HTMLCanvasElement, v: number[], schnitt: number, ftpF: num
   const nah = Math.abs(schnitt - ftpF) < ftpF * .16;   // liegen beide fast gleich hoch, steht nur der Schnitt da
   striche(cv, s, { held: true, breit: 4, marken: [...(ftpF > 0 && !nah ? [{ w: ftpF, text: `FTP ${fmt(ftpF)} W`, strich: true }] : []), ...(schnitt > 0 ? [{ w: schnitt, text: `Schnitt ${fmt(schnitt)} W` }] : [])] });
 }
+let fhStand: unknown[] = [];
 function zeigeFahrten() {
-  const box = $('fhListe'); box.innerHTML = ''; let mon = '';
+  const box = $('fhListe'), stand = [alleFahrten, runden, wege, loFrage];
+  /* nichts Neues: nur zeigen, welche Fahrt offen ist */
+  if (fhStand.length && stand.every((x, i) => x === fhStand[i])) { for (const e of box.querySelectorAll<HTMLElement>('.fh')) e.classList.toggle('on', e.dataset.id === fhAuf); return; }
+  fhStand = stand; box.innerHTML = ''; let mon = '';
   const liste = alleFahrten.slice().sort((a, b) => b.start.localeCompare(a.start));
   if (!liste.length) { const p = document.createElement('p'); p.className = 'leer'; p.textContent = 'Noch keine Fahrt'; box.appendChild(p); return; }
   for (const f of liste) {
     const m = new Date(f.start).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
     if (m !== mon) { mon = m; const h = document.createElement('div'); h.className = 'mon'; h.textContent = m; box.appendChild(h); }
-    const row = document.createElement('div'); row.className = 'fh' + (fhAuf === f.id ? ' on' : ''); row.onclick = e => { if (!(e.target as HTMLElement).closest('button')) oeffneFahrt(fhAuf === f.id ? '' : f.id); }; row.innerHTML = '<i class="mk"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></i><div><b></b><small></small></div><span></span><span></span><span></span>';
-    const mk = row.children[0] as HTMLElement, st = f.routeId ? runden.find(x => x.st.id === f.routeId)?.st : undefined; mk.dataset.t = stimmungFahrt(f); mk.querySelector('path')!.setAttribute('d', umriss(st ? st.id : '', st?.line));
+    const row = document.createElement('div'); row.className = 'fh' + (fhAuf === f.id ? ' on' : ''); row.dataset.id = f.id; row.onclick = e => { if (!(e.target as HTMLElement).closest('button')) oeffneFahrt(fhAuf === f.id ? '' : f.id); }; row.innerHTML = '<i class="mk"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></i><div><b></b><small></small></div><span></span><span></span><span></span>';
+    const mk = row.children[0] as HTMLElement, st = f.routeId ? runden.find(x => x.st.id === f.routeId)?.st : undefined, sw = f.stravaId && (f.draussen || !st) ? wege[f.stravaId] : undefined; mk.dataset.t = stimmungFahrt(f); mk.querySelector('path')!.setAttribute('d', sw ? umriss('sv' + f.stravaId, sw) : umriss(st ? st.id : '', st?.line));
     row.querySelector('b')!.textContent = f.name; row.querySelector('small')!.textContent = `${wort(f)}, ${new Date(f.start).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}${f.draussen ? ', draußen' : f.rolle ? '' : ', Strava'}`;
     row.children[2].textContent = f.km ? fmt(f.km, 1) + ' km' : ''; row.children[3].textContent = zeit(f.zeit); row.children[4].textContent = f.avgW ? fmt(f.avgW) + ' W' : '';
     if (f.draussen && f.stravaId) {
@@ -779,7 +797,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'h' && akt === 'ride') W.befehl({ was: 'halten' });
   else if (e.key === 'Escape' && akt === 'count') W.befehl({ was: 'abbruch' });
 });
-function zeichneAlles() { zeichneLobby(); zeichneKarten(); zeichneStand(); if (sicht === 'rivalen') zeichneRivalen(); if (fhAuf) zeichneDetail(); if (popWas) fuellePop(); }
+function zeichneAlles() { zeichneLobby(); zeichneKarten(); zeichneStand(); zeichneLetzte(); if (sicht === 'rivalen') zeichneRivalen(); if (fhAuf) zeichneDetail(); if (popWas) fuellePop(); }
 function groesse() { welt.groesse(); passeAn(); zeichneAlles(); }
 addEventListener('resize', groesse); aufTon(zeichneAlles); waechst();
 W.aufVollbild(v => document.body.classList.toggle('voll', v));
@@ -804,7 +822,7 @@ function bild() {
       else { const vorS = sZeig; sZeig += vZeig * dt; sZeig += (soll - sZeig) * (1 - Math.exp(-dt * 1.5)); if (sZeig < vorS) sZeig = vorS; }
       ruck = Math.max(ruck * .995, fahr && dt > 0 ? Math.abs((sZeig - sVor) / dt - vZeig) : 0); sVor = sZeig;
       if (z.gs != null) { const g = z.gs; if (!fahr || Math.abs(g - gZeig) > 30) { gZeig = g; gv = 0; } else { gv = lerp(gv, clamp((g - gZeig) / .35 + gvRoh, 0, 25), 1 - Math.exp(-dt * 3)); gZeig += gv * dt; } if (g !== gLetzt) { gvRoh = clamp((g - gLetzt) / Math.max((now - gT) / 1000, .05), 0, 25); gLetzt = g; gT = now; } }
-      welt.bild(echt > .25 ? dt : echt, { akt, s: sZeig, v: vZeig, cad: z.cad, grade: z.grade, gs: z.gs == null ? null : gZeig, gv: clamp(gv, 0, 25), pause: z.pause, zeit: z.t, gut: z.w != null && z.ziel > 0 && Math.abs(z.w / z.ziel - 1) <= .05, maus });
+      welt.bild(echt > .25 ? dt : echt, { akt, s: sZeig, v: vZeig, cad: z.cad, grade: z.grade, gs: z.gs == null ? null : gZeig, gv: clamp(gv, 0, 25), pause: z.pause, zeit: z.t, maus });
       hudT += dt; if (akt === 'ride' && hudT > .12) { hudT = 0; anzeige(); }
     }
   } catch (err) { console.error(err); }   // ein Fehler in der Grafik darf die Schleife nicht beenden

@@ -9,6 +9,7 @@
  *    dazu, markierte zuerst, höchstens 20. Einmal am Tag mit den Runden. Gelöschte kommen nicht wieder.
  * 3. Fahrten übernehmen (nur mit eigener Strava-App): neue Radfahrten als Fahrt sv<Strava-ID>, draußen ohne Wattmesser
  *    als noW mit Dauer und Stravas Schätzung. Über das Konto sieht sie auch die alte App.
+ * 4. Wege: Die Liste der Fahrten bringt zu jeder ihren Weg mit. Er wird gemerkt, damit auch Draußen-Fahrten ihre Karte haben.
  * Höchstens 90 Abrufe pro 15 min (Strava erlaubt 100). */
 const path = require('node:path');
 const SVR = /^(Ride|VirtualRide|GravelRide|MountainBikeRide|EBikeRide|EMountainBikeRide|Velomobile|Handcycle)$/;
@@ -149,10 +150,10 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
   async function liste(after) { const list = []; for (let page = 1; page < 50; page++) { const r = await ruf(() => strava.activities({ after, page })); list.push(...(r.list || [])); if (!r.list || r.list.length < 100) break; } return list; }
   async function hole(force) {
     if (S.holt || !S.st.connected || !S.st.canRead) return;
-    const st = stand(); if (!force && st.am && Date.now() - st.am < 864e5) return;
+    const st = stand(); if (!force && st.am && Date.now() - st.am < 864e5 && daten.wege()) return;   // ohne Wege (vor dieser Fassung) gleich noch einmal
     S.holt = true;
     try {
-      const list = await liste(0);
+      const list = await liste(0); wegeMerken(list);
       const weg = new Set(st.rundenWeg || []), da = daten.strecken(), hat = (c, ids) => c.some(y => ids.has('sf' + y.a.id));
       for (const c of runden(list).filter(c => !hat(c, weg)).slice(0, 3)) {
         const alt = da.find(r => r.fav && hat(c, new Set([r.id])));
@@ -175,6 +176,21 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
       setze({ am: Date.now() });
     } catch (e) { log('Strava: ' + e.message); }
     finally { S.holt = false; }
+  }
+  /* 4. Wege merken und für die Oberfläche auspacken (höchstens 300 Punkte je Fahrt, das reicht für eine Karte) */
+  function wegeMerken(list) {
+    const alt = daten.wege(), neu = { ...alt }; let anders = !alt;
+    for (const a of list) { const p = SVR.test(a.sport_type || a.type || '') && a.map && a.map.summary_polyline; if (p && neu[a.id] !== p) { neu[a.id] = p; anders = true; } }
+    if (anders) daten.wegeSpeichern(neu);
+  }
+  const ausgepackt = new Map();
+  function wege() {
+    const W = daten.wege() || {}, aus = {};
+    for (const [id, p] of Object.entries(W)) {
+      let x = ausgepackt.get(p); if (!x) { const l = polyDec(p), n = l.length - 1, k = Math.min(299, n); x = k > 1 ? Array.from({ length: k + 1 }, (_, i) => l[Math.round(i / k * n)]) : []; ausgepackt.set(p, x); }
+      if (x.length) aus[id] = x;
+    }
+    return aus;
   }
   /* 2b. Eigene Routen als Strecken. Eine Route ohne Linie oder ohne Zugriff (privat, alte Freigabe ohne read_all) wird übersprungen */
   async function routen(weg) {
@@ -205,7 +221,7 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
   async function start() { try { await status(); } catch {} if (S.st.connected) { offeneSuchen(); lauf(); hole(); } }
   const takt = setInterval(() => { if (S.st.connected) { lauf(); hole(); } }, 30 * 60000);
   return {
-    status, start, vormerken, abbrechen, hole, rundeWeg, alsStrecke,
+    status, start, vormerken, abbrechen, hole, rundeWeg, alsStrecke, wege,
     verbinden: async () => { await strava.connect(); const s = await status(); offeneSuchen(); lauf(); hole(true); return s; },
     trennen: async () => { await strava.disconnect(); return status(); },
     stop: () => { clearInterval(takt); clearTimeout(S.t); }

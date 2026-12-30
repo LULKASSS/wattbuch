@@ -2,7 +2,7 @@
    Strecke nachzeichnet. In Stücken, damit nur gezeichnet wird, was zu sehen ist. */
 import * as THREE from 'three';
 import { AUSLAUF, rund, type Kurve } from '../../kern/kurve';
-import { strassenStoff } from './stoff';
+import { strassenStoff, linienStoff } from './stoff';
 
 export const HALB = 4.3;
 /* Querschnitt: Meter von der Mitte, Höhe, Neigung der Kante */
@@ -35,12 +35,7 @@ export class Strasse {
     }
     const lg = new THREE.BufferGeometry();
     lg.setAttribute('position', new THREE.BufferAttribute(lp, 3)); lg.setAttribute('quer', new THREE.BufferAttribute(lq, 3)); lg.setAttribute('u', new THREE.BufferAttribute(lu, 1)); lg.setIndex(new THREE.BufferAttribute(idx, 1));
-    this.linie = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
-      uniforms: { breite: { value: 6 }, hub: { value: 2 }, kopf: { value: 0 }, kraft: { value: 1 } },
-      vertexShader: 'attribute vec3 quer;attribute float u;uniform float breite;uniform float hub;varying float vu;varying float vq;void main(){vu=u;vq=float(gl_VertexID%2)*2.-1.;vec4 mv=modelViewMatrix*vec4(position,1.);float b=breite*length(mv.xyz);vec3 p=position+quer*b+vec3(0.,hub+b*.5,0.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',
-      fragmentShader: 'uniform float kopf;uniform float kraft;varying float vu;varying float vq;void main(){float gez=step(vu,kopf);float spur=gez*exp(-(kopf-vu)*9.);float aus=1.-smoothstep(1.05,1.35,kopf);vec3 c=mix(vec3(1.,.97,.90),vec3(1.,.55,.20),gez*aus*.85);c=mix(c,vec3(1.,.93,.70),spur*aus);float a=(1.-smoothstep(.62,1.,abs(vq)))*(.80+.20*gez*aus);gl_FragColor=vec4(c,a*kraft);}'
-    });
+    this.linie = linienStoff();
     const l = this.lange = new THREE.Mesh(lg, this.linie); l.frustumCulled = false; l.renderOrder = 5; this.group.add(l);
   }
   /* kopf 0…1,35: wie weit die Linie gezeichnet ist; kraft 0…1: Deckkraft; breite in m */

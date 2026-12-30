@@ -116,7 +116,7 @@ export const wasserStoff = () => stoff(`
       vec3 n=normalize(vec3((a-.5)*.35,1.,(b-.5)*.35)),r=reflect(-v,n); r.y=abs(r.y); float f=pow(1.-max(dot(n,v),0.),3.);
       vec3 c=mix(lin(vec3(.55,.86,.84)),lin(vec3(.22,.60,.70)),vT)*(uSonne*.62+uOben*.9); c=mix(c,himmel(r),.18+.55*f); c+=k*(uSonne+uOben)*.22; c=mix(c,(uSonne+uOben)*.75,(1.-smoothstep(.0,.10,vT+(a-.5)*.10))*.8);
       gl_FragColor=vec4(fertig(c,vP),1.);
-    }`);
+    }`, { side: THREE.DoubleSide });
 /* Himmel mit Sonne oder Mond, nachts Sterne */
 export const himmelStoff = () => stoff('varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', `
     varying vec3 vD; float zuf(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
@@ -156,3 +156,18 @@ export const fleckStoff = (farbe: number, kraft: number, hoch = 1.4, plus = fals
  gl_Position=projectionMatrix*viewMatrix*M*vec4(position,1.); }`,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
   fragmentShader: `varying vec2 u; uniform vec3 f; uniform float k; void main(){ gl_FragColor=vec4(f,k*pow(max(0.,1.-length(u)),${hoch.toFixed(2)})); }` });
+/* Die leuchtende Linie der Strecke in der Vorschau */
+export const linienStoff = () => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+  uniforms: { breite: { value: 6 }, hub: { value: 2 }, kopf: { value: 0 }, kraft: { value: 1 } },
+  vertexShader: 'attribute vec3 quer;attribute float u;uniform float breite;uniform float hub;varying float vu;varying float vq;void main(){vu=u;vq=float(gl_VertexID%2)*2.-1.;vec4 mv=modelViewMatrix*vec4(position,1.);float b=breite*length(mv.xyz);vec3 p=position+quer*b+vec3(0.,hub+b*.5,0.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',
+  fragmentShader: 'uniform float kopf;uniform float kraft;varying float vu;varying float vq;void main(){float gez=step(vu,kopf);float spur=gez*exp(-(kopf-vu)*9.);float aus=1.-smoothstep(1.05,1.35,kopf);vec3 c=mix(vec3(1.,.97,.90),vec3(1.,.55,.20),gez*aus*.85);c=mix(c,vec3(1.,.93,.70),spur*aus);float a=(1.-smoothstep(.62,1.,abs(vq)))*(.80+.20*gez*aus);gl_FragColor=vec4(c,a*kraft);}'
+});
+/* Je Stoff ein Netz, das nie gezeichnet wird und immer bleibt. Verschwindet der letzte Stoff einer Sorte, wirft three.js auch
+   sein übersetztes Programm weg, und die nächste Runde übersetzt es neu (gemessen: bis 400 ms Hänger beim Wechsel). */
+export function alleStoffe(): THREE.Scene {
+  const s = new THREE.Scene(), g = new THREE.BoxGeometry();
+  for (const m of [dingStoff(false), bodenStoff(), strassenStoff(), wasserStoff(), linienStoff(), fleckStoff(0, 1, 1.5, true)]) s.add(new THREE.Mesh(g, m));
+  for (const m of [dingStoff(true), dingStoff(true, 'wolke'), fleckStoff(0, 1, .8)]) s.add(new THREE.InstancedMesh(g, m, 1));
+  return s;
+}

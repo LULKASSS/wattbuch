@@ -2,13 +2,13 @@
    Verlauf (der Held), hell und dunkel nach dem Rechner, nur die Systemschrift. In der Fahrt dunkles Glas mit weißer Schrift,
    egal wie hell die Welt dahinter ist: lesbar aus zwei Metern. Farben nur von hier (bild.ts liest sie für die Zeichnungen). */
 :root{color-scheme:light dark;
---grund:#F1F2F0;--grundt:rgba(241,242,240,.86);--karte:#FFFFFF;--mulde:#EAECE9;--fg:#101413;--fg2:#565E5B;--fg3:#6E7673;--linie:#E6E8E5;
+--grund:#F1F2F0;--grundt:rgba(241,242,240,.95);--karte:#FFFFFF;--mulde:#EAECE9;--fg:#101413;--fg2:#565E5B;--fg3:#6E7673;--linie:#E6E8E5;
 --gut:#137A4B;--achtung:#A85B08;--rot:#C4342F;--kuehl:#1F6F94;--heute:#E8902A;
 --z0:#3D8FCF;--z1:#2C9C6A;--z2:#E3A72A;--z3:#D9541C;
 --nacht:#1F6F94;--tanne:#23705C;--ocker:#86610C;--glut:#B04C17;
 --rund:22px;--innen:18px;--spalt:10px;--rand:28px;--schatten:0 18px 50px rgba(16,32,30,.16);--ease:cubic-bezier(.22,.8,.2,1)}
 @media (prefers-color-scheme:dark){:root{
---grund:#0A0B0B;--grundt:rgba(10,11,11,.84);--karte:#171918;--mulde:#282B2A;--fg:#F0F3F1;--fg2:#A6ADAA;--fg3:#878F8C;--linie:#2A2D2C;
+--grund:#0A0B0B;--grundt:rgba(5,6,6,.97);--karte:#171918;--mulde:#282B2A;--fg:#F0F3F1;--fg2:#A6ADAA;--fg3:#878F8C;--linie:#2A2D2C;
 --gut:#63D39E;--achtung:#F2B163;--rot:#F47C74;--kuehl:#74BCDF;--heute:#F2B163;
 --z0:#4797DA;--z1:#2FA06D;--z2:#D09A28;--z3:#D65A28;
 --nacht:#74BCDF;--tanne:#6CC3A6;--ocker:#DDB252;--glut:#F0925A;--schatten:0 18px 50px rgba(0,0,0,.4)}}
@@ -23,9 +23,12 @@ h1,h2{margin:0;font-weight:600}
 b{font-weight:600}
 em,.weg i,i{font-style:normal}
 :focus-visible{outline:2px solid var(--heute);outline-offset:2px}
-canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;transition:filter .28s ease}
-/* Wechsel der Welt (andere Runde, andere Fahrt): das Bild dahinter wird kurz weich, die Oberfläche bleibt stehen */
-body.wechsel #gl{filter:blur(22px);transform:scale(1.07)}   /* größer, damit der weiche Rand nicht ins Bild ragt */
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+/* Wechsel der Welt (andere Runde, andere Fahrt): das Bild dahinter wird kurz weich, die Oberfläche bleibt stehen. Weich ist ein
+   kleines, einmal gezeichnetes Abbild, das ein- und ausblendet. Kein filter und kein backdrop-filter über der Welt: Sie ändert
+   sich jedes Bild, die Grafikkarte müsste die Unschärfe jedes Mal neu rechnen (gemessen 30.12.2026: halbe Bildrate). */
+#weich{position:fixed;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;transition:opacity .28s ease}
+body.wechsel #weich{opacity:1}
 .breit{font-family:system-ui,"Segoe UI Variable Display","Segoe UI",sans-serif;font-stretch:125%;font-variation-settings:"wdth" 125;letter-spacing:-.025em}
 .lbl{font-size:15px;font-weight:500;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lbl:empty{display:none}
@@ -36,11 +39,11 @@ body.wechsel #gl{filter:blur(22px);transform:scale(1.07)}   /* größer, damit d
 #flash.on{opacity:1}
 
 /* ---------- Bausteine ---------- */
-.grund{background:var(--grundt);backdrop-filter:blur(26px) saturate(1.3);-webkit-backdrop-filter:blur(26px) saturate(1.3);border-radius:calc(var(--rund) + var(--spalt));box-shadow:var(--schatten);padding:var(--spalt)}
+.grund{background:var(--grundt);border-radius:calc(var(--rund) + var(--spalt));box-shadow:var(--schatten);padding:var(--spalt)}
 .kachel{background:var(--karte);border-radius:var(--rund);min-width:0}
 button.kachel{transition:transform .25s var(--ease)}
 button.kachel:active{transform:scale(.985)}
-.pille{display:flex;align-items:center;height:44px;border-radius:22px;background:var(--grundt);backdrop-filter:blur(26px) saturate(1.3);-webkit-backdrop-filter:blur(26px) saturate(1.3);box-shadow:0 6px 24px rgba(16,32,30,.12);white-space:nowrap}
+.pille{display:flex;align-items:center;height:44px;border-radius:22px;background:var(--grundt);box-shadow:0 6px 24px rgba(16,32,30,.12);white-space:nowrap}
 /* Der Held: Verlauf der Stimmung, Licht von rechts oben, Höhenlinien */
 .held{--o:#071A18;--m:#0B3D36;--u:#0F6255;--l:140 242 158;position:relative;isolation:isolate;overflow:hidden;color:#fff;border-radius:var(--rund);padding:var(--innen) 20px 20px;background:radial-gradient(circle 380px at 100% 0,rgb(var(--l)/.42),rgb(var(--l)/.13) 50%,transparent),linear-gradient(var(--o),var(--m) 52%,var(--u))}
 .held[data-t=nacht]{--o:#050D1A;--m:#092640;--u:#0D4D6E;--l:107 199 255}
@@ -62,7 +65,7 @@ button.kachel:active{transform:scale(.985)}
 .held .opt button.on{background:rgba(255,255,255,.26);color:#fff}
 .held .opt button.on::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:4px;background:var(--gut);vertical-align:1px}
 .opt button[hidden]{display:none}
-.opt.frei button{background:var(--grundt);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);color:var(--fg);box-shadow:0 6px 24px rgba(16,32,30,.12)}
+.opt.frei button{background:var(--grundt);color:var(--fg);box-shadow:0 6px 24px rgba(16,32,30,.12)}
 .opt.frei button.on::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:4px;background:var(--z1);vertical-align:1px}
 .klein{flex:none;height:32px;padding:0 13px;border-radius:16px;background:var(--mulde);font-size:13.5px;font-weight:500;color:var(--fg);white-space:nowrap}
 .klein:hover{filter:brightness(1.06)}
@@ -125,6 +128,10 @@ body:not([data-sicht=start]) #heim *,body:not([data-stage=lobby]) #heim *{pointe
 .hm>*{width:min(420px,100%)}
 .hmo{padding:16px 18px;box-shadow:var(--schatten)}
 .hmo .titel{display:block;margin:2px 0 12px;font-size:22px;line-height:1.2;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hmo{position:relative}
+#hmKarte{position:absolute;top:13px;right:16px;width:88px;height:60px}
+#hmKarte[hidden]{display:none}
+.hmo.mk1 .lbl,.hmo.mk1 .titel{padding-right:100px}
 .hmo .stats{justify-content:space-between;gap:10px;font-size:13px}
 .hmo .stats b{font-size:20px}
 #hmH{box-shadow:var(--schatten);padding-bottom:18px}
@@ -134,7 +141,13 @@ body:not([data-sicht=start]) #heim *,body:not([data-stage=lobby]) #heim *{pointe
 .stapel em{position:absolute;right:0;top:-3px;height:28px;padding:0 12px;border-radius:14px;background:var(--mulde);font-size:13px;line-height:28px;font-weight:500}
 .stapel em:empty{display:none}
 .stapel .lbl{display:block;padding-right:120px}
-.stapel .bild{height:clamp(70px,15vh,150px);margin-top:10px}
+/* Karte und Profil einer Runde nebeneinander, überall gleich: links der Weg, rechts die Höhe */
+.kp{display:flex;gap:18px}
+.kp .lk{display:block;flex:0 0 clamp(84px,31%,190px);width:0;pointer-events:none}
+.kp .lk[hidden]{display:none}
+.kp .bild{flex:1;width:0;min-width:0}
+.stapel .kp{height:clamp(70px,15vh,150px);margin-top:10px}
+.kp canvas{height:100%}
 #hmH .go{margin-top:16px}
 #hmH .gobtn{width:100%;text-align:center}
 .hmu .opt{margin-top:10px}
@@ -228,7 +241,7 @@ body:not([data-sicht=start]) #heim *,body:not([data-stage=lobby]) #heim *{pointe
 .hero h1{margin:2px 0 12px;font-size:44px;line-height:1.1}
 .hero h1 span{display:inline-block;animation:rise .6s var(--ease) both}
 @keyframes rise{from{transform:translateY(40%);opacity:0}}
-.hero .bild{height:clamp(80px,17vh,170px);margin-top:12px}
+.hero .kp{height:clamp(80px,17vh,170px);margin-top:12px}
 .rival{display:flex;align-items:baseline;gap:8px;margin-top:14px;font-size:15px;color:var(--fg2);white-space:nowrap}
 .rival b:last-child{margin-left:auto;font-size:20px;letter-spacing:-.02em}
 .rival b{color:var(--fg)}
@@ -236,13 +249,18 @@ body:not([data-sicht=start]) #heim *,body:not([data-stage=lobby]) #heim *{pointe
 .hero .go{display:flex;align-items:center;gap:14px;margin-top:18px}
 .dock{display:flex;gap:var(--spalt);align-items:stretch;min-height:118px;margin:0 calc(-1*var(--rand)) calc(-1*var(--rand));padding:10px var(--rand) var(--rand);overflow-x:auto;scrollbar-width:none;transition:opacity .4s,transform .7s var(--ease)}
 .dock::-webkit-scrollbar{display:none}
-.card{flex:0 0 clamp(168px,14vw,210px);display:block;min-width:0;padding:13px 15px 12px;border-radius:var(--rund);background:var(--grundt);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);box-shadow:0 6px 24px rgba(16,32,30,.12);transition:background .25s}
+.card{flex:0 0 clamp(168px,14vw,210px);display:block;min-width:0;padding:13px 15px 12px;border-radius:var(--rund);background:var(--grundt);box-shadow:0 6px 24px rgba(16,32,30,.12);transition:background .25s}
 .card:hover{background:var(--karte)}
 .card.on{background:var(--karte);box-shadow:0 0 0 2.5px var(--fg),0 6px 24px rgba(16,32,30,.12)}
 .card b,.card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card b{font-size:16px;letter-spacing:-.01em}
 .card small{font-size:13px;color:var(--fg2);margin-top:1px}
-.card canvas{display:block;width:100%;height:36px;margin-top:9px}
+.kz{display:flex;align-items:center;gap:10px;margin-top:9px}
+.kz svg{flex:none;width:36px;height:36px;margin:-1px 0 -1px -3px}
+.kz path{fill:none;stroke:var(--tanne);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.card[data-t=ocker] path{stroke:var(--ocker)}
+.card[data-t=glut] path{stroke:var(--glut)}
+.card canvas{display:block;flex:1;width:0;height:36px}
 body[data-sicht=start] .hero,body[data-sicht=rivalen] .hero,body[data-sicht=fahrten] .hero{opacity:0;pointer-events:none;transform:translateX(-4%)}
 body[data-sicht=start] .hero *,body[data-sicht=rivalen] .hero *,body[data-sicht=fahrten] .hero *{pointer-events:none}
 body[data-sicht=start] .dock,body[data-sicht=fahrten] .dock{opacity:0;pointer-events:none}
@@ -264,7 +282,7 @@ body[data-stage=lobby][data-sicht=rivalen] #rivalen>*,body[data-stage=lobby][dat
 .rv.gr b{align-self:end;font-size:15px;font-weight:500}
 .rv.gr .d{grid-column:2;grid-row:2;align-self:start;text-align:left;font-size:14px}
 .rv.gr .n{grid-column:3;grid-row:1/3;height:28px;padding:0 12px;border-radius:14px;background:var(--mulde);line-height:28px;color:#fff}
-#rvProf{height:clamp(56px,13vh,130px);margin-top:4px}
+#rvH .kp{height:clamp(56px,15vh,160px);margin-top:4px}
 .sicht>.klein{align-self:flex-start;background:var(--karte)}
 .sicht>.rolle{border-radius:var(--rund);background:var(--karte)}
 .rv{display:grid;grid-template-columns:minmax(0,1fr) 84px 96px 34px;align-items:center;gap:12px;width:100%;height:54px;padding:0 18px;white-space:nowrap;transition:background .2s}
@@ -310,11 +328,21 @@ body[data-fahrt] .fh>:nth-child(n+4){display:none}
 .fdh{display:flex;gap:clamp(18px,3vw,44px);margin-top:14px;font-size:14px;color:var(--fg2);white-space:nowrap}
 .fdh b{display:block;font-size:clamp(22px,2.2vw,32px);line-height:1.2;letter-spacing:-.03em;color:var(--fg)}
 #fdKurve{height:clamp(110px,20vh,240px);margin-top:14px}
+/* die Karte rechts oben im Kopf, über der Leistung */
+.fkarte{position:absolute;top:52px;right:16px;bottom:calc(clamp(110px,20vh,240px) + 26px);width:32%;pointer-events:none}
+.fkarte canvas{display:block;width:100%;height:100%}
+.fkarte canvas[hidden]{display:none}
+.held.mitkarte h2,.held.mitkarte .fdh{max-width:66%}
+.held.mitkarte #fdKurve{margin-top:clamp(20px,9vh,100px)}
+.held.mitkarte.ohnekurve{min-height:clamp(210px,30vh,320px)}
+.held.ohnekurve .fkarte{bottom:16px}
+@media (min-width:1400px){.fkarte{top:16px;right:128px;width:38%}.held.mitkarte h2,.held.mitkarte .fdh{max-width:50%}}
 .fdg{display:flex;flex-wrap:wrap;gap:var(--spalt)}
 .fdg .fdc{flex:1 1 200px}
+.fdg .lbl{display:flex;justify-content:space-between;gap:10px}
 .fdg .fdc.breit{flex-basis:100%}
 .fdc.breit{font:inherit;letter-spacing:inherit}
-.fdc #fdHoehe{height:clamp(44px,7vh,80px);margin-top:4px}
+.fdc #fdHoehe{height:clamp(84px,15vh,170px);margin-top:6px;cursor:crosshair}
 .fdz{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px;margin-top:10px;font-size:13px;color:var(--fg2);white-space:nowrap}
 .fdz span{overflow:hidden;text-overflow:ellipsis}
 .fdz b{display:block;font-size:21px;letter-spacing:-.02em;color:var(--fg)}
@@ -396,7 +424,7 @@ body[data-stage=count] #count{opacity:1}
 
 /* ---------- Fahrt ---------- */
 /* Dunkles Glas, weiße Schrift. Zahlen und Wörter wachsen mit dem Fenster: lesbar aus zwei Metern, bei 960 px so klein wie nötig */
-.tafel{color:#fff;background:rgba(9,20,22,.7);backdrop-filter:blur(22px) saturate(1.2);-webkit-backdrop-filter:blur(22px) saturate(1.2);border-radius:var(--rund)}
+.tafel{color:#fff;background:rgba(9,20,22,.8);border-radius:var(--rund)}
 #hud{padding:20px var(--rand) 18px;display:flex;flex-direction:column;justify-content:space-between}
 #hud .in{opacity:0;transition:opacity .6s ease,transform .9s var(--ease)}
 #hud .t{transform:translateY(-70px)}#hud .l{transform:translateX(-110px)}#hud .r{transform:translateX(110px)}#hud .bm{transform:translateY(110px) scale(.8)}
@@ -431,7 +459,7 @@ body.win:not(.voll) .tr{padding-top:28px}
 #less,#more{flex:none;width:38px;height:38px;border-radius:19px;background:var(--mulde);font-size:21px;line-height:36px;text-align:center}
 #less:hover,#more:hover{background:rgba(255,255,255,.28)}
 .knoepfe{display:flex;gap:8px;color:#fff}
-.coach,.endb{display:inline-flex;align-items:center;gap:9px;height:40px;padding:0 17px 0 14px;border-radius:20px;font-size:15px;font-weight:500;white-space:nowrap;background:rgba(9,20,22,.7);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);transition:background .25s,color .25s}
+.coach,.endb{display:inline-flex;align-items:center;gap:9px;height:40px;padding:0 17px 0 14px;border-radius:20px;font-size:15px;font-weight:500;white-space:nowrap;background:rgba(9,20,22,.8);transition:background .25s,color .25s}
 .coach i{width:9px;height:9px;border-radius:5px;background:var(--fg3)}
 .coach.on{background:#fff;color:#0B1F1C}
 .coach.on i{background:#2C9C6A}
@@ -486,8 +514,8 @@ body.paused #pause{opacity:1}
 
 /* ---------- Kleine Fenster ---------- */
 @media (max-width:1100px){.mehr{display:none}:root{--rand:20px;--innen:14px;--rund:20px;--spalt:8px}.fh{grid-template-columns:40px minmax(0,1fr) 72px 70px 56px 104px 76px;gap:10px}.tg small{display:none}.sz.vier{gap:10px}.held{padding-left:16px;padding-right:16px}.dk{padding:11px 12px 10px}.dk>span,.dk em{font-size:13px}.hero .go{gap:8px}.hero .opt{gap:6px}.hero .opt button{padding:0 11px;font-size:13px}.gobtn{padding:0 24px;font-size:17px;height:50px}.hmu .opt button{padding:0 13px}.dev span{max-width:150px}.farben{gap:8px;font-size:12px}}
-@media (max-height:720px){.hero h1{font-size:34px;margin-bottom:6px}.hero .bild{height:64px;margin-top:6px}.hero .go{margin-top:12px}.rival{margin-top:8px}.stapel .bild{height:56px}.rv.gr{margin-top:2px}.rv.gr .z{font-size:34px}#rvProf{height:46px}.sicht h2{font-size:22px}.card canvas{height:26px;margin-top:6px}.dock{min-height:100px}.sicht{max-height:calc(100vh - 80px - 130px)}}
-@media (max-height:640px){.stapel .bild,.hmo .titel+.stats small{display:none}.stapel>b{font-size:26px}.dk>b{font-size:24px}#hmH .go{margin-top:10px}.hmo{padding:12px 14px}.hmo .titel{font-size:19px;margin-bottom:6px}}
+@media (max-height:720px){.kp .lk{flex-basis:92px}.hero h1{font-size:34px;margin-bottom:6px}.hero .kp{height:64px;margin-top:6px}.hero .go{margin-top:12px}.rival{margin-top:8px}.stapel .kp{height:56px}.rv.gr{margin-top:2px}.rv.gr .z{font-size:34px}#rvH .kp{height:52px}.sicht h2{font-size:22px}.card canvas{height:26px}.kz{margin-top:6px}.kz svg{width:28px;height:28px}.dock{min-height:100px}.sicht{max-height:calc(100vh - 80px - 130px)}}
+@media (max-height:640px){#hmKarte{top:9px;right:14px;width:64px;height:46px}.hmo.mk1 .lbl,.hmo.mk1 .titel{padding-right:72px}.stapel .kp,.hmo .stats small{display:none}.stapel>b{font-size:26px}.dk>b{font-size:24px}#hmH .go{margin-top:10px}.hmo{padding:12px 14px}.hmo .titel{font-size:19px;margin-bottom:6px}}
 /* Ebenen, die gerade nicht zu sehen sind, fangen keine Klicks ab (der Countdown-Ring liegt mitten im Bild) */
 body:not([data-stage=count]) #count,body:not([data-stage=count]) #count *,#pause,#pause *,#big,#big *{pointer-events:none}
 @media (prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01s!important;transition-duration:.01s!important}}

@@ -1,5 +1,5 @@
-/* Was sich in der Welt bewegt: Schafe, Publikum, Vögel, rollende Heuballen, Zug, Windräder, Ballons, goldene Kugeln, dazu
-   Funken, Blätter und Glühwürmchen. Jede Szene lebt nur, solange der Fahrer in der Nähe ist. Reines Bild, gerechnet wird
+/* Was sich in der Welt bewegt: Schafe, Publikum, Vögel, rollende Heuballen, Zug, Windräder, Ballons, dazu
+   Blätter und Glühwürmchen. Jede Szene lebt nur, solange der Fahrer in der Nähe ist. Reines Bild, gerechnet wird
    damit nichts. Gleiches Verhalten wie src/buehne/welt/leben.ts. */
 import RealityKit
 import WattbuchKern
@@ -9,12 +9,12 @@ private func zufall(_ a: Double, _ b: Double) -> Double { .random(in: a...b) }
 private func um(_ x: Double, _ y: Double, _ z: Double) -> simd_double3x3 { func q(_ w: Double, _ a: V3) -> simd_quatd { simd_quatd(angle: w, axis: a) }; return simd_double3x3(q(x, V3(1, 0, 0)) * q(y, V3(0, 1, 0)) * q(z, V3(0, 0, 1))) }
 
 @MainActor final class Leben {
-  enum Sorte: UInt32 { case funke = 0xFFE39A, gruen = 0x8FEBA6, rot = 0xE2556B, blau = 0x4FA9A4, creme = 0xFFF3DF, staub = 0xE6CDB0, dampf = 0xFFF8F0, blatt = 0xF0A64E, blattRot = 0xDE6A55, wurm = 0xEAFF9C
+  enum Sorte: UInt32 { case rot = 0xE2556B, blau = 0x4FA9A4, creme = 0xFFF3DF, staub = 0xE6CDB0, dampf = 0xFFF8F0, blatt = 0xF0A64E, blattRot = 0xDE6A55, wurm = 0xEAFF9C
     var flach: Bool { switch self { case .rot, .blau, .creme, .blatt, .blattRot: true; default: false } }
-    var leuchtet: Bool { self == .funke || self == .gruen || self == .wurm } }
+    var leuchtet: Bool { self == .wurm } }
   private struct Teil { var sorte: Sorte, p: V3, v: V3, alter = 0.0, dauer: Double, r: Double, fall: Double, dreh = zufall(2, 9), waechst: Bool }
   private struct Schluessel: Hashable { var t: Int, farbe: Dingfarbe }
-  struct Lage { var s: Double, v: Double, faehrt: Bool, gut: Bool, nacht: Double, dunkel: Double, endlos: Bool }
+  struct Lage { var s: Double, v: Double, faehrt: Bool, nacht: Double, dunkel: Double, endlos: Bool }
   private typealias Tu = (_ dt: Double, _ vor: Double, _ v: Double) -> Void
 
   let wurzel = Entity(); private let k: Kurve, form: Gelaendeform, szenen: [Szene], tore: [Double], dinge: Dinge
@@ -53,12 +53,8 @@ private func um(_ x: Double, _ y: Double, _ z: Double) -> simd_double3x3 { func 
       let fern = e.art == .windrad || e.art == .ballone, weit = fern ? 1100.0 : e.art == .viadukt ? 460 : 300
       if a < weit && a > (fern ? -260 : -90) { if akte[e.id] == nil { akte[e.id] = neu(e) }; akte[e.id]?(dt, a, v) } else { akte[e.id] = nil }
     }
-    /* Goldene Kugeln auf der eigenen Spur, alle 40 m; im Ziel platzen sie grün */
-    let AB = 40.0, erste = (s / AB).rounded(.up)
-    if l.faehrt || s < 1 { for i in 0..<6 { let nr = erste + Double(i), x = nr * AB; if x > k.len - 20 || x < 30 { continue }; stell("kugel", k.ort(x, 2.1 - schlenker(x)).p + HOCH * (1.05 + sin(uhr * 2 + nr) * 0.12), V3(0, 0, 1), 0.17 * (1 + sin(uhr * 5 + nr * 1.7) * 0.12), .fest(0xFFD55E)) } }
     if l.faehrt {
       let o = k.ort(s), ich = k.ort(s, 2.1 - schlenker(s)).p + HOCH * 0.12
-      if (s / AB).rounded(.down) == (sVor / AB).rounded(.down) + 1 { for _ in 0..<(l.gut ? 16 : 8) { wirf(l.gut ? .gruen : .funke, ich + HOCH * 1.1, V3(zufall(-3, 3), zufall(0.5, 4.5), zufall(-3, 3)) + o.t * (v * 0.8), zufall(0.03, 0.07), zufall(0.4, 0.9), fall: 5) } }
       for x in tore where sVor < x && s >= x && s - sVor < 40 { konfetti(ich + o.t * 6 + HOCH * 3, 60, 9) }
       blattZeit -= dt
       if blattZeit <= 0 && l.dunkel < 0.3 {

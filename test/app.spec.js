@@ -594,7 +594,8 @@ test('Strava: verbinden, meistgefahrene Runde wird Strecke, Fahrt geht von selbs
 });
 
 test('Strava mit eigener App: Draußen-Fahrten werden übernommen, mit und ohne Wattmesser', async () => {
-  const sv = await strava([draussen(401, 6, 'Ausfahrt ohne Watt', '', { average_watts: 150 }), draussen(402, 7, 'Mit Wattmesser', '', { device_watts: true }), { id: 403, name: 'Lauf', sport_type: 'Run', distance: 8000, moving_time: 2400, start_date: '2026-08-11T08:00:00Z' }]);
+  const dummy = await strava(), poly = polyline(dummy.ring); dummy.zu();
+  const sv = await strava([draussen(401, 6, 'Ausfahrt ohne Watt', poly, { average_watts: 150 }), draussen(402, 7, 'Mit Wattmesser', '', { device_watts: true }), { id: 403, name: 'Lauf', sport_type: 'Run', distance: 8000, moving_time: 2400, start_date: '2026-08-11T08:00:00Z' }]);
   const dir = ordner();
   /* eigene Strava-App: erfundene Kennung im eigenen Datenordner */
   fs.writeFileSync(path.join(dir, 'daten', 'strava.json'), JSON.stringify({ clientId: 'test-id', clientSecret: 'test-geheim' }));
@@ -614,6 +615,11 @@ test('Strava mit eigener App: Draußen-Fahrten werden übernommen, mit und ohne 
   /* aber jede lässt sich als Strecke anlegen */
   await buehne.click('nav button[data-s=fahrten]');
   await expect(buehne.locator('.fh')).toHaveCount(2);
+  /* der Weg aus Strava wird gemerkt und steht als Karte in der Fahrt; ohne Weg keine Karte */
+  await expect.poll(() => { try { return Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'daten', 'strava-wege.json'), 'utf8'))); } catch { return []; } }).toContain('401');
+  await buehne.locator('.fh', { hasText: 'Ausfahrt ohne Watt' }).locator('b').click(); await expect(buehne.locator('#fdName')).toHaveText('Ausfahrt ohne Watt'); await expect(buehne.locator('#fdKarte')).toBeVisible();
+  await buehne.locator('.fh', { hasText: 'Mit Wattmesser' }).locator('b').click(); await expect(buehne.locator('#fdName')).toHaveText('Mit Wattmesser'); await expect(buehne.locator('#fdKarte')).toBeHidden();
+  await buehne.keyboard.press('Escape');
   await buehne.locator('.fh', { hasText: 'Mit Wattmesser' }).locator('button:not(.lo)').click();
   await expect(buehne.locator('.fh', { hasText: 'Mit Wattmesser' }).locator('button:not(.lo)')).toHaveText('ist Strecke', { timeout: 10_000 });
   await expect.poll(() => fs.existsSync(path.join(dir, 'daten', 'strecken', 'sr402.json'))).toBe(true);
@@ -883,38 +889,43 @@ test('Startseite: letzte Fahrt und eigene Zahlen, FTP zieht von selbst nach, Pro
 });
 
 /* ---------- Fahrt ansehen ---------- */
-test('Fahrten: ein Klick zeigt die Zahlen der Fahrt und dahinter ihre Welt, auch ohne eigene Strecke', async () => {
+test('Fahrten: ein Klick zeigt Karte und Zahlen der Fahrt; die Welt dahinter baut sich nur bei einer anderen Runde neu', async () => {
   const dir = ordner(), n = 1300, fd = path.join(dir, 'daten', 'fahrten');
   fs.mkdirSync(fd, { recursive: true });
   const fahrt = (id, tage, mehr) => fs.writeFileSync(path.join(fd, id + '.json'), JSON.stringify({ id, start: new Date(Date.now() - tage * 864e5).toISOString(), name: 'Testrunde', p: Array(n).fill(180), hr: Array(n).fill(140), cad: Array(n).fill(88), spd: null,
     dist: Array.from({ length: n }, (_, i) => (i + 1) * 8), alt: Array.from({ length: n }, (_, i) => 200 + 30 * Math.sin(i / 200)), route: 'Testrunde', routeId: 'test-kurz', gain: 45, trainer: true, ftp: 200, weight: 75, app: 'neu', ...mehr }));
   fahrt('r1', 3, {});
-  /* eine freie Fahrt ohne Strecke: ihre Welt wird aus Höhe über Strecke erzeugt */
+  /* eine freie Fahrt ohne Strecke: Zahlen und Profil, aber keine Karte */
   fahrt('r2', 1, { name: 'Freie Fahrt', route: null, routeId: null });
   const { app, buehne, probleme } = await starte(dir);
-  const welt = () => buehne.evaluate(() => window.__wb.weltVon);
+  const welt = () => buehne.evaluate(() => window.__wb.weltVon), vorher = await welt(); expect(vorher).toMatch(/^test-kurz\|/);
   await buehne.click('nav button[data-s=fahrten]');
-  await expect(buehne.locator('.fh')).toHaveCount(2); await expect(buehne.locator('#fhDetail')).toBeHidden(); expect(await welt()).toBe('r');
+  await expect(buehne.locator('.fh')).toHaveCount(2); await expect(buehne.locator('#fhDetail')).toBeHidden();
   await buehne.locator('.fh', { hasText: 'Freie Fahrt' }).locator('b').click();
   await expect(buehne.locator('#fhDetail')).toBeVisible(); await expect(buehne.locator('#fdName')).toHaveText('Freie Fahrt'); await expect(buehne.locator('#fdL')).toContainText('Rolle');
   const zahl = k => buehne.locator(`#fhDetail [data-k=${k}]`);
   await expect(zahl('zeit')).toHaveText('21:40'); await expect(zahl('watt')).toHaveText('180'); await expect(zahl('anteil')).toHaveText('90'); await expect(zahl('b1200')).toHaveText('180 W');
   await expect(zahl('hrMax')).toHaveText('140'); await expect(zahl('cad')).toHaveText('88'); await expect(zahl('kj')).toHaveText('234');
-  /* der Bildschirm wird beim Wechsel nicht schwarz */
-  expect(await buehne.evaluate(() => document.getElementById('flash').classList.contains('on'))).toBe(false);
-  await expect.poll(welt).toBe('fr2');
-  /* die andere Fahrt liegt auf einer Strecke: deren Welt */
+  await expect(buehne.locator('#fdKarte')).toBeHidden(); await expect(buehne.locator('#fdHoehe')).toBeVisible(); await expect(buehne.locator('#fdWeit')).toHaveText('');
+  /* die andere Fahrt liegt auf einer Strecke: die ganze Runde als Karte, dazu, wie weit es ging */
   await buehne.locator('.fh', { hasText: 'Testrunde' }).locator('b').click();
-  await expect(buehne.locator('#fdName')).toHaveText('Testrunde'); await expect.poll(welt).toBe('fr1');
+  await expect(buehne.locator('#fdName')).toHaveText('Testrunde'); await expect(buehne.locator('#fdKarte')).toBeVisible(); await expect(buehne.locator('#fdWeit')).toHaveText(/Runden$|von .* km$/);
+  await expect(buehne.locator('.fh.on')).toHaveCount(1); await expect(buehne.locator('.fh.on b')).toHaveText('Testrunde');
+  const gemalt = () => buehne.evaluate(() => { const c = document.getElementById('fdKarte'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((x, i) => i % 4 === 3 && x > 200); }); expect(await gemalt()).toBe(true);
   /* kleines Fenster: Liste und Zahlen nebeneinander, nichts ragt hinaus */
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('buehne')).setSize(960, 600));
   await warte(900);
   expect(await buehne.evaluate(() => { const a = document.querySelector('#fahrten .sicht').getBoundingClientRect(), b = document.getElementById('fhDetail').getBoundingClientRect(); return a.right <= b.left && b.right <= innerWidth && b.bottom <= innerHeight && a.left >= 0; })).toBe(true);
-  /* Esc schließt die Ansicht, die Welt der Lobby kommt zurück; Losfahren geht danach wie immer */
+  /* Esc schließt die Ansicht; Losfahren geht danach wie immer. Beim Ansehen blieb dieselbe Welt stehen, ohne Überblendung */
   await buehne.keyboard.press('Escape');
-  await expect(buehne.locator('#fhDetail')).toBeHidden(); await expect.poll(welt).toBe('r'); await expect(buehne.locator('.fh button.lo')).toHaveCount(2);
-  await buehne.locator('.fh').first().locator('b').click(); await expect.poll(welt).toMatch(/^fr/);
-  await buehne.click('nav button[data-s=lobby]'); await expect.poll(welt).toBe('r');
+  await expect(buehne.locator('#fhDetail')).toBeHidden(); await expect(buehne.locator('.fh button.lo')).toHaveCount(2);
+  await buehne.locator('.fh').first().locator('b').click(); await expect(buehne.locator('#fhDetail')).toBeVisible();
+  await buehne.click('nav button[data-s=lobby]'); expect(await welt()).toBe(vorher); await expect(buehne.locator('body')).not.toHaveClass(/wechsel/);
+  /* Gegenrichtung ist eine andere Welt: kurz weich, nie schwarz, und kein Stoff wird dafür neu übersetzt */
+  const programme = () => buehne.evaluate(() => window.__wb.welt.programme), vorP = await programme();
+  await buehne.click('#oRev'); await expect(buehne.locator('body')).toHaveClass(/wechsel/); expect(await buehne.evaluate(() => document.getElementById('flash').classList.contains('on'))).toBe(false);
+  await expect.poll(welt).toMatch(/^test-kurz umgekehrt\|/); await expect(buehne.locator('body')).not.toHaveClass(/wechsel/); expect(await programme()).toBe(vorP);
+  await buehne.click('#oRev'); await expect.poll(welt).toBe(vorher); await expect(buehne.locator('body')).not.toHaveClass(/wechsel/);
   await buehne.click('#start');
   await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 10_000 });
   expect(probleme).toEqual([]);

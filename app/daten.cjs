@@ -110,6 +110,9 @@ function createDaten(dir) {
     werteSpeichern: w => { schreib(path.join(dir, 'werte.json'), w); melde(); },
     geraete: () => lies(path.join(dir, 'geraete.json'), {}),
     geraeteSpeichern: g => schreib(path.join(dir, 'geraete.json'), g),
+    /* Wege der Fahrten aus Strava, gepackt wie dort (Strava-ID → Polyline); nur für die Karten, bleibt auf diesem Gerät */
+    wege: () => lies(path.join(dir, 'strava-wege.json'), null),
+    wegeSpeichern: w => { schreib(path.join(dir, 'strava-wege.json'), w); melde(); },
     journalStart, journalZeile, journalEnde, journalLesen, journalRetten
   };
 }

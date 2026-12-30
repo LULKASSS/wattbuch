@@ -21,12 +21,21 @@ export function landschaft(id: string, hmJeKm: number, relief: number): Landscha
   return { form, hoch: HOCH[form] * z.r(.85, 1.2) + relief * .35, ab, voll, seite: z.r(0, 2 * Math.PI), ton: Math.min(3, Math.floor(z.rnd() * 4)), tag: [60, 420, 640][Math.min(2, Math.floor(z.rnd() * 3))], saat: Math.floor(z.r(0, 900)) };
 }
 
+/* Ein Gipfel je Feld des Rasters: Mitte, Radius und Höhe hängen nur am Feld, darum einmal gerechnet und gemerkt (null = keiner) */
+interface Gipfel { x: number; z: number; r: number; w: number }
+let gSaat = NaN, gMasche = NaN; const gMerk = new Map<number, Gipfel | null>();
+function gipfelIn(a: number, b: number, saat: number, masche: number, r0: number, r1: number, dicht: number): Gipfel | null {
+  if (saat !== gSaat || masche !== gMasche) { gMerk.clear(); gSaat = saat; gMasche = masche; }
+  const q = (a + 32768) * 65536 + b + 32768; let g = gMerk.get(q); if (g !== undefined) return g;
+  g = hash(a + saat, b * 1.7) > dicht ? null : { w: hash(a * 2.3, b + saat), r: r0 + (r1 - r0) * hash(a + 5.1, b + saat * 1.3), x: (a + .2 + .6 * hash(a + saat * .7, b + 9)) * masche, z: (b + .2 + .6 * hash(a + 3, b + saat * .9)) * masche };
+  gMerk.set(q, g); return g;
+}
 /* Einzelne Gipfel auf einem Raster: der höchste an dieser Stelle; f = Höhe aus dem Abstand (0 Mitte … 1 Fuß) */
 function gipfel(x: number, z: number, saat: number, masche: number, r0: number, r1: number, dicht: number, f: (u: number, w: number) => number) {
   const i = Math.floor(x / masche), j = Math.floor(z / masche); let h = 0;
   for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) {
-    if (hash(a + saat, b * 1.7) > dicht) continue; const w = hash(a * 2.3, b + saat), r = r0 + (r1 - r0) * hash(a + 5.1, b + saat * 1.3);
-    const u = Math.hypot(x - (a + .2 + .6 * hash(a + saat * .7, b + 9)) * masche, z - (b + .2 + .6 * hash(a + 3, b + saat * .9)) * masche) / r; if (u < 1) h = Math.max(h, f(u, w));
+    const g = gipfelIn(a, b, saat, masche, r0, r1, dicht); if (!g) continue;
+    const u = Math.hypot(x - g.x, z - g.z) / g.r; if (u < 1) h = Math.max(h, f(u, g.w));
   }
   return h;
 }

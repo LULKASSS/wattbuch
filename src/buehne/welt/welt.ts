@@ -14,12 +14,12 @@ import { Leben } from './leben';
 import { Vorraete, WEISS, dinge, lage } from './dinge';
 import { Guete } from './guete';
 import { fuchs, ich, geist, type Figur } from './fahrer';
-import { U, himmelStoff, setzeZeit, tageslicht } from './stoff';
+import { U, alleStoffe, himmelStoff, setzeZeit, tageslicht } from './stoff';
 import { lerp, rng, smooth } from './rauschen';
 
 export type Akt = 'lobby' | 'count' | 'ride' | 'done';
-/* zeit = Sekunden der Fahrt (für die Tageszeit), gut = tritt gerade im Ziel */
-export interface Bild { akt: Akt; s: number; v: number; cad: number | null; grade: number; gs: number | null; gv: number; pause: boolean; zeit: number; gut: boolean; maus: [number, number] }
+/* zeit = Sekunden der Fahrt (für die Tageszeit) */
+export interface Bild { akt: Akt; s: number; v: number; cad: number | null; grade: number; gs: number | null; gv: number; pause: boolean; zeit: number; maus: [number, number] }
 
 const SPUR = 2.1, clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ease = (t: number) => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -30,6 +30,7 @@ export class Welt {
   readonly guete = new Guete();
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(38, 1, .5, 9000);
+  private bleibt = alleStoffe();
   private himmel: THREE.Mesh; private wolken: Vorraete | null = null; private wolke: Wolke[] = [];
   private land = new THREE.Group();   // alles, was zur Strecke gehört
   /* Sprünge in der Welt (Ende der Vorschau, Start weit weg) gehen durch die weiche Überblendung der Bühne */
@@ -61,13 +62,19 @@ export class Welt {
     wg.setAttribute('position', new THREE.BufferAttribute(this.wp, 3));
     this.wind = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
     this.wind.frustumCulled = false; this.wind.renderOrder = 6; this.camera.add(this.wind);
-    setzeZeit(0, 0, 0, 0); this.groesse();
+    setzeZeit(0, 0, 0, 0); this.groesse(); r.compileAsync(this.bleibt, this.camera).catch(() => {});
   }
 
   groesse() {
     const c = this.renderer.domElement; this.w = c.clientWidth || innerWidth; this.h = c.clientHeight || innerHeight;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.guete.jetzt.pixel));
     this.renderer.setSize(this.w, this.h, false); this.camera.aspect = this.w / this.h; this.camera.updateProjectionMatrix();
+  }
+
+  /* Das jetzige Bild klein und weich, für die Überblendung beim Wechsel der Welt */
+  abbild(cv: HTMLCanvasElement) {
+    const c = cv.getContext('2d'); if (!c || !this.k || this.tot) return;
+    this.renderer.render(this.scene, this.camera); c.filter = 'blur(5px)'; c.drawImage(this.renderer.domElement, -12, -8, cv.width + 24, cv.height + 16);
   }
 
   /* Neue Runde: Welt aus ihrer Strecke bauen */
@@ -126,7 +133,7 @@ export class Welt {
     if (!this.k || !this.gel || !this.str || this.tot) return;
     const k = this.k; this.uhr += dt;
     if (this.guete.bild(dt)) this.groesse();
-    const G = this.guete.jetzt, lobby = b.akt === 'lobby', land = this.land_!;
+    const G = this.guete.jetzt, lobby = b.akt === 'lobby', land = this.land_!, neu = this.uhr - this.neuSeit < .4;   // neu: noch hinter der weichen Überblendung, da darf mehr je Bild entstehen
     if (b.akt === 'count' && this.aktVor !== 'count') {
       this.sturz = 0; this.oP.copy(this.camP); this.oL.copy(this.camL);
       /* Ist die Vorschau weit weg vom Start, erst weich dorthin wechseln, dann hinunter */
@@ -166,20 +173,20 @@ export class Welt {
 
     /* Die Strecke leuchtet in der Vorschau, damit man sieht, wo es langgeht */
     this.str.leuchte(9, lobby ? .85 : b.akt === 'count' ? .85 * (1 - smooth(.35, .8, this.sturz)) : 0, .0042);
-    this.gel.update(this.camP, G.K, lobby || b.akt === 'count' ? 9000 : G.sicht * 1.5, dt, b.akt === 'ride' ? 2.5 : 8);
+    this.gel.update(this.camP, G.K, lobby || b.akt === 'count' ? 9000 : G.sicht * 1.5, dt, b.akt === 'ride' ? 2.5 : neu ? 8 : 3);
 
     this.me.group.visible = draussen; this.rivale.group.visible = draussen && b.gs != null && b.akt !== 'count';
     const bau = this.bau, leben = this.leben, o = ort(k, s), auf = smooth(0, 1.1, this.uhr - this.neuSeit);   // eine neue Welt wächst aus dem Boden
     if (bau) {
       const dx = this.camL.x - this.camP.x, dz = this.camL.z - this.camP.z, d = Math.hypot(dx, dz) || 1, oben = lobby || b.akt === 'count' && this.sturz < .6; bau.gross = auf;
-      bau.update(o.p[0], o.p[2], oben ? [dx / d, dz / d] : [o.t[0], o.t[2]], G, true, b.akt === 'ride' ? 2 : 5, oben ? 330 : 45);
+      bau.update(o.p[0], o.p[2], oben ? [dx / d, dz / d] : [o.t[0], o.t[2]], G, true, b.akt === 'ride' || !neu ? 2 : 5, oben ? 330 : 45);
     }
     if (draussen) {
       const lauf = b.akt === 'ride' && !b.pause ? dt : 0, blick = leben ? leben.blick(s) : 0, sf = b.akt === 'count' ? 0 : s;
       this.stelleFigur(this.me, sf, SPUR, lauf, b.akt === 'done' ? 0 : b.v, b.cad, b.grade, blick);
       const gs = this.rivale.group.visible ? Math.min(b.gs!, k.len) : null; if (gs != null) this.stelleFigur(this.rivale, gs, SPUR - 1.25, lauf, b.gv, null, 0);
     }
-    if (leben) { leben.gross = auf; leben.beginne(); leben.bild(b.pause ? 0 : dt, { s, v: b.akt === 'ride' ? b.v : 0, faehrt: b.akt === 'ride' && !b.pause, gut: b.gut, nacht: l.nacht, dunkel: this.dunkel }); if (draussen) leben.fahrer(b.akt === 'count' ? 0 : s, SPUR - leben.schlenker(s), l.nacht, this.dunkel); leben.fertig(); }
+    if (leben) { leben.gross = auf; leben.beginne(); leben.bild(b.pause ? 0 : dt, { s, v: b.akt === 'ride' ? b.v : 0, faehrt: b.akt === 'ride' && !b.pause, nacht: l.nacht, dunkel: this.dunkel }); if (draussen) leben.fahrer(b.akt === 'count' ? 0 : s, SPUR - leben.schlenker(s), l.nacht, this.dunkel); leben.fertig(); }
 
     const wm = this.wind.material as THREE.LineBasicMaterial; wm.opacity = lerp(wm.opacity, windO, 1 - Math.exp(-dt * 3)); this.wind.visible = wm.opacity > .01;
     if (this.wind.visible) { const L = .3 + b.v * .13; for (let i = 0; i < this.ws.length; i++) { const q = this.ws[i]; q[2] += (b.pause ? 0 : b.v) * dt * 2.6; if (q[2] > 2) q[2] -= 70; this.wp.set([q[0], q[1], q[2], q[0], q[1], q[2] - L], i * 6); } this.wind.geometry.attributes.position.needsUpdate = true; }
@@ -187,5 +194,5 @@ export class Welt {
     this.renderer.render(this.scene, cam);
   }
   /* Zahlen für Tests und die Leistungsprüfung */
-  get stand() { const i = this.renderer.info; return { stufe: this.guete.stufe, bildzeit: this.guete.bildzeit, kacheln: this.gel ? this.gel.kacheln : 0, dinge: this.bau ? this.bau.dichte : 0, geometrien: i.memory.geometries, dreiecke: i.render.triangles, aufrufe: i.render.calls }; }
+  get stand() { const i = this.renderer.info; return { stufe: this.guete.stufe, bildzeit: this.guete.bildzeit, kacheln: this.gel ? this.gel.kacheln : 0, dinge: this.bau ? this.bau.dichte : 0, geometrien: i.memory.geometries, programme: i.programs?.length ?? 0, dreiecke: i.render.triangles, aufrufe: i.render.calls }; }
 }
