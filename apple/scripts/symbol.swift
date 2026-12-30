@@ -1,132 +1,69 @@
-/* Zeichnet das App-Symbol und das Top-Shelf-Bild für Apple TV und iPhone in den Asset-Katalog.
-   Aufruf: swift apple/scripts/symbol.swift   (aus dem Repo-Ordner)
-   Ebenen wie am Mac: Himmel mit Abendlicht (hinten), kantiges rotes Gelände (Mitte), Höhenprofil in Bernstein (vorn).
-   Das Profil ist erfunden, keine echte Strecke. */
-import Foundation
-import CoreGraphics
-import simd
-import CoreText
+/* Setzt das App-Symbol und das Top-Shelf-Bild zusammen: Himmel mit Wolke (hinten), Hügel (Mitte), Fuchs auf dem Rad (vorn).
+   Aufruf aus dem Repo-Ordner: swift apple/scripts/symbol.swift
+   Schreibt den Asset-Katalog für iPhone und Apple TV und build/icon.icns, build/icon.ico für Mac und Windows.
+   Die vier Bilder in apple/scripts/symbol/ kommen aus Higgsfield (30.12.2026, von Lukas gewählt: „Hügel“). */
+import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
-let wurzel = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "apple/Wattbuch/Assets.xcassets")
-CTFontManagerRegisterFontURLs([URL(fileURLWithPath: "entwurf/sora.woff2")] as CFArray, .process, true, nil)
-
-func farbe(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
-  CGColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: a)
-}
-func mische(_ a: UInt32, _ b: UInt32, _ t: Double) -> CGColor {
-  func k(_ x: UInt32, _ s: UInt32) -> Double { Double((x >> s) & 255) / 255 }
-  let t = min(1, max(0, t))
-  return CGColor(srgbRed: k(a, 16) + (k(b, 16) - k(a, 16)) * t, green: k(a, 8) + (k(b, 8) - k(a, 8)) * t, blue: k(a, 0) + (k(b, 0) - k(a, 0)) * t, alpha: 1)
-}
-/* feste Zufallsfolge: jedes Mal dasselbe Bild */
-struct Wuerfel { var s: UInt64; mutating func zahl() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 33) / Double(1 << 31) } }
-
-/* Höhe des Geländes (0 = unten, 1 = oben) an der Stelle x in 0…1, für eine Reihe r (0 = hinten) */
-func gelaende(_ x: Double, _ r: Double) -> Double {
-  let a = 0.5 + 0.18 * sin(x * 5.1 + r * 2.3) + 0.12 * sin(x * 11.7 + r * 5.9 + 1.3) + 0.06 * sin(x * 23.0 + r * 3.1)
-  return a
-}
-/* das Profil: lockeres Rollen, dann ein Anstieg zur Kuppe und eine Abfahrt */
-func profil(_ x: Double) -> Double {
-  let berg = exp(-pow((x - 0.66) / 0.16, 2)) * 0.62
-  return 0.16 + berg + 0.05 * sin(x * 19) + 0.035 * sin(x * 41 + 0.7) + 0.08 * x
+let wurzel = URL(fileURLWithPath: "apple/Wattbuch/Assets.xcassets"), quelle = URL(fileURLWithPath: "apple/scripts/symbol"), RGB = CGColorSpace(name: CGColorSpace.sRGB)!
+func lade(_ n: String) -> CGImage { CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(quelle.appendingPathComponent(n) as CFURL, nil)!, 0, nil)! }
+let fuchs = lade("fuchs.png"), huegel = lade("huegel.png"), himmel = lade("himmel.jpg"), wolke = lade("wolke.png")
+func farbe(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor { CGColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: a) }
+func blatt(_ b: Int, _ h: Int, dicht: Bool = false) -> CGContext {
+  let c = CGContext(data: nil, width: b, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: RGB, bitmapInfo: (dicht ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)!
+  c.interpolationQuality = .high; return c
 }
 
-enum Ebene { case hinten, mitte, vorn, alles }
+/* Oberkante des Hügels je Spalte, von oben gemessen, in Anteilen der Bildbreite */
+let kante: [CGFloat] = {
+  let b = 600, h = b * huegel.height / huegel.width, c = blatt(b, h); c.draw(huegel, in: CGRect(x: 0, y: 0, width: b, height: h))
+  let d = c.data!.assumingMemoryBound(to: UInt8.self), z = c.bytesPerRow
+  return (0..<b).map { x in CGFloat((0..<h).first { d[$0 * z + x * 4 + 3] > 128 } ?? h) / CGFloat(b) }
+}()
+/* wo die Räder im Bild des Fuchses stehen (Anteile, von oben) */
+let RAD_H = CGPoint(x: 0.287, y: 0.972), RAD_V = CGPoint(x: 0.735, y: 0.884)
 
-func zeichne(_ b: Int, _ h: Int, _ ebene: Ebene, schrift: Bool = false) -> CGImage {
-  let W = CGFloat(b), H = CGFloat(h)
-  let ctx = CGContext(data: nil, width: b, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-  ctx.translateBy(x: 0, y: H); ctx.scaleBy(x: 1, y: -1)   // y nach unten wie am Bildschirm
-  let horizont = H * 0.5
-  if ebene == .hinten || ebene == .alles {
-    /* Himmel: oben tiefes Weinrot, am Horizont glühendes Orange */
-    let g = CGGradient(colorsSpace: nil, colors: [farbe(0x2a0f22), farbe(0x6b2230), farbe(0xc2552a), farbe(0xe98a3c)] as CFArray, locations: [0, 0.35, 0.8, 1])!
-    ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: horizont + H * 0.06), options: [.drawsAfterEndLocation])
-    /* Sonne als weiches Leuchten */
-    let sonne = CGGradient(colorsSpace: nil, colors: [farbe(0xffe2b0, 0.85), farbe(0xffb347, 0.35), farbe(0xffb347, 0)] as CFArray, locations: [0, 0.25, 1])!
-    ctx.drawRadialGradient(sonne, startCenter: CGPoint(x: W * 0.68, y: horizont - H * 0.02), startRadius: 0, endCenter: CGPoint(x: W * 0.68, y: horizont - H * 0.02), endRadius: H * 0.55, options: [])
-    /* Sterne oben */
-    var w = Wuerfel(s: 7)
-    for _ in 0..<Int(W * H / 2600) {
-      let x = w.zahl() * W, y = w.zahl() * horizont * 0.55, r = 0.6 + w.zahl() * 1.3 * (H / 480)
-      ctx.setFillColor(farbe(0xfff2dd, 0.25 + w.zahl() * 0.5)); ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
-    }
-    /* ferne Bergkette im Dunst */
-    ctx.beginPath(); ctx.move(to: CGPoint(x: 0, y: H))
-    for i in 0...160 { let x = Double(i) / 160; ctx.addLine(to: CGPoint(x: CGFloat(x) * W, y: horizont - CGFloat(gelaende(x, 0) - 0.3) * H * 0.16)) }
-    ctx.addLine(to: CGPoint(x: W, y: H)); ctx.closePath()
-    ctx.setFillColor(farbe(0x9a4a63)); ctx.fillPath()
+/* Aufbau eines Bildes: Kante des Fuchs-Quadrats und seine linke obere Ecke, Breite des Hügels, Wolken (Mitte, Breite), alles in Anteilen der Höhe */
+struct Aufbau { var fuchs: CGFloat, ecke: CGPoint, huegel: CGFloat, wolken: [(CGPoint, CGFloat)] }
+enum Ebene { case hinten, mitte, vorn }
+
+func zeichne(_ b: Int, _ h: Int, _ ebene: Ebene, _ a: Aufbau) -> CGImage {
+  let W = CGFloat(b), H = CGFloat(h), c = blatt(b, h, dicht: ebene == .hinten)
+  func male(_ i: CGImage, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) { let hh = w * CGFloat(i.height) / CGFloat(i.width); c.draw(i, in: CGRect(x: x, y: H - y - hh, width: w, height: hh)) }
+  let s = a.fuchs * H, e = CGPoint(x: a.ecke.x * H, y: a.ecke.y * H)
+  let r1 = CGPoint(x: e.x + RAD_H.x * s, y: e.y + RAD_H.y * s), r2 = CGPoint(x: e.x + RAD_V.x * s, y: e.y + RAD_V.y * s)
+  switch ebene {
+  case .hinten:
+    let k = max(W / CGFloat(himmel.width), H / CGFloat(himmel.height)), bb = CGFloat(himmel.width) * k; male(himmel, W - bb, 0, bb)
+    for (m, w) in a.wolken { let w = w * H; male(wolke, m.x * H - w / 2, m.y * H - w / 2, w) }
+  case .mitte:
+    /* die Stelle des Hügels suchen, deren Hang zu den Rädern passt */
+    let hb = a.huegel * H, n = CGFloat(kante.count), weite = (r2.x - r1.x) / hb, fall = (r1.y - r2.y) / hb
+    func y(_ x: CGFloat) -> CGFloat { kante[min(kante.count - 1, max(0, Int(x * n)))] }
+    let x0 = stride(from: CGFloat(0.02), to: 0.98 - weite, by: 0.002).min { abs(y($0) - y($0 + weite) - fall) < abs(y($1) - y($1 + weite) - fall) }!
+    let links = r1.x - x0 * hb, oben = r1.y - y(x0) * hb - H * 0.006
+    male(huegel, links, oben, hb)
+    /* reicht das Bild nicht bis unten, geht seine letzte Zeile weiter */
+    let unten = oben + hb * CGFloat(huegel.height) / CGFloat(huegel.width)
+    if unten < H, let z = huegel.cropping(to: CGRect(x: 0, y: huegel.height - 2, width: huegel.width, height: 2)) { c.draw(z, in: CGRect(x: links, y: 0, width: hb, height: H - unten + 1)) }
+    /* Schatten der Räder, nur auf dem Hügel */
+    c.saveGState(); c.setBlendMode(.sourceAtop); c.translateBy(x: (r1.x + r2.x) / 2 - s * 0.05, y: H - (r1.y + r2.y) / 2 - s * 0.03); c.rotate(by: atan2(r1.y - r2.y, r2.x - r1.x)); c.scaleBy(x: 1, y: 0.13)
+    c.drawRadialGradient(CGGradient(colorsSpace: RGB, colors: [farbe(0x1C3B16, 0.62), farbe(0x1C3B16, 0.34), farbe(0x1C3B16, 0)] as CFArray, locations: [0, 0.55, 1])!, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: s * 0.44, options: [])
+    c.restoreGState()
+  case .vorn: male(fuchs, e.x, e.y, s)
   }
-  if ebene == .mitte || ebene == .alles {
-    /* kantiges Gelände wie in der Welt: Gitter mit Höhen, jedes Dreieck bekommt sein Licht aus der echten Neigung
-       (Sonne von hinten rechts), nach hinten versinkt es im warmen Dunst */
-    let spalten = 30, reihen = 12
-    var w = Wuerfel(s: 3)
-    var p = [[(CGPoint, SIMD3<Double>)]](repeating: [], count: reihen + 1)
-    for r in 0...reihen {
-      let t = Double(r) / Double(reihen), z = 1 - t, yBasis = horizont + H * 0.01 + CGFloat(pow(t, 1.6)) * H * 0.62
-      for c in -1...(spalten + 1) {
-        let x = (Double(c) + (r % 2 == 0 ? 0 : 0.5)) / Double(spalten) + (w.zahl() - 0.5) * 0.4 / Double(spalten)
-        let hoehe = gelaende(x * 1.3, z * 4) * (0.5 + 0.5 * t) + (w.zahl() - 0.5) * 0.12
-        let y = yBasis - CGFloat(hoehe) * H * (0.05 + 0.2 * CGFloat(t))
-        p[r].append((CGPoint(x: CGFloat(x) * W, y: y), SIMD3(x * 6, hoehe * 1.1, z * 4)))
-      }
-    }
-    let sonne = simd_normalize(SIMD3<Double>(0.55, 0.62, 0.55))
-    for r in 0..<reihen {
-      let t = Double(r) / Double(reihen)
-      for c in 0..<(p[r].count - 1) {
-        let a = p[r][c], b2 = p[r][c + 1], c2 = p[r + 1][c + 1], d = p[r + 1][c]
-        for tri in [[a, b2, c2], [a, c2, d]] {
-          var n = simd_normalize(simd_cross(tri[1].1 - tri[0].1, tri[2].1 - tri[0].1)); if n.y < 0 { n = -n }
-          let licht = min(1, max(0, simd_dot(n, sonne))) , l = 0.18 + 0.95 * pow(licht, 1.4)
-          var c3 = l < 0.5 ? mische(0x1e0a1e, 0x8c2a3c, l * 2) : mische(0x8c2a3c, 0xf08a72, (l - 0.5) * 2)
-          c3 = mische2(c3, farbe(0xb4566a), (1 - t) * 0.6)
-          ctx.setFillColor(c3); ctx.setStrokeColor(c3); ctx.setLineWidth(1)
-          ctx.beginPath(); ctx.move(to: tri[0].0); ctx.addLine(to: tri[1].0); ctx.addLine(to: tri[2].0); ctx.closePath(); ctx.drawPath(using: .fillStroke)
-        }
-      }
-    }
-    /* unten abdunkeln, damit das Profil davor leuchtet */
-    let g = CGGradient(colorsSpace: nil, colors: [farbe(0x140a1c, 0), farbe(0x140a1c, 0.65)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: H * 0.62), end: CGPoint(x: 0, y: H), options: [])
-  }
-  if ebene == .vorn || ebene == .alles {
-    /* Höhenprofil: Fläche mit warmem Verlauf, Linie in Bernstein mit Leuchten, ein Punkt als Fahrer */
-    let x0 = W * (schrift ? 0.40 : 0.1), x1 = W * 0.9, unten = H * 0.86, hoch = H * (schrift ? 0.5 : 0.44)
-    func pt(_ x: Double) -> CGPoint { CGPoint(x: x0 + CGFloat(x) * (x1 - x0), y: unten - CGFloat(profil(x)) * hoch) }
-    let linie = CGMutablePath(); linie.move(to: pt(0)); for i in 1...240 { linie.addLine(to: pt(Double(i) / 240)) }
-    let flaeche = CGMutablePath(); flaeche.addPath(linie); flaeche.addLine(to: CGPoint(x: x1, y: unten)); flaeche.addLine(to: CGPoint(x: x0, y: unten)); flaeche.closeSubpath()
-    ctx.saveGState(); ctx.addPath(flaeche); ctx.clip()
-    let g = CGGradient(colorsSpace: nil, colors: [farbe(0xffb347, 0.4), farbe(0xffb347, 0)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: unten - hoch * 0.75), end: CGPoint(x: 0, y: unten), options: [])
-    ctx.restoreGState()
-    let staerke = H / 480
-    ctx.setLineCap(.round); ctx.setLineJoin(.round)
-    ctx.saveGState(); ctx.setShadow(offset: .zero, blur: 22 * staerke, color: farbe(0xffb347, 0.9))
-    ctx.addPath(linie); ctx.setStrokeColor(farbe(0xffc46b)); ctx.setLineWidth(9 * staerke); ctx.strokePath(); ctx.restoreGState()
-    ctx.addPath(linie); ctx.setStrokeColor(farbe(0xffe2b0)); ctx.setLineWidth(3.5 * staerke); ctx.strokePath()
-    let f = pt(0.42), r = 13 * staerke
-    ctx.saveGState(); ctx.setShadow(offset: .zero, blur: 26 * staerke, color: farbe(0xffffff, 0.9))
-    ctx.setFillColor(farbe(0xfff6ea)); ctx.fillEllipse(in: CGRect(x: f.x - r, y: f.y - r, width: 2 * r, height: 2 * r)); ctx.restoreGState()
-  }
-  if schrift {
-    /* Schriftzug fürs Top Shelf, Sora fett */
-    let font = CTFontCreateWithName("Sora-Regular_Bold" as CFString, H * 0.2, nil)
-    let text = NSAttributedString(string: "Wattbuch", attributes: [kCTFontAttributeName as NSAttributedString.Key: font, kCTForegroundColorAttributeName as NSAttributedString.Key: farbe(0xf6efe4), kCTKernAttributeName as NSAttributedString.Key: -H * 0.006])
-    let zeile = CTLineCreateWithAttributedString(text)
-    ctx.saveGState(); ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-    ctx.setShadow(offset: CGSize(width: 0, height: 4 * H / 720), blur: 24 * H / 720, color: farbe(0x000000, 0.45))
-    ctx.textPosition = CGPoint(x: W * 0.07, y: H * 0.62); CTLineDraw(zeile, ctx); ctx.restoreGState()
-  }
-  return ctx.makeImage()!
+  return c.makeImage()!
 }
-func mische2(_ a: CGColor, _ b: CGColor, _ t: Double) -> CGColor {
-  let x = a.components!, y = b.components!, t = CGFloat(t)
-  return CGColor(srgbRed: x[0] + (y[0] - x[0]) * t, green: x[1] + (y[1] - x[1]) * t, blue: x[2] + (y[2] - x[2]) * t, alpha: 1)
+func alles(_ b: Int, _ h: Int, _ a: Aufbau, schrift: CGFloat? = nil) -> CGImage {
+  let c = blatt(b, h, dicht: true), r = CGRect(x: 0, y: 0, width: b, height: h), H = CGFloat(h)
+  for e in [Ebene.hinten, .mitte, .vorn] { c.draw(zeichne(b, h, e, a), in: r) }
+  if let x = schrift {
+    let f = NSFont.systemFont(ofSize: H * 0.17, weight: .bold, width: .expanded)
+    let z = CTLineCreateWithAttributedString(NSAttributedString(string: "Wattbuch", attributes: [.font: f, .foregroundColor: NSColor(cgColor: farbe(0x0B2A3A))!, .kern: -H * 0.005]))
+    c.textPosition = CGPoint(x: x * H, y: H * 0.56); CTLineDraw(z, c)
+  }
+  return c.makeImage()!
 }
 
 func schreib(_ bild: CGImage, _ datei: URL) {
@@ -141,7 +78,11 @@ func json(_ obj: Any, _ datei: URL) {
 let info = ["author": "xcode", "version": 1] as [String: Any]
 json(["info": info], wurzel.appendingPathComponent("Contents.json"))
 
-/* tvOS: Symbol als Bildstapel (Parallaxe), Top Shelf normal und breit */
+let quadrat = Aufbau(fuchs: 0.93, ecke: CGPoint(x: 0.025, y: 0.03), huegel: 1.9, wolken: [(CGPoint(x: 0.86, y: 0.2), 0.27)])
+let fernseher = Aufbau(fuchs: 0.88, ecke: CGPoint(x: 0.38, y: 0.045), huegel: 2.6, wolken: [(CGPoint(x: 1.4, y: 0.24), 0.3), (CGPoint(x: 0.24, y: 0.34), 0.2)])
+func oben(_ breit: CGFloat) -> Aufbau { Aufbau(fuchs: 0.84, ecke: CGPoint(x: breit * 0.62, y: 0.09), huegel: breit * 1.3, wolken: [(CGPoint(x: breit * 0.93, y: 0.26), 0.28), (CGPoint(x: breit * 0.53, y: 0.16), 0.17)]) }
+
+/* tvOS: Symbol als Bildstapel (die Ebenen bewegen sich beim Auswählen), Top Shelf normal und breit */
 let marke = wurzel.appendingPathComponent("App Icon & Top Shelf Image.brandassets")
 json(["info": info, "assets": [
   ["filename": "App Icon - App Store.imagestack", "idiom": "tv", "role": "primary-app-icon", "size": "1280x768"],
@@ -153,30 +94,47 @@ for (stapel, b, h, skalen) in [("App Icon.imagestack", 400, 240, [1, 2]), ("App 
   let s = marke.appendingPathComponent(stapel)
   json(["info": info, "layers": [["filename": "Vorn.imagestacklayer"], ["filename": "Mitte.imagestacklayer"], ["filename": "Hinten.imagestacklayer"]]], s.appendingPathComponent("Contents.json"))
   for (name, ebene) in [("Vorn", Ebene.vorn), ("Mitte", .mitte), ("Hinten", .hinten)] {
-    let l = s.appendingPathComponent("\(name).imagestacklayer")
+    let l = s.appendingPathComponent("\(name).imagestacklayer"), set = l.appendingPathComponent("Content.imageset")
     json(["info": info], l.appendingPathComponent("Contents.json"))
-    let set = l.appendingPathComponent("Content.imageset")
     var bilder: [[String: Any]] = []
     for k in skalen {
       let datei = "\(name.lowercased())\(k == 1 ? "" : "@\(k)x").png"
-      schreib(zeichne(b * k, h * k, ebene), set.appendingPathComponent(datei))
-      bilder.append(["filename": datei, "idiom": "tv", "scale": "\(k)x"])
+      schreib(zeichne(b * k, h * k, ebene, fernseher), set.appendingPathComponent(datei)); bilder.append(["filename": datei, "idiom": "tv", "scale": "\(k)x"])
     }
     json(["info": info, "images": bilder], set.appendingPathComponent("Contents.json"))
   }
 }
 for (name, b, h) in [("Top Shelf Image.imageset", 1920, 720), ("Top Shelf Image Wide.imageset", 2320, 720)] {
-  let set = marke.appendingPathComponent(name)
+  let set = marke.appendingPathComponent(name), breit = CGFloat(b) / CGFloat(h)
   var bilder: [[String: Any]] = []
   for k in [1, 2] {
     let datei = "oben\(k == 1 ? "" : "@\(k)x").png"
-    schreib(zeichne(b * k, h * k, .alles, schrift: true), set.appendingPathComponent(datei))
-    bilder.append(["filename": datei, "idiom": "tv", "scale": "\(k)x"])
+    schreib(alles(b * k, h * k, oben(breit), schrift: breit * 0.075), set.appendingPathComponent(datei)); bilder.append(["filename": datei, "idiom": "tv", "scale": "\(k)x"])
   }
   json(["info": info, "images": bilder], set.appendingPathComponent("Contents.json"))
 }
 /* iPhone und iPad: ein Bild 1024 × 1024, ohne Durchsicht */
-let ios = wurzel.appendingPathComponent("AppIcon.appiconset")
-schreib(zeichne(1024, 1024, .alles), ios.appendingPathComponent("symbol.png"))
+let ios = wurzel.appendingPathComponent("AppIcon.appiconset"), symbol = alles(1024, 1024, quadrat)
+schreib(symbol, ios.appendingPathComponent("symbol.png"))
 json(["info": info, "images": [["filename": "symbol.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"]]], ios.appendingPathComponent("Contents.json"))
-print("fertig:", wurzel.path)
+
+/* Mac: abgerundet mit Rand und Schatten, wie Apple es vorgibt (824 von 1024). Windows: abgerundet bis an den Rand. */
+func rund(_ g: Int, rand: CGFloat, schatten: Bool) -> CGImage {
+  let G = CGFloat(g), c = blatt(g, g), r = CGRect(x: 0, y: 0, width: G, height: G).insetBy(dx: G * rand, dy: G * rand), p = CGPath(roundedRect: r, cornerWidth: r.width * 0.225, cornerHeight: r.width * 0.225, transform: nil)
+  if schatten { c.saveGState(); c.setShadow(offset: CGSize(width: 0, height: -G * 0.01), blur: G * 0.022, color: farbe(0, 0.3)); c.addPath(p); c.setFillColor(farbe(0x9CC9E2)); c.fillPath(); c.restoreGState() }
+  c.addPath(p); c.clip(); c.draw(symbol, in: r); return c.makeImage()!
+}
+let build = URL(fileURLWithPath: "build"), satz = FileManager.default.temporaryDirectory.appendingPathComponent("wattbuch.iconset")
+try? FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
+for g in [16, 32, 128, 256, 512] { for k in [1, 2] { schreib(rund(g * k, rand: 100.0 / 1024, schatten: true), satz.appendingPathComponent("icon_\(g)x\(g)\(k == 1 ? "" : "@2x").png")) } }
+let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil"); p.arguments = ["-c", "icns", satz.path, "-o", build.appendingPathComponent("icon.icns").path]; try! p.run(); p.waitUntilExit()
+try? FileManager.default.removeItem(at: satz)
+/* ICO: Kopf, je Größe ein Eintrag, dann die Bilder als PNG */
+func png(_ i: CGImage) -> Data { let d = NSMutableData(), z = CGImageDestinationCreateWithData(d, UTType.png.identifier as CFString, 1, nil)!; CGImageDestinationAddImage(z, i, nil); CGImageDestinationFinalize(z); return d as Data }
+func klein<T: FixedWidthInteger>(_ x: T) -> Data { withUnsafeBytes(of: x.littleEndian) { Data($0) } }
+let groessen = [16, 24, 32, 48, 64, 128, 256], daten = groessen.map { png(rund($0, rand: 0, schatten: false)) }
+var ico = klein(UInt16(0)) + klein(UInt16(1)) + klein(UInt16(groessen.count)), stelle = 6 + 16 * groessen.count
+for (g, d) in zip(groessen, daten) { ico += Data([UInt8(g % 256), UInt8(g % 256), 0, 0]) + klein(UInt16(1)) + klein(UInt16(32)) + klein(UInt32(d.count)) + klein(UInt32(stelle)); stelle += d.count }
+for d in daten { ico += d }
+try! ico.write(to: build.appendingPathComponent("icon.ico"))
+print("fertig")

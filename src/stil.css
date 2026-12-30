@@ -182,6 +182,9 @@ body:not([data-sicht=start]) #heim *,body:not([data-stage=lobby]) #heim *{pointe
 .tg b{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis}
 .tg small{display:block;font-size:12px;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;min-height:16px}
 .tg.heute{background:var(--mulde)}
+.tg.klick,#saHeuteB{cursor:pointer}
+.tg.klick:hover{background:color-mix(in srgb,var(--mulde) 60%,transparent)}
+.tg.heute.klick:hover{background:var(--mulde)}
 .tg.heute span{color:var(--fg);font-weight:600}
 .tg.frei b{color:var(--fg3);font-weight:400}
 .tg.frei .tb i{background:var(--fg3)}
@@ -379,6 +382,7 @@ body[data-pop] .pp{transform:none}
 .pr span:first-child{text-align:left}
 .pr.klick{cursor:pointer}
 .pr.klick:hover,.pr.on{background:color-mix(in srgb,var(--mulde) 55%,transparent)}
+.pr.w2{grid-template-columns:84px minmax(0,1fr)}
 .pr.w7{grid-template-columns:84px minmax(0,1fr) 84px 70px 70px 76px 56px}
 
 /* ---------- Countdown ---------- */

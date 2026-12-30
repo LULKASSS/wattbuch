@@ -130,7 +130,7 @@ private struct Fernsaison: View {
       Fernkachel {
         VStack(alignment: .leading, spacing: 20) {
           Fernzahl(schild: "Woche \(p.woche.nr) von \(p.wochen)", zahl: "\(p.fahrtenIst) von \(p.fahrtenSoll)", unter: "\(fmt(p.ist)) von \(fmt(p.soll)) Punkten", farbe: p.fahrtenIst >= p.fahrtenSoll ? Ton.gut : Ton.fg, pt: 54)
-          Fernsaeulen(saeulen: woche.map { t in .init(name: String(tagText(t.tag, "EEEEEE").prefix(2)), wert: t.art == .frei && !t.gefahren ? 0 : t.minuten, zahl: t.minuten > 0 && (t.gefahren || t.art != .frei) ? fmt(t.minuten) : " ", hell: t.heute, farbe: t.gefahren ? Ton.gut : nil) }, breite: 34)
+          Fernsaeulen(saeulen: woche.map { t in .init(name: String(tagText(t.tag, "EEEEEE").prefix(2)), wert: t.art == .frei && !t.gefahren ? 0 : t.minuten, zahl: t.minuten > 0 && (t.gefahren || t.art != .frei) ? "\(fmt(t.minuten)) min" : " ", hell: t.heute, farbe: t.gefahren ? Ton.gut : nil) }, breite: 34)
         }
       }
     }

@@ -13,7 +13,7 @@ import { segmente, versuche, wann, zeitAuf } from '../src/kern/segmente';
 import { zeit } from '../src/kern/format';
 import type { Strecke, FahrtKurz } from '../src/kern/typen';
 import { form, serie, wocheIst, bestwerte, tagAus, montag, formWort, meilensteine, ftpHinweis, ftpVerlauf, zeitraeume } from '../src/kern/form';
-import { wochen, tagesplan, planTage, schaetzeFtp, stundenFuer, fortschritt, gewohnt, type Saison } from '../src/kern/saison';
+import { ART, GRUND, einheit, wochen, tagesplan, planTage, schaetzeFtp, stundenFuer, fortschritt, gewohnt, type Saison } from '../src/kern/saison';
 import { weltkurve, naehe } from '../src/kern/kurve';
 import { szenen } from '../src/kern/szenen';
 import { FORMEN, bergform, landschaft, richtung } from '../src/buehne/welt/landschaft';
@@ -141,8 +141,8 @@ const saisonT = (() => {
   return {
     gewohnt: basis.last0,
     wochen: alle.map(s => wochen(s).map(w => [w.nr, w.mo, w.soll, w.art])),
-    plan: alle.map(s => tage.map(d => { const p = tagesplan(s, F, heute + d, 205, true); return [p.art, p.watt, p.minuten, p.soll, p.ist, p.fahrtenSoll, p.fahrtenIst, p.erledigt, p.vorbei, p.woche.nr, p.wochen]; })),
-    tage: alle.map(s => planTage(s, F, heute, 205, montag(heute) - 7, montag(heute) + 27, true).map(t => [t.tag, t.heute, t.gefahren, t.art, t.minuten, t.watt, t.km])),
+    plan: alle.map(s => tage.map(d => { const p = tagesplan(s, F, heute + d, 205, true); return [p.art, p.watt, p.minuten, p.soll, p.ist, p.fahrtenSoll, p.fahrtenIst, p.erledigt, p.vorbei, p.woche.nr, p.wochen, GRUND[p.grund], ART[p.art].bringt, ART[p.art].gefuehl]; })),
+    tage: alle.map(s => planTage(s, F, heute, 205, montag(heute) - 7, montag(heute) + 27, true).map(t => [t.tag, t.heute, t.gefahren, t.art, t.minuten, t.watt, t.km, t.grund ?? null, ...Object.values(einheit(t, 205) || {})])),
     schaetzung: [[200, 30, 4, 60, 8], [200, 60, 2, 30, 8], [250, 10, 6, 90, 30], [200, 40, 3, 45, 0]].map(([a, b, c, d, e]) => schaetzeFtp(a, b, c, d, e)),
     stunden: [[200, 30, 210, 8], [200, 30, 200, 8], [200, 30, 300, 8], [220, 55, 228, 12]].map(([a, b, c, d]) => stundenFuer(a, b, c, d)),
     fortschritt: [fortschritt(alle[0], F, 212), fortschritt(alle[2], F, 205), fortschritt({ ...basis, ziel: 190 }, F, 205)].map(x => [x.anteil, x.jetzt]),

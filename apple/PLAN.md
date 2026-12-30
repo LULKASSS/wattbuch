@@ -333,3 +333,8 @@ Gebaut am 10.12.2026 (nur Apple, die Mac-App aus Electron kennt das nicht):
 - **Puls kommt nicht:** Rolle und Powermeter belegen beide Bluetooth-Plätze des Apple TV, der Gurt ruht. Neu: „Statt Powermeter“ holt ihn nach vorn, Watt und Kadenz kommen dann von der Rolle. Alles zusammen ginge nur über das iPhone als Brücke (Gurt am iPhone, Puls übers WLAN). **Noch nicht gebaut, Lukas fragen.**
 - Geprüft: Swift-Tests (63), `npm test`, iPhone und Apple TV bauen, alle Fernseh-Seiten und eine Fahrt im Simulator, die Mac-App mit simulierter Rolle. **Nicht geprüft:** Bildrate am echten Apple TV, echte Rolle, „Statt Powermeter“ mit echten Geräten.
 - Am 30.12.2026 zu TestFlight hochgeladen (Wunsch von Lukas, er testet selbst): Apple TV Build 2612301721, iPhone Build 2612301725 (beide angenommen, Verarbeitung bei Apple nicht abgewartet). Mac-App 0.2.0 am selben Tag auf Lukas' Mac installiert und mit leerem Testordner gestartet.
+
+## Symbol und Einheit des Tages (Wunsch von Lukas, 30.12.2026)
+- **App-Symbol:** vier Entwürfe mit Higgsfield, Lukas wählte „Hügel“, der Fuchs nah heran. Ebenen in `apple/scripts/symbol/`, zusammengesetzt von `apple/scripts/symbol.swift` für iPhone, Apple TV, Mac und Windows.
+- **„Diese Woche“:** Über Mittwoch stand „15“ ohne Einheit (Minuten). Jetzt steht „min“ dabei, auch am Apple TV, und jeder Tag erklärt sich am iPhone und am Mac beim Antippen (`HandyTag.swift`, `pop('tag')`). Am Apple TV nur die Einheit, keine eigene Seite.
+- Geprüft: Swift-Tests (63), `npm test`, beide Apple-Fassungen bauen, Seiten im iPhone-Simulator hell und dunkel, Mac-Fenster mit erfundener Saison, Symbol im Mac-Paket. **Nicht geprüft:** Symbol am echten Apple TV, Windows. Noch nicht bei TestFlight.

@@ -689,6 +689,9 @@ test('Saison: Ziel nennen, der Tag gibt Runde und Zielleistung vor, Ergebnis zei
   await expect(buehne.locator('#saHeute')).toHaveText('Geschafft'); await expect(buehne.locator('#saWoche')).toHaveText('1 von 3 Fahrten');
   await expect(buehne.locator('#saTage .tg.heute')).toHaveClass(/fertig/); await expect(buehne.locator('#saHeuteB')).toHaveClass(/fertig/);
   /* ein Klick auf die Woche zeigt alle Wochen der Saison */
+  /* ein Tag der Woche erklärt sich: gefahren führt er zur Fahrt, geplant zeigt er Ablauf, Zweck und Grund */
+  await buehne.click('#saTage .tg.heute'); await expect(buehne.locator('#fahrten .sicht')).toBeVisible(); await buehne.getByRole('button', { name: 'Start', exact: true }).click();
+  await buehne.locator('#saTage .tg.klick:not(.fertig)').last().click(); await expect(buehne.locator('#ppL')).toHaveText(/^Vorschau · /); await expect(buehne.locator('#ppListe .pr', { hasText: 'Warum' })).toHaveCount(1); await buehne.click('#ppZu');
   await buehne.click('#saWoZ'); await expect(buehne.locator('#ppT')).toHaveText('Woche 1 von 13'); await expect(buehne.locator('#ppListe .pr')).toHaveCount(13); await expect(buehne.locator('#ppTage .tg')).toHaveCount(7);
   /* jede Woche lässt sich ansehen: Woche 6 mit ihren geplanten Fahrten, Stunden, km und Höhenmetern */
   await buehne.locator('#ppListe .pr').nth(5).click();

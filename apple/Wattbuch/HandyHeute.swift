@@ -31,7 +31,8 @@ struct HeuteSeite: View {
   private func kopf(_ heute: Int) -> some View {
     let p = m.plan, text = p.map { $0.art == .frei ? ($0.erledigt ? "Geschafft" : "Heute frei") : $0.art == .test ? "FTP-Test" : "\($0.art.name), \(fmt($0.minuten)) min" } ?? "Heute"
     return HStack(alignment: .center, spacing: 12) {
-      Titel(klein: tagText(heute, "EEEE, d. MMMM"), text: text, unter: p.map { $0.art == .test ? "25 min, bis nichts mehr geht" : $0.art != .frei ? "mit \(fmt($0.watt)) W" : "\($0.fahrtenIst) von \($0.fahrtenSoll) Fahrten diese Woche" } ?? "")
+      let titel = Titel(klein: tagText(heute, "EEEE, d. MMMM"), text: text, unter: p.map { $0.art == .test ? "25 min, bis nichts mehr geht" : $0.art != .frei ? "mit \(fmt($0.watt)) W" : "\($0.fahrtenIst) von \($0.fahrtenSoll) Fahrten diese Woche" } ?? "", pfeil: p?.erledigt == false)
+      if p?.erledigt == false { NavigationLink(value: Wohin.tag(heute)) { titel.contentShape(Rectangle()) }.buttonStyle(Griff()) } else { titel }
       if let r = m.bereit { NavigationLink(value: Wohin.bereit) { Bereitring(r: r).contentShape(Rectangle()) }.buttonStyle(Griff()) }
     }
   }
@@ -63,12 +64,13 @@ struct HeuteSeite: View {
       }
     }
     let w = summe(m.alle, von: montag(heute), bis: heute), folge = serie(m.alle, heute: heute)
-    return Kachel(wohin: m.alle.isEmpty ? nil : .umfang) {
+    return Kachel {
       VStack(alignment: .leading, spacing: 14) {
-        Kopf(text: "Diese Woche", rechts: w.n == 0 ? nil : "\(fmt(w.km)) km, \(stunden(w.sek)) h", pfeil: !m.alle.isEmpty)
+        let oben = Kopf(text: "Diese Woche", rechts: w.n == 0 ? nil : "\(fmt(w.km)) km, \(stunden(w.sek)) h", pfeil: !m.alle.isEmpty)
+        if m.alle.isEmpty { oben } else { NavigationLink(value: Wohin.umfang) { oben.contentShape(Rectangle()) }.buttonStyle(Griff()) }
         let art = tage.map { t in m.alle.filter { tagVon($0) == t.tag }.max { $0.tss < $1.tss }.map { Haerte($0) } ?? Haerte(t.art) }
         let da = Haerte.allCases.filter { h in tage.indices.contains { art[$0] == h && tage[$0].minuten > 0 && (tage[$0].gefahren || tage[$0].tag >= heute) } }
-        WocheReihe(tage: tage, art: art)
+        WocheReihe(tage: tage, art: art, ziele: tage.map { m.ziel($0) })
         HStack(spacing: 8) {
           Schluessel(teile: da.map { ($0.name, $0.farbe) }); Spacer(minLength: 0)
           if folge > 1 { HStack(spacing: 4) { Image(systemName: "flame.fill").font(.s(12)).foregroundStyle(Haerte.hart.farbe); Text("\(folge) Wochen").font(.s(13.5, .medium)) }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("\(folge) Wochen in Folge") }
@@ -128,22 +130,27 @@ struct Bereitring: View {
   }
 }
 
-/* Die Woche als sieben Säulen: gefahren gefüllt, geplant als Umriss, die Farbe ist die Härte; die Höhe sind die Minuten */
+/* Die Woche als sieben Säulen: gefahren gefüllt, geplant als Umriss, die Farbe ist die Härte; die Höhe sind die Minuten.
+   Jeder Tag führt hinein: gefahren zur Fahrt, geplant zur Erklärung */
 struct WocheReihe: View {
-  let tage: [Plantag], art: [Haerte]
+  let tage: [Plantag], art: [Haerte], ziele: [Wohin?]
   private static let kurz = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
   var body: some View {
     let hoch = max(30, tage.map(\.minuten).max() ?? 30)
     HStack(alignment: .bottom, spacing: 6) {
       ForEach(Array(tage.enumerated()), id: \.element.tag) { i, t in
         let da = t.minuten > 0 && (t.gefahren || t.tag >= heuteTag()), h = da ? max(16, 72 * CGFloat(t.minuten / hoch)) : 6, form = RoundedRectangle(cornerRadius: min(9, h / 2), style: .continuous)
-        VStack(spacing: 6) {
-          Text(da ? (t.art == .test && !t.gefahren ? "Test" : fmt(t.minuten)) : " ").font(.s(13, t.gefahren || t.heute ? .semibold : .regular)).foregroundStyle(t.gefahren || t.heute ? Ton.fg : Ton.fg2)
+        let saeule = VStack(spacing: 6) {
+          HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(da ? (t.art == .test && !t.gefahren ? "Test" : fmt(t.minuten)) : " ").font(.s(13, t.gefahren || t.heute ? .semibold : .regular))
+            if da && (t.art != .test || t.gefahren) { Text("min").font(.s(10.5)) }
+          }.lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(t.gefahren || t.heute ? Ton.fg : Ton.fg2)
           ZStack { if t.gefahren { form.fill(art[i].farbe) } else if da { form.fill(art[i].farbe.opacity(t.heute ? 0.16 : 0)); form.strokeBorder(art[i].farbe, style: StrokeStyle(lineWidth: t.heute ? 2 : 1.4, dash: t.heute ? [] : [3, 3])) } else { form.fill(Ton.mulde) } }.frame(height: h)
           Text(Self.kurz[i % 7]).font(.s(13, t.heute ? .semibold : .regular)).foregroundStyle(t.heute ? Ton.fg : Ton.fg2)
-        }.frame(maxWidth: .infinity)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).contentShape(Rectangle())
+        if let z = ziele[i] { NavigationLink(value: z) { saeule }.buttonStyle(Griff()) } else { saeule }
       }
-    }
+    }.fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -195,12 +202,14 @@ struct SaisonSeite: View {
           VStack(alignment: .leading, spacing: 4) {
             Kopf(text: "Woche \(w.nr) von \(W.count)", rechts: ist[i].tage == 0 ? nil : "\(fmt(ist[i].km)) km").padding(.bottom, 4)
             ForEach(planTage(s, m.fahrten, heute: heute, ftp: m.werte.ftp, von: w.mo, bis: w.mo + 6, mitTest: true)) { t in
-              HStack(spacing: 10) {
+              let z = m.ziel(t), zeile = HStack(spacing: 10) {
                 Text(tagText(t.tag, "EE")).font(.s(15.5, t.heute ? .semibold : .regular)).foregroundStyle(t.heute ? Ton.fg : Ton.fg2).frame(width: 34, alignment: .leading)
                 if t.gefahren { Text("Gefahren").font(.s(15.5, .medium)); Spacer(); Text("\(fmt(t.minuten)) min, \(fmt(t.km, 1)) km").font(.s(15.5)); Image(systemName: "checkmark").font(.s(12, .bold)).foregroundStyle(Ton.gut) }
                 else if t.minuten > 0 { Text(t.art == .test ? "FTP-Test" : t.art.name).font(.s(15.5, .medium)); Spacer(); Text(t.art == .test ? "" : "\(fmt(t.minuten)) min, \(fmt(t.watt)) W").font(.s(15.5)).foregroundStyle(Ton.fg2) }
                 else { Text(t.tag < heute ? "–" : "Frei").font(.s(15.5)).foregroundStyle(Ton.fg3); Spacer() }
-              }.lineLimit(1).frame(height: 34)
+                if z != nil { Image(systemName: "chevron.right").font(.s(12, .semibold)).foregroundStyle(Ton.fg3) }
+              }.lineLimit(1).frame(height: 40).contentShape(Rectangle())
+              if let z { NavigationLink(value: z) { zeile }.buttonStyle(Griff()) } else { zeile }
             }
           }
         }

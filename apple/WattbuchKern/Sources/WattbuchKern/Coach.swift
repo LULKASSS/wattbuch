@@ -6,6 +6,8 @@
 import Foundation
 
 public func w5(_ w: Double) -> Double { runde(w / 5) * 5 }
+/* Einrollen in Sekunden: 6 % der Fahrzeit, mindestens 90 s, höchstens 5 min und nie mehr als ein Viertel der Runde */
+public func einrollzeit(_ T: Double) -> Double { runde(min(300, max(90, T * 0.06), T / 4)) }
 /* Annahme: Grundleistung für eine zügige Runde = 70 % der FTP */
 public func grundleistung(_ ftp: Double) -> Double { w5(ftp * 0.7) }
 /* Ohne Saison richtet sich die Grundleistung nach der Fahrzeit: bis 30 min 85 % der FTP, ab 90 min 70 %, dazwischen
@@ -63,7 +65,7 @@ public struct Coach: Sendable {
     self.rt = rt; self.ftp = ftp; self.m = m; self.basis = basis; self.oben = oben; self.wStrich = wStrich; wbal = wStrich
     /* Einrollen: 6 % der Fahrzeit, mindestens 90 s, höchstens 5 min und nie mehr als ein Viertel der Runde */
     let T = zeit(0, rt.dist, basis)
-    warm = runde(min(300, max(90, T * 0.06), T / 4))
+    warm = einrollzeit(T)
     climbs = anstiege(rt).map { c in let w = amBerg(c.s, c); return Berg(a: c, w: w, t: zeit(c.s, c.top, w)) }
   }
   public func zeit(_ d0: Double, _ d1: Double, _ P: Double) -> Double { fahrzeit(rt, d0, d1, P, m) }

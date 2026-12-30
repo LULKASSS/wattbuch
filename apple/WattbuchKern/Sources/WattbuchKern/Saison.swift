@@ -28,12 +28,26 @@ public enum Tagesart: String, Sendable, CaseIterable {
   public var name: String { switch self { case .frei: "Frei"; case .locker: "Locker"; case .grundlage: "Grundlage"; case .zuegig: "Zügig"; case .lang: "Lang"; case .test: "FTP-Test" } }
   public var anteil: Double { switch self { case .frei: 0.6; case .locker: 0.62; case .grundlage: 0.72; case .zuegig: 0.85; case .lang: 0.68; case .test: 0.5 } }
   public var oben: Double { switch self { case .frei, .locker: 0.75; case .grundlage: 0.85; case .zuegig: 1; case .lang: 0.8; case .test: 1.5 } }
+  /* wofür die Fahrt gut ist, und woran man merkt, dass man richtig liegt */
+  public var bringt: String { switch self { case .frei: "Pausen machen dich stärker"; case .locker: "Erholt die Beine"; case .grundlage: "Baut Ausdauer auf"; case .zuegig: "Hebt deine FTP"; case .lang: "Macht dich ausdauernd"; case .test: "Misst deine FTP" } }
+  public var gefuehl: String { switch self { case .frei: ""; case .locker: "Reden geht ganz leicht"; case .grundlage, .lang: "Reden geht in ganzen Sätzen"; case .zuegig: "Reden geht nur in kurzen Sätzen"; case .test: "Am Ende geht nichts mehr" } }
   var min: (Double, Double) { switch self { case .frei: (30, 45); case .locker: (30, 60); case .grundlage: (40, 100); case .zuegig: (35, 75); case .lang: (75, 180); case .test: (25, 25) } }
+}
+/* Warum der Plan an einem Tag genau das vorsieht. Die Worte passen auf heute und auf kommende Tage der Vorschau. */
+public enum Grund: String, Sendable {
+  case gefahren, genug, muede, pause, messen, zielnah, schonen, nachhart, hart, lang, ziel, basis
+  public var text: String {
+    switch self {
+    case .gefahren: "Heute schon gefahren"; case .genug: "Für diese Woche reicht es"; case .muede: "Die Beine sind sehr müde"; case .pause: "Zwei Fahrtage liegen davor"
+    case .messen: "Ruhige Woche, gut zum Messen"; case .zielnah: "Dein Ziel ist fast da"; case .schonen: "Die Beine sind noch müde"; case .nachhart: "Der Tag davor ist hart"
+    case .hart: "Eine harte Fahrt fehlt noch"; case .lang: "Die lange Fahrt der Woche"; case .ziel: "Zielwoche, da bleibst du frisch"; case .basis: "Genug Hartes in dieser Woche"
+    }
+  }
 }
 public struct Tagesplan: Sendable, Equatable {
   public var woche: Woche, wochen: Int, soll: Double, ist: Double, fahrtenSoll: Int, fahrtenIst: Int
   public var art: Tagesart, erledigt: Bool, anteil: Double   // Anteil der FTP als Grundleistung
-  public var watt: Double, minuten: Double, vorbei: Bool
+  public var watt: Double, minuten: Double, vorbei: Bool, grund: Grund   // grund: warum gerade das
 }
 
 /* Tag aus JJJJ-MM-TT und zurück */
@@ -82,32 +96,32 @@ public func tagesplan(_ s: Saison, _ fahrten: [FahrtKurz], heute: Int, ftp: Doub
   let rest = w.soll - ist.punkte, uebrig = 7 - wt, offen = max(0, fahrtenSoll - ist.tage)
   let erledigt = !am(heute).isEmpty
   func hart(_ t: Int) -> Bool { am(t).contains { anteilVon($0) >= 0.8 } }
-  var art: Tagesart, punkte = 0.0
-  if erledigt || offen == 0 || rest < (eigen != 0 ? 4 : 15) || F.form < -30 { art = .frei }
+  var art: Tagesart, punkte = 0.0, grund = Grund.pause
+  if erledigt || offen == 0 || rest < (eigen != 0 ? 4 : 15) || F.form < -30 { art = .frei; grund = erledigt ? .gefahren : F.form < -30 ? .muede : .genug }
   else if offen < uebrig && !am(heute - 1).isEmpty && !am(heute - 2).isEmpty { art = .frei }   // nach zwei Tagen ein Ruhetag, wenn die Woche es hergibt
   else {
     punkte = clamp(rest / Double(min(offen, uebrig)), eigen != 0 ? 5 : 30, 140)   // mehr Fahrten als Tage gehen nicht mehr: die übrigen werden länger
     let letzterTest = fahrten.filter { ($0.ftpTest ?? 0) != 0 }.map { tagVon($0, kal) }.max() ?? -1_000_000_000
     let zuegig = fahrten.filter { let t = tagVon($0, kal); return t >= mo && t <= heute && anteilVon($0) >= 0.8 }.count
-    if mitTest && s.art == .ftp && w.art != .aufbau && heute - letzterTest > 21 && F.form > -15 && (w.art == .ruhe ? wt >= 4 : tagAus(s.bis) - heute <= 3) { art = .test }
-    else if F.form < -18 || hart(heute - 1) { art = .locker }
-    else if zuegig < (s.art == .ftp ? 2 : 1) && w.art != .ziel { art = .zuegig }
-    else if (wt >= 5 || offen == 1) && w.art == .aufbau { art = .lang; punkte = min(max(rest, 30), punkte * 1.5) }
-    else { art = .grundlage }
+    if mitTest && s.art == .ftp && w.art != .aufbau && heute - letzterTest > 21 && F.form > -15 && (w.art == .ruhe ? wt >= 4 : tagAus(s.bis) - heute <= 3) { art = .test; grund = w.art == .ruhe ? .messen : .zielnah }
+    else if F.form < -18 || hart(heute - 1) { art = .locker; grund = F.form < -18 ? .schonen : .nachhart }
+    else if zuegig < (s.art == .ftp ? 2 : 1) && w.art != .ziel { art = .zuegig; grund = .hart }
+    else if (wt >= 5 || offen == 1) && w.art == .aufbau { art = .lang; grund = .lang; punkte = min(max(rest, 30), punkte * 1.5) }
+    else { art = .grundlage; grund = w.art == .ziel ? .ziel : .basis }
   }
   let lang = s.art == .tour && art == .lang ? 240 : art.min.1
   /* mit eigener Vorgabe bleibt jede Fahrt nah an den gewünschten Minuten (die lange bis zum Anderthalbfachen) */
   let lo = eigen != 0 ? max(10, eigen * 0.75) : art.min.0, hi = eigen != 0 ? eigen * (art == .lang ? 1.5 : 1.2) : lang
   let minuten = art == .frei ? 30 : art == .test ? 25 : max(10, runde(clamp(punkte / (art.anteil * art.anteil * 100) * 60, lo, hi) / 5) * 5)
-  return Tagesplan(woche: w, wochen: W.count, soll: w.soll, ist: runde(ist.punkte), fahrtenSoll: fahrtenSoll, fahrtenIst: ist.tage, art: art, erledigt: erledigt, anteil: art.anteil, watt: w5(ftp * art.anteil), minuten: minuten, vorbei: vorbei)
+  return Tagesplan(woche: w, wochen: W.count, soll: w.soll, ist: runde(ist.punkte), fahrtenSoll: fahrtenSoll, fahrtenIst: ist.tage, art: art, erledigt: erledigt, anteil: art.anteil, watt: w5(ftp * art.anteil), minuten: minuten, vorbei: vorbei, grund: grund)
 }
 
 /* Plan von `von` bis `bis` (Tage). Vergangene Tage zeigen, was gefahren wurde; heute und die kommenden, was der Plan
    vorsieht. Die kommenden sind eine Vorschau: Es wird angenommen, dass jede geplante Fahrt so gefahren wird. */
 public struct Plantag: Sendable, Equatable, Identifiable {
-  public var tag: Int, heute: Bool, gefahren: Bool, art: Tagesart, minuten: Double, watt: Double, km: Double
+  public var tag: Int, heute: Bool, gefahren: Bool, art: Tagesart, minuten: Double, watt: Double, km: Double, grund: Grund?   // grund: nur wo der Plan etwas vorsieht
   public var id: Int { tag }
-  public init(tag: Int, heute: Bool, gefahren: Bool, art: Tagesart, minuten: Double, watt: Double, km: Double) { self.tag = tag; self.heute = heute; self.gefahren = gefahren; self.art = art; self.minuten = minuten; self.watt = watt; self.km = km }
+  public init(tag: Int, heute: Bool, gefahren: Bool, art: Tagesart, minuten: Double, watt: Double, km: Double, grund: Grund? = nil) { self.grund = grund; self.tag = tag; self.heute = heute; self.gefahren = gefahren; self.art = art; self.minuten = minuten; self.watt = watt; self.km = km }
 }
 public func planTage(_ s: Saison, _ fahrten: [FahrtKurz], heute: Int, ftp: Double, von: Int, bis: Int, mitTest: Bool = false, _ kal: Calendar = .current) -> [Plantag] {
   var out: [Plantag] = [], F = fahrten
@@ -117,7 +131,7 @@ public func planTage(_ s: Saison, _ fahrten: [FahrtKurz], heute: Int, ftp: Doubl
     if !am.isEmpty { out.append(Plantag(tag: d, heute: d == heute, gefahren: true, art: .frei, minuten: runde(am.reduce(0) { $0 + $1.zeit } / 60), watt: 0, km: am.reduce(0) { $0 + $1.km })); continue }
     if d < heute || d > tagAus(s.bis) { out.append(Plantag(tag: d, heute: false, gefahren: false, art: .frei, minuten: 0, watt: 0, km: 0)); continue }
     let p = tagesplan(s, F, heute: d, ftp: ftp, mitTest: mitTest, kal), frei = p.art == .frei
-    out.append(Plantag(tag: d, heute: d == heute, gefahren: false, art: p.art, minuten: frei ? 0 : p.minuten, watt: frei ? 0 : p.watt, km: 0))
+    out.append(Plantag(tag: d, heute: d == heute, gefahren: false, art: p.art, minuten: frei ? 0 : p.minuten, watt: frei ? 0 : p.watt, km: 0, grund: p.grund))
     if !frei {   // ein geplanter Test zählt als gemacht, sonst stünde er morgen wieder da
       var f = FahrtKurz(id: "plan\(d)", start: isoTag(d) + "T12:00:00.000Z", name: "", zeit: p.minuten * 60, km: 0, hm: 0, avgW: p.watt, tss: p.minuten / 60 * p.anteil * p.anteil * 100, ftpTest: p.art == .test ? 1 : nil)
       f.tag = d; F.append(f)
@@ -127,6 +141,17 @@ public func planTage(_ s: Saison, _ fahrten: [FahrtKurz], heute: Int, ftp: Doubl
 }
 public func wochenplan(_ s: Saison, _ fahrten: [FahrtKurz], heute: Int, ftp: Double, mitTest: Bool = false, _ kal: Calendar = .current) -> [Plantag] {
   planTage(s, fahrten, heute: heute, ftp: ftp, von: montag(heute), bis: montag(heute) + 6, mitTest: mitTest, kal)
+}
+/* Eine geplante Fahrt zum Anschauen: was der Coach daraus macht (Einrollen in Sekunden), der Deckel am Berg und die Punkte */
+public struct Einheit: Sendable, Equatable {
+  public var einrollen: Double, von: Double, watt: Double, oben: Double, punkte: Double
+  /* Zielleistung in der Minute m (nur fürs Bild) */
+  public func ziel(_ m: Double) -> Double { watt == 0 ? von + 20 * m.rounded(.down) : von + (watt - von) * clamp(m * 60 / max(einrollen, 1), 0, 1) }
+}
+public func einheit(_ t: Plantag, ftp: Double) -> Einheit? {
+  guard !t.gefahren, t.minuten > 0, t.art != .frei else { return nil }
+  if t.art == .test { return Einheit(einrollen: 0, von: Rampe(ftp: ftp).start, watt: 0, oben: 0, punkte: 0) }
+  return Einheit(einrollen: einrollzeit(t.minuten * 60), von: w5(min(ftp * 0.5, t.watt)), watt: t.watt, oben: runde(ftp * t.art.oben), punkte: runde(t.minuten / 60 * t.art.anteil * t.art.anteil * 100))
 }
 /* Wie sich die Fitness weiter entwickelt, wenn jede geplante Fahrt gefahren wird: ein Wert je Tag ab morgen, höchstens
    bis zum Ende der Saison (nur Apple, für den Weg vor einem am iPhone) */

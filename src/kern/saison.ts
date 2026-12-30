@@ -4,7 +4,7 @@
    gefahren wurde (auch draußen), neu gerechnet, was heute passt. Ausgelassene Tage verschieben sich so von selbst. */
 import type { FahrtKurz, Strecke } from './typen';
 import { form, montag, tagAus, tagNr, wocheIst, wochentag } from './form';
-import { w5 } from './coach';
+import { Rampe, einrollzeit, w5 } from './coach';
 import { bahn, fahrzeit } from './strecke';
 import { erzeuge } from './erzeugen';
 import { clamp } from './physik';
@@ -21,18 +21,27 @@ export interface Saison {
 }
 export interface Woche { nr: number; mo: number; soll: number; art: 'aufbau' | 'ruhe' | 'ziel' }
 export type Tagesart = 'frei' | 'locker' | 'grundlage' | 'zuegig' | 'lang' | 'test';
+/* Warum der Plan an einem Tag genau das vorsieht. Die Worte passen auf heute und auf kommende Tage der Vorschau. */
+export type Grund = 'gefahren' | 'genug' | 'muede' | 'pause' | 'messen' | 'zielnah' | 'schonen' | 'nachhart' | 'hart' | 'lang' | 'ziel' | 'basis';
+export const GRUND: Record<Grund, string> = {
+  gefahren: 'Heute schon gefahren', genug: 'Für diese Woche reicht es', muede: 'Die Beine sind sehr müde', pause: 'Zwei Fahrtage liegen davor',
+  messen: 'Ruhige Woche, gut zum Messen', zielnah: 'Dein Ziel ist fast da', schonen: 'Die Beine sind noch müde', nachhart: 'Der Tag davor ist hart',
+  hart: 'Eine harte Fahrt fehlt noch', lang: 'Die lange Fahrt der Woche', ziel: 'Zielwoche, da bleibst du frisch', basis: 'Genug Hartes in dieser Woche'
+};
 export interface Tagesplan {
   woche: Woche; wochen: number; soll: number; ist: number; fahrtenSoll: number; fahrtenIst: number;
   art: Tagesart; erledigt: boolean; anteil: number;   // Anteil der FTP als Grundleistung
   watt: number; minuten: number; vorbei: boolean;
+  grund: Grund;        // warum gerade das
 }
-export const ART: Record<Tagesart, { name: string; anteil: number; oben: number; min: [number, number] }> = {
-  frei: { name: 'Frei', anteil: .6, oben: .75, min: [30, 45] },
-  locker: { name: 'Locker', anteil: .62, oben: .75, min: [30, 60] },
-  grundlage: { name: 'Grundlage', anteil: .72, oben: .85, min: [40, 100] },
-  zuegig: { name: 'Zügig', anteil: .85, oben: 1, min: [35, 75] },
-  lang: { name: 'Lang', anteil: .68, oben: .8, min: [75, 180] },
-  test: { name: 'FTP-Test', anteil: .5, oben: 1.5, min: [25, 25] }
+/* bringt: wofür die Fahrt gut ist, gefuehl: woran man merkt, dass man richtig liegt */
+export const ART: Record<Tagesart, { name: string; anteil: number; oben: number; min: [number, number]; bringt: string; gefuehl: string }> = {
+  frei: { name: 'Frei', anteil: .6, oben: .75, min: [30, 45], bringt: 'Pausen machen dich stärker', gefuehl: '' },
+  locker: { name: 'Locker', anteil: .62, oben: .75, min: [30, 60], bringt: 'Erholt die Beine', gefuehl: 'Reden geht ganz leicht' },
+  grundlage: { name: 'Grundlage', anteil: .72, oben: .85, min: [40, 100], bringt: 'Baut Ausdauer auf', gefuehl: 'Reden geht in ganzen Sätzen' },
+  zuegig: { name: 'Zügig', anteil: .85, oben: 1, min: [35, 75], bringt: 'Hebt deine FTP', gefuehl: 'Reden geht nur in kurzen Sätzen' },
+  lang: { name: 'Lang', anteil: .68, oben: .8, min: [75, 180], bringt: 'Macht dich ausdauernd', gefuehl: 'Reden geht in ganzen Sätzen' },
+  test: { name: 'FTP-Test', anteil: .5, oben: 1.5, min: [25, 25], bringt: 'Misst deine FTP', gefuehl: 'Am Ende geht nichts mehr' }
 };
 /* Gewohntes Pensum: Punkte pro Woche im Schnitt der letzten sechs ganzen Wochen */
 export function gewohnt(fahrten: FahrtKurz[], heute: number): number {
@@ -70,30 +79,30 @@ export function tagesplan(s: Saison, fahrten: FahrtKurz[], heute: number, ftp: n
   const rest = w.soll - ist.punkte, uebrig = 7 - wt, offen = Math.max(0, fahrtenSoll - ist.tage);
   const erledigt = am(heute).length > 0;
   const hart = (t: number) => am(t).some(f => anteilVon(f) >= .8);
-  let art: Tagesart, punkte = 0;
-  if (erledigt || !offen || rest < (eigen ? 4 : 15) || F.form < -30) art = 'frei';
+  let art: Tagesart, punkte = 0, grund: Grund = 'pause';
+  if (erledigt || !offen || rest < (eigen ? 4 : 15) || F.form < -30) { art = 'frei'; grund = erledigt ? 'gefahren' : F.form < -30 ? 'muede' : 'genug'; }
   else if (offen < uebrig && am(heute - 1).length && am(heute - 2).length) art = 'frei';   // nach zwei Tagen ein Ruhetag, wenn die Woche es hergibt
   else {
     punkte = clamp(rest / Math.min(offen, uebrig), eigen ? 5 : 30, 140);   // mehr Fahrten als Tage gehen nicht mehr: die übrigen werden länger
     const letzterTest = Math.max(-1e9, ...fahrten.filter(f => f.ftpTest).map(f => tagNr(f.start)));
     const zuegig = fahrten.filter(f => { const t = tagNr(f.start); return t >= mo && t <= heute && anteilVon(f) >= .8; }).length;
-    if (mitTest && s.art === 'ftp' && w.art !== 'aufbau' && heute - letzterTest > 21 && F.form > -15 && (w.art === 'ruhe' ? wt >= 4 : tagAus(s.bis) - heute <= 3)) art = 'test';
-    else if (F.form < -18 || hart(heute - 1)) art = 'locker';
-    else if (zuegig < (s.art === 'ftp' ? 2 : 1) && w.art !== 'ziel') art = 'zuegig';
-    else if ((wt >= 5 || offen === 1) && w.art === 'aufbau') { art = 'lang'; punkte = Math.min(Math.max(rest, 30), punkte * 1.5); }
-    else art = 'grundlage';
+    if (mitTest && s.art === 'ftp' && w.art !== 'aufbau' && heute - letzterTest > 21 && F.form > -15 && (w.art === 'ruhe' ? wt >= 4 : tagAus(s.bis) - heute <= 3)) { art = 'test'; grund = w.art === 'ruhe' ? 'messen' : 'zielnah'; }
+    else if (F.form < -18 || hart(heute - 1)) { art = 'locker'; grund = F.form < -18 ? 'schonen' : 'nachhart'; }
+    else if (zuegig < (s.art === 'ftp' ? 2 : 1) && w.art !== 'ziel') { art = 'zuegig'; grund = 'hart'; }
+    else if ((wt >= 5 || offen === 1) && w.art === 'aufbau') { art = 'lang'; grund = 'lang'; punkte = Math.min(Math.max(rest, 30), punkte * 1.5); }
+    else { art = 'grundlage'; grund = w.art === 'ziel' ? 'ziel' : 'basis'; }
   }
   const A = ART[art], lang = s.art === 'tour' && art === 'lang' ? 240 : A.min[1];
   /* mit eigener Vorgabe bleibt jede Fahrt nah an den gewünschten Minuten (die lange bis zum Anderthalbfachen) */
   const lo = eigen ? Math.max(10, eigen * .75) : A.min[0], hi = eigen ? eigen * (art === 'lang' ? 1.5 : 1.2) : lang;
   const minuten = art === 'frei' ? 30 : art === 'test' ? 25 : Math.max(10, Math.round(clamp(punkte / (A.anteil * A.anteil * 100) * 60, lo, hi) / 5) * 5);
-  return { woche: w, wochen: W.length, soll: w.soll, ist: Math.round(ist.punkte), fahrtenSoll, fahrtenIst: ist.tage, art, erledigt, anteil: A.anteil, watt: w5(ftp * A.anteil), minuten, vorbei };
+  return { woche: w, wochen: W.length, soll: w.soll, ist: Math.round(ist.punkte), fahrtenSoll, fahrtenIst: ist.tage, art, erledigt, anteil: A.anteil, watt: w5(ftp * A.anteil), minuten, vorbei, grund };
 }
 /* Wie weit das Ziel ist (0 bis 1): FTP zwischen Start und Ziel, bei der Tour die längste Fahrt seit Beginn */
 /* Die laufende Woche Tag für Tag, zum Abarbeiten. Vergangene Tage zeigen, was gefahren wurde; heute und die
    kommenden Tage, was der Plan vorsieht. Die kommenden Tage sind eine Vorschau: Der Plan rechnet jeden Tag neu,
    hier wird angenommen, dass jede geplante Fahrt so gefahren wird. */
-export interface Plantag { tag: number; heute: boolean; gefahren: boolean; art: Tagesart; minuten: number; watt: number; km: number }
+export interface Plantag { tag: number; heute: boolean; gefahren: boolean; art: Tagesart; minuten: number; watt: number; km: number; grund?: Grund }   // grund: nur wo der Plan etwas vorsieht
 /* Plan von `von` bis `bis` (Tage), auch über viele Wochen: so lässt sich jede Woche der Saison ansehen */
 export function planTage(s: Saison, fahrten: FahrtKurz[], heute: number, ftp: number, von: number, bis: number, mitTest = false): Plantag[] {
   const out: Plantag[] = [], F = fahrten.slice();
@@ -102,12 +111,20 @@ export function planTage(s: Saison, fahrten: FahrtKurz[], heute: number, ftp: nu
     if (am.length) { out.push({ tag: d, heute: d === heute, gefahren: true, art: 'frei', minuten: Math.round(am.reduce((a, f) => a + f.zeit, 0) / 60), watt: 0, km: am.reduce((a, f) => a + (f.km || 0), 0) }); continue; }
     if (d < heute || d > tagAus(s.bis)) { out.push({ tag: d, heute: false, gefahren: false, art: 'frei', minuten: 0, watt: 0, km: 0 }); continue; }
     const p = tagesplan(s, F, d, ftp, mitTest), frei = p.art === 'frei';
-    out.push({ tag: d, heute: d === heute, gefahren: false, art: p.art, minuten: frei ? 0 : p.minuten, watt: frei ? 0 : p.watt, km: 0 });
+    out.push({ tag: d, heute: d === heute, gefahren: false, art: p.art, minuten: frei ? 0 : p.minuten, watt: frei ? 0 : p.watt, km: 0, grund: p.grund });
     if (!frei) F.push({ id: 'plan' + d, start: new Date(d * 864e5 + 12 * 36e5 + new Date(d * 864e5).getTimezoneOffset() * 6e4).toISOString(), name: '', routeId: null, rev: false, ganz: false, rolle: true, dauer: p.minuten * 60, zeit: p.minuten * 60, km: 0, hm: 0, avgW: p.watt, stravaId: null, draussen: false, tss: p.minuten / 60 * p.anteil * p.anteil * 100, b20: null, ftpTest: p.art === 'test' ? 1 : null });   // ein geplanter Test zählt als gemacht, sonst stünde er morgen wieder da
   }
   return out;
 }
 export const wochenplan = (s: Saison, fahrten: FahrtKurz[], heute: number, ftp: number, mitTest = false) => planTage(s, fahrten, heute, ftp, montag(heute), montag(heute) + 6, mitTest);
+/* Eine geplante Fahrt zum Anschauen: was der Coach daraus macht (Einrollen wie in coach.ts), der Deckel am Berg und die Punkte */
+export interface Einheit { einrollen: number; von: number; watt: number; oben: number; punkte: number }   // einrollen in Sekunden
+export function einheit(t: Plantag, ftp: number): Einheit | null {
+  if (t.gefahren || !t.minuten || t.art === 'frei') return null;
+  const T = t.minuten * 60, A = ART[t.art];
+  if (t.art === 'test') return { einrollen: 0, von: new Rampe(ftp).start, watt: 0, oben: 0, punkte: 0 };
+  return { einrollen: einrollzeit(T), von: w5(Math.min(ftp * .5, t.watt)), watt: t.watt, oben: Math.round(ftp * A.oben), punkte: Math.round(t.minuten / 60 * A.anteil * A.anteil * 100) };
+}
 /* Wohin die FTP mit einer Vorgabe (Fahrten pro Woche, Minuten je Fahrt) bis zum Zieltag etwa kommt. Bewusst vorsichtig
    und nur eine Schätzung: Aus der Zeit je Woche wird die Fitness, auf die sie hinausläuft (Punkte je Woche durch 7,
    Annäherung über 42 Tage). Je Punkt Fitness mehr gibt es 0,6 % FTP, höchstens 20 % und höchstens 1 % je Woche;

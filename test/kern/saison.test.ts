@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FahrtKurz, Strecke } from '../../src/kern/typen';
 import { form, formWort, ftpHinweis, haerteVon, HAERTEN, isoTag, meilensteine, montag, serie, tagAus, wocheIst, wochentag } from '../../src/kern/form';
-import { erzeugteRunde, fortschritt, gewohnt, passende, tagesplan, teilrunde, wochen, type Saison, wochenplan, stundenVon, planTage, schaetzeFtp, stundenFuer } from '../../src/kern/saison';
+import { ART, GRUND, einheit, erzeugteRunde, fortschritt, gewohnt, passende, tagesplan, teilrunde, wochen, type Saison, wochenplan, stundenVon, planTage, schaetzeFtp, stundenFuer } from '../../src/kern/saison';
 import { bahn, fahrzeit } from '../../src/kern/strecke';
 import { erzeuge } from '../../src/kern/erzeugen';
 // @ts-expect-error Hauptprozess ohne Typen
@@ -76,6 +76,21 @@ describe('Saison', () => {
     expect(drau.art).toBe('frei'); expect(drau.ist).toBe(210);
     /* zwei Tage in Folge gefahren: Ruhetag, solange die Woche es hergibt */
     expect(tagesplan(S, [fahrt(HEUTE - 1, 40), fahrt(HEUTE - 2, 40)], HEUTE, 230).art).toBe('frei');
+  });
+  it('Sagt, warum: jeder Tag hat seinen Grund', () => {
+    const mo = montag(HEUTE), g = (F: FahrtKurz[], t = HEUTE, s = S, test = false) => tagesplan(s, F, t, 230, test).grund, ruhe = wochen(S)[3].mo + 4;
+    expect(g([])).toBe('hart'); expect(g([fahrt(HEUTE, 60)])).toBe('gefahren'); expect(g([fahrt(HEUTE - 1, 70, { zeit: 3000 })])).toBe('nachhart');
+    expect(g([fahrt(mo, 210, { draussen: true, rolle: false, zeit: 10800 })])).toBe('genug'); expect(g([fahrt(HEUTE - 1, 40), fahrt(HEUTE - 2, 40)])).toBe('pause');
+    expect(g([], ruhe, S, true)).toBe('messen'); expect(g([], tagAus(S.bis) - 1, S, true)).toBe('zielnah');
+    for (const t of Object.values(GRUND)) expect(t.length).toBeLessThanOrEqual(32);   // passt am iPhone in eine Zeile
+  });
+  it('Eine geplante Fahrt zum Anschauen: Einrollen wie beim Coach, Deckel am Berg, Punkte', () => {
+    const t = { tag: HEUTE, heute: true, gefahren: false, art: 'zuegig' as const, minuten: 50, watt: 195, km: 0 };
+    expect(einheit(t, 230)).toEqual({ einrollen: 180, von: 115, watt: 195, oben: 230, punkte: Math.round(50 / 60 * ART.zuegig.anteil ** 2 * 100) });
+    expect(einheit({ ...t, minuten: 15 }, 230)!.einrollen).toBe(90);
+    expect(einheit({ ...t, art: 'test', minuten: 25 }, 230)).toMatchObject({ von: 120, watt: 0 });
+    expect(einheit({ ...t, gefahren: true }, 230)).toBeNull(); expect(einheit({ ...t, art: 'frei', minuten: 0 }, 230)).toBeNull();
+    const P = wochenplan(S, [], HEUTE, 230); for (const d of P) expect(!!d.grund).toBe(d.tag >= HEUTE);
   });
   it('FTP-Test nur auf Wunsch: in der ruhigen Woche und kurz vor dem Ziel', () => {
     const ruhe = wochen(S)[3].mo + 4;

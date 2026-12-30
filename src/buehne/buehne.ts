@@ -8,7 +8,7 @@ import { grundleistung, grundFuer, lage, zone } from '../kern/coach';
 import { fmt, zeit, tag } from '../kern/format';
 import { segmente, versuche } from '../kern/segmente';
 import { bestwerte, form, formWort, ftpHinweis, HAERTEN, haerteStufe, haerteVon, ftpVerlauf, isoTag, meilensteine, serie, tagAus, tagNr, wocheIst, zeitraeume, type ZeitArt } from '../kern/form';
-import { ART, erzeugteRunde, fortschritt, gewohnt, passende, planTage, schaetzeFtp, stundenFuer, stundenVon, tagesplan, teilrunde, wochen, wochenplan, type Plantag, type Saison, type Tagesplan } from '../kern/saison';
+import { ART, GRUND, einheit, erzeugteRunde, fortschritt, gewohnt, passende, planTage, schaetzeFtp, stundenFuer, stundenVon, tagesplan, teilrunde, wochen, wochenplan, type Plantag, type Saison, type Tagesplan } from '../kern/saison';
 import { tempoBei } from '../kern/physik';
 import { Welt, type Akt } from './welt/welt';
 import { auf, aufTon, fahrtProfil, haerteFarbe, held, linie, profil, saatVon, stimmungFahrt, stimmungStrecke, strichBei, striche, ton, treppe, umriss, waechst, wort, type Stimmung, type Teil } from './bild';
@@ -560,9 +560,13 @@ function tageStreifen(box: HTMLElement, P: Plantag[], heute: number) {
     e.children[0].textContent = WT[i % 7]; (e.children[1].firstChild as HTMLElement).style.height = (d.minuten ? Math.max(12, d.minuten / hi * 100) : 4).toFixed(0) + '%';
     e.children[2].textContent = d.gefahren ? (d.km >= 1 ? `${fmt(d.km)} km` : `${d.minuten} min`) : d.minuten ? `${d.minuten} min` : '–';
     e.children[3].textContent = d.gefahren ? `${hMin(d.minuten)} h` : d.minuten ? (d.art === 'test' ? 'FTP-Test' : `${ART[d.art].name} · ${d.watt} W`) : d.tag < heute ? '' : 'frei';
-    box.appendChild(e);
+    /* ein Klick führt hinein: gefahren zur (längsten) Fahrt, geplant zur Erklärung */
+    const F = alleFahrten.filter(f => tagNr(f.start) === d.tag).sort((x, y) => y.zeit - x.zeit)[0];
+    if (d.gefahren && F) e.onclick = () => { pop(null); setzeSicht('fahrten'); oeffneFahrt(F.id); }; else if (d.grund) e.onclick = () => zeigeTag(d.tag);
+    e.classList.toggle('klick', !!e.onclick); box.appendChild(e);
   });
 }
+const zeigeTag = (tag: number) => { tagSel = tag; pop('tag'); };
 const hMin = (min: number) => `${Math.floor(min / 60)}:${String(Math.floor(min % 60)).padStart(2, '0')}`;
 function zeigeSaison() {
   const heute = heuteTag(), s = saison, p = plan;
@@ -651,8 +655,8 @@ $('saEnde').onclick = async () => {
 };
 
 /* ---------- Fenster zum Reinklicken: FTP, Kilometer, Meilensteine, Runden, Wochen der Saison ---------- */
-type Pop = 'ftp' | 'km' | 'meilen' | 'wochen' | 'ziel';
-let popWas: Pop | null = null, kmArt: ZeitArt = 'jahr', kmSel = -1, woSel = -1;
+type Pop = 'ftp' | 'km' | 'meilen' | 'wochen' | 'ziel' | 'tag';
+let popWas: Pop | null = null, kmArt: ZeitArt = 'jahr', kmSel = -1, woSel = -1, tagSel = 0;
 function pop(was: Pop | null, art?: ZeitArt) {
   if (akt !== 'lobby') was = null;
   popWas = was; if (!was) { delete document.body.dataset.pop; return; }
@@ -662,7 +666,7 @@ function pop(was: Pop | null, art?: ZeitArt) {
 function fuellePop() {
   const was = popWas; if (!was) return;
   const heute = heuteTag(), H = $('ppH'), cv = $<HTMLCanvasElement>('ppBild'), li = $('ppListe');
-  H.innerHTML = ''; li.innerHTML = ''; li.className = 'kachel rolle'; $('ppWahl').hidden = was !== 'km'; cv.hidden = was === 'meilen'; cv.onclick = null; held($('ppHeld'), ({ ftp: 'glut', km: 'tanne', meilen: 'ocker', wochen: 'tanne', ziel: 'tanne' } as Record<Pop, Stimmung>)[was], saatVon(was)); cv.classList.toggle('klick', was === 'km' || was === 'wochen'); $('ppTage').hidden = was !== 'wochen';
+  H.innerHTML = ''; li.innerHTML = ''; li.className = 'kachel rolle'; $('ppWahl').hidden = was !== 'km'; cv.hidden = was === 'meilen'; cv.onclick = null; held($('ppHeld'), ({ ftp: 'glut', km: 'tanne', meilen: 'ocker', wochen: 'tanne', ziel: 'tanne', tag: 'tanne' } as Record<Pop, Stimmung>)[was], saatVon(was)); cv.classList.toggle('klick', was === 'km' || was === 'wochen'); $('ppTage').hidden = was !== 'wochen';
   const oeffne = (id: string) => () => { pop(null); setzeSicht('fahrten'); oeffneFahrt(id); };
   const kopf = (l: string, t: string) => { $('ppL').textContent = l; $('ppT').textContent = t; };
   const gross = (zz: [string, string][]) => { for (const [w, l] of zz) { const e = document.createElement('span'), bb = document.createElement('b'); bb.textContent = w; e.append(bb, l); H.appendChild(e); } };
@@ -711,6 +715,21 @@ function fuellePop() {
     const oben = li.scrollTop;
     Wo.forEach((x, i) => { const Z = summe(i), p = anteil(x); zeile([`Woche ${x.nr}`, `ab ${datum(isoTag(x.mo) + 'T12:00')}${x.art === 'ruhe' ? ' · ruhig' : x.art === 'ziel' ? ' · Ziel' : ''}`, `${Z.fahrten} ${Z.fahrten === 1 ? 'Fahrt' : 'Fahrten'}`, `${hMin(Z.min)} h`, `${fmt(Z.km)} km`, `${fmt(Z.hm)} Hm`, p == null ? '' : `${p} %`], () => { woSel = i; fuellePop(); }, p != null && p >= 80, ' w7' + (i === woSel ? ' on' : '')); });
     li.scrollTop = oben; li.querySelector('.pr.on')?.scrollIntoView({ block: 'nearest' });
+  } else if (was === 'tag' && saison) {
+    /* ein geplanter Tag zum Anschauen: wie die Fahrt verläuft, wofür sie gut ist, warum sie an diesem Tag liegt */
+    const s = saison, t = planTage(s, alleFahrten, heute, ftp, heute, Math.max(heute, tagSel), true).pop()!, A = ART[t.art], e = einheit(t, ftp);
+    if (t.tag !== tagSel || t.gefahren || !t.grund) { pop(null); return; }
+    held($('ppHeld'), (['nacht', 'tanne', 'ocker', 'glut'] as Stimmung[])[t.art === 'frei' ? 1 : t.art === 'test' ? 3 : haerteStufe(A.anteil)], saatVon(was));
+    kopf(`${t.heute ? 'Heute' : 'Vorschau'} · ${new Date(isoTag(t.tag) + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}`, t.minuten ? `${A.name} · ${t.minuten} min` : A.name);
+    cv.hidden = !e;
+    if (e) {
+      /* der Test so weit, wie man mit der jetzigen FTP etwa kommt: die beste Minute liegt dann bei FTP / 0,75 */
+      const test = t.art === 'test', n = test ? Math.max(3, Math.floor((ftp / .75 - e.von) / 20) + 1) : t.minuten;
+      gross(test ? [[`${e.von} W`, 'Start'], ['+20 W', 'jede Minute'], [`${n} min`, 'mit deiner FTP etwa']] : [[`${e.watt} W`, `nach ${Math.round(e.einrollen / 60)} min Einrollen`], [`${e.oben} W`, 'höchstens am Berg'], [String(e.punkte), 'Punkte']]);
+      striche(cv, Array.from({ length: n }, (_, i) => [{ w: test ? e.von + 20 * i : e.von + (e.watt - e.von) * clamp((i + .5) * 60 / Math.max(e.einrollen, 1), 0, 1), farbe: auf(.88) }]), { held: true, breit: 18, marken: [{ w: ftp, text: `FTP ${fmt(ftp)} W`, strich: true }] });
+    }
+    zeile(['Bringt', A.bringt]); if (A.gefuehl) zeile(['Gefühl', A.gefuehl]); zeile(['Warum', GRUND[t.grund]]);
+    li.querySelectorAll('.pr').forEach(x => x.classList.add('w2'));
   } else if (was === 'ziel' && saison) {
     /* das Ziel: wo die FTP steht, ihr Weg dorthin und die Fahrten, die sie tragen (beste 20 Minuten, davon 95 %) */
     const s = saison, rest = tagAus(s.bis) - heute, fo = fortschritt(s, alleFahrten, ftp);
@@ -733,7 +752,7 @@ $('ppZu').onclick = () => pop(null);
 $('pop').addEventListener('pointerdown', e => { if (e.target === $('pop')) pop(null); });
 document.querySelectorAll<HTMLElement>('#ppWahl button').forEach(x => { x.onclick = () => { kmArt = x.dataset.art as ZeitArt; kmSel = -1; fuellePop(); }; });
 $('dkFtp').onclick = () => pop('ftp'); $('dkWoche').onclick = () => pop('km', 'woche'); $('dkJahr').onclick = () => pop('km', 'jahr');
-$('dMeilen').onclick = () => pop('meilen'); $('saWoZ').onclick = () => { woSel = -1; pop('wochen'); }; $('saZielZ').onclick = () => pop('ziel');
+$('dMeilen').onclick = () => pop('meilen'); $('saWoZ').onclick = () => { woSel = -1; pop('wochen'); }; $('saZielZ').onclick = () => pop('ziel'); $('saHeuteB').onclick = () => { const f = alleFahrten[alleFahrten.length - 1]; if (plan?.erledigt && f) { setzeSicht('fahrten'); oeffneFahrt(f.id); } else zeigeTag(heuteTag()); };
 $('stapel').onclick = () => setzeSicht('lobby');
 $('hmO').onclick = () => { const f = alleFahrten[alleFahrten.length - 1]; if (f) { setzeSicht('fahrten'); oeffneFahrt(f.id); } };
 /* ein Klick auf einen Wochenbalken öffnet genau diese Woche mit ihren Fahrten */

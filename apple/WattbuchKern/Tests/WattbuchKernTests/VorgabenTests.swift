@@ -203,9 +203,12 @@ func alleStrecken() -> [Strecke] {
   sa["wochen"] = alle.map { s -> [[Any]] in wochen(s).map { w -> [Any] in [w.nr, w.mo, w.soll, w.art.rawValue] } }
   sa["plan"] = alle.map { s -> [[Any]] in tage.map { d -> [Any] in
     let p = tagesplan(s, F, heute: heute + d, ftp: 205, mitTest: true, utc)
-    return [p.art.rawValue, p.watt, p.minuten, p.soll, p.ist, p.fahrtenSoll, p.fahrtenIst, p.erledigt, p.vorbei, p.woche.nr, p.wochen]
+    return [p.art.rawValue, p.watt, p.minuten, p.soll, p.ist, p.fahrtenSoll, p.fahrtenIst, p.erledigt, p.vorbei, p.woche.nr, p.wochen, p.grund.text, p.art.bringt, p.art.gefuehl]
   } }
-  sa["tage"] = alle.map { s -> [[Any]] in planTage(s, F, heute: heute, ftp: 205, von: montag(heute) - 7, bis: montag(heute) + 27, mitTest: true, utc).map { t -> [Any] in [t.tag, t.heute, t.gefahren, t.art.rawValue, t.minuten, t.watt, t.km] } }
+  sa["tage"] = alle.map { s -> [[Any]] in planTage(s, F, heute: heute, ftp: 205, von: montag(heute) - 7, bis: montag(heute) + 27, mitTest: true, utc).map { t -> [Any] in
+    let e = einheit(t, ftp: 205).map { [$0.einrollen, $0.von, $0.watt, $0.oben, $0.punkte] as [Any] } ?? []
+    return [t.tag, t.heute, t.gefahren, t.art.rawValue, t.minuten, t.watt, t.km, t.grund.map { $0.rawValue as Any } ?? NSNull()] + e
+  } }
   let sch: [[Double]] = [[200, 30, 4, 60, 8], [200, 60, 2, 30, 8], [250, 10, 6, 90, 30], [200, 40, 3, 45, 0]]
   sa["schaetzung"] = sch.map { x -> Double in schaetzeFtp(x[0], fitness: x[1], tage: x[2], minuten: x[3], wochenBis: x[4]) }
   let stu: [[Double]] = [[200, 30, 210, 8], [200, 30, 200, 8], [200, 30, 300, 8], [220, 55, 228, 12]]

@@ -14,7 +14,7 @@ import SwiftUI
 import WattbuchKern
 
 /* Wohin man von einer Seite aus hineingehen kann */
-enum Wohin: Hashable { case fahrt(String), bild(String), strecke(String), saison, mess(Messart), bereit, belastung, kurve, umfang, intensitaet }
+enum Wohin: Hashable { case fahrt(String), bild(String), strecke(String), saison, tag(Int), mess(Messart), bereit, belastung, kurve, umfang, intensitaet }
 
 struct Handy: View {
   @Environment(Modell.self) private var m
@@ -22,10 +22,10 @@ struct Handy: View {
   @State private var seite = Handy.start
   /* -seite 0…4 öffnet eine Seite direkt (nur zum Ansehen im Simulator) */
   private static var start: Int { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-seite").flatMap { a.indices.contains($0 + 1) ? Int(a[$0 + 1]) : nil } ?? 0 }
-  /* -weg kurve|belastung|umfang|intensitaet|bereit|hrv|schlaf|… geht gleich hinein */
+  /* -weg kurve|belastung|umfang|intensitaet|bereit|hrv|schlaf|tag0…|… geht gleich hinein */
   static var weg: [Wohin] {
     let a = ProcessInfo.processInfo.arguments; guard let i = a.firstIndex(of: "-weg"), a.indices.contains(i + 1) else { return [] }
-    switch a[i + 1] { case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "umfang": return [.umfang]; case "intensitaet": return [.intensitaet]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x where x.hasPrefix("strecke:"): return [.strecke(String(x.dropFirst(8)))]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
+    switch a[i + 1] { case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "umfang": return [.umfang]; case "intensitaet": return [.intensitaet]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x where x.hasPrefix("tag"): return [.tag(heuteTag() + (Int(x.dropFirst(3)) ?? 0))]; case let x where x.hasPrefix("strecke:"): return [.strecke(String(x.dropFirst(8)))]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
   }
   var body: some View {
     TabView(selection: $seite) {
@@ -67,6 +67,7 @@ struct Seite<Inhalt: View>: View {
         case let .bild(id): FahrtSeite(id: id).navigationTransition(.zoom(sourceID: id, in: bilder))
         case let .strecke(id): StreckeSeite(id: id)
         case .saison: SaisonSeite().environment(\.stimmung, .tanne)
+        case let .tag(t): TagSeite(tag: t)
         case let .mess(a): MesswertSeite(a: a).environment(\.stimmung, .nacht)
         case .bereit: BereitSeite().environment(\.stimmung, .nacht)
         case .belastung: BelastungSeite().environment(\.stimmung, .glut)
@@ -107,12 +108,12 @@ struct Blatt<Kopf: View, Inhalt: View>: View {
 }
 /* Die Überschrift einer Seite: klein worum es geht, groß was Sache ist */
 struct Titel: View {
-  var klein = ""; let text: String; var unter = ""
+  var klein = ""; let text: String; var unter = ""; var pfeil = false
   var body: some View {
     VStack(alignment: .leading, spacing: 1) {
       if !klein.isEmpty { Text(klein).font(.s(14)).foregroundStyle(Ton.fg2).lineLimit(1) }
       Text(text).font(.breit(27, .bold)).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.6)
-      if !unter.isEmpty { Text(unter).font(.s(16)).foregroundStyle(Ton.fg2).lineLimit(1) }
+      if !unter.isEmpty { HStack(spacing: 6) { Text(unter).font(.s(16)).foregroundStyle(Ton.fg2).lineLimit(1); if pfeil { Image(systemName: "chevron.right").font(.s(12, .semibold)).foregroundStyle(Ton.fg3) } } }
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }

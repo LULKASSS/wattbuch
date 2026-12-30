@@ -6,6 +6,8 @@
 import { clamp, tempoBei } from './physik';
 import { anstiege, gradeAt, type Anstieg, type Bahn } from './strecke';
 export const w5 = (w: number) => Math.round(w / 5) * 5;
+/* Einrollen in Sekunden: 6 % der Fahrzeit, mindestens 90 s, höchstens 5 min und nie mehr als ein Viertel der Runde */
+export const einrollzeit = (T: number) => Math.round(Math.min(300, Math.max(90, T * .06), T / 4));
 /* Annahme: Grundleistung für eine zügige Runde = 70 % der FTP */
 export const grundleistung = (ftp: number) => w5(ftp * 0.7);
 /* Ohne Saison richtet sich die Grundleistung nach der Fahrzeit: bis 30 min 85 % der FTP, ab 90 min 70 %, dazwischen gleichmäßig.
@@ -54,9 +56,8 @@ export class Coach {
      Joule (aus dem besten 5-min-Wert, sonst 18 kJ). */
   constructor(readonly rt: Bahn, readonly ftp: number, readonly m: number, public basis: number, public oben: number, readonly wStrich = 18000) {
     this.wbal = wStrich;
-    /* Einrollen: 6 % der Fahrzeit, mindestens 90 s, höchstens 5 min und nie mehr als ein Viertel der Runde */
     const T = this.zeit(0, rt.dist, basis);
-    this.warm = Math.round(Math.min(300, Math.max(90, T * .06), T / 4));
+    this.warm = einrollzeit(T);
     this.climbs = anstiege(rt).map(c => { const w = this.amBerg(c.s, c); return { ...c, w, t: this.zeit(c.s, c.top, w) }; });
   }
   zeit(d0: number, d1: number, P: number): number { let t = 0; for (let x = d0; x < d1; x += this.rt.step) { const s = Math.min(this.rt.step, d1 - x); t += s / tempoBei(P, gradeAt(this.rt, x + s / 2), this.m); } return t; }
