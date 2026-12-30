@@ -396,6 +396,37 @@ test('Übernahme aus der alten App: Strecken und Werte einmalig lesen; leerer Da
   await app.close(); weg(dir);
 });
 
+test('Umzug in die Fassung aus TestFlight: alles kommt mit, drüben bleibt alles liegen, gemerkte Geräte zählen einmal nach Namen', async () => {
+  const alt = path.join(ordner(false), 'daten'), dir = ordner(false), da = f => path.join(alt, f), hier = f => path.join(dir, 'daten', f);
+  for (const d of ['strecken', 'fahrten']) fs.mkdirSync(da(d), { recursive: true });
+  const p = Array(600).fill(180), dist = p.map((_, i) => (i + 1) * 5);
+  fs.writeFileSync(da('strecken/test-kurz.json'), JSON.stringify(kurzeStrecke()));
+  fs.writeFileSync(da('fahrten/r1.json'), JSON.stringify({ id: 'r1', start: '2026-05-01T16:00:00.000Z', name: 'Testrunde', routeId: 'test-kurz', p, hr: null, cad: null, spd: null, dist, alt: null, trainer: true, ftp: 200 }));
+  fs.writeFileSync(da('werte.json'), JSON.stringify({ ftp: 231 })); fs.writeFileSync(da('konto.json'), '{}', { mode: 0o600 });
+  fs.writeFileSync(da('geraete.json'), JSON.stringify({ puls: { id: 'alt-1', name: 'Gurt eins' } }));
+  fs.writeFileSync(da('laufend.jsonl'), '{"start":"2026-05-02T16:00:00.000Z"}\n');   // drüben läuft gerade eine Fahrt
+  let { app, buehne, maschine, probleme } = await starte(dir, 1, { WATTBUCH_UMZUG: alt, WATTBUCH_SIM: 'wahl' });
+  await expect(buehne.locator('#cards .card')).toHaveCount(1); await expect(buehne.locator('#hName')).toHaveText('Testrunde');
+  expect(await buehne.evaluate(() => window.wattbuch.fahrten().then(F => F.map(f => f.id)))).toEqual(['r1']);
+  expect(JSON.parse(fs.readFileSync(hier('werte.json'), 'utf8')).ftp).toBe(231); expect(nurIch(hier('konto.json'))).toBe(true);
+  expect(fs.existsSync(hier('laufend.jsonl'))).toBe(false); expect(fs.existsSync(path.join(dir, 'daten.umzug'))).toBe(false);
+  /* drüben ist nichts verändert */
+  expect(fs.readdirSync(alt).sort()).toEqual(['fahrten', 'geraete.json', 'konto.json', 'laufend.jsonl', 'strecken', 'werte.json']);
+  expect(JSON.parse(fs.readFileSync(da('geraete.json'), 'utf8'))).toEqual({ puls: { id: 'alt-1', name: 'Gurt eins' } });
+  /* der Gurt hat hier eine andere Kennung: am Namen erkannt, danach gilt nur noch die neue */
+  const gefunden = liste => app.evaluate(({ BrowserWindow }, liste) => { global.__wahl = null; BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('maschine')).webContents.emit('select-bluetooth-device', { preventDefault() {} }, liste, id => { global.__wahl = id; }); }, liste);
+  const wahl = () => app.evaluate(() => global.__wahl), gemerkt = () => JSON.parse(fs.readFileSync(hier('geraete.json'), 'utf8')).puls;
+  await maschine.evaluate(() => window.wattbuch.suche('puls')); await gefunden([{ deviceId: 'x9', deviceName: 'Fremd' }]); expect(await wahl()).toBeNull();
+  await gefunden([{ deviceId: 'x9', deviceName: 'Fremd' }, { deviceId: 'neu-1', deviceName: 'Gurt eins' }]); await expect.poll(wahl).toBe('neu-1'); expect(gemerkt()).toEqual({ id: 'neu-1', name: 'Gurt eins' });
+  await maschine.evaluate(() => window.wattbuch.suche('puls')); await gefunden([{ deviceId: 'y2', deviceName: 'Gurt eins' }]); await warte(300); expect(await wahl()).toBeNull();
+  expect(probleme).toEqual([]); await app.close();
+  /* zweiter Start: es wird nicht noch einmal umgezogen */
+  fs.writeFileSync(da('werte.json'), JSON.stringify({ ftp: 300 }));
+  ({ app, buehne } = await starte(dir, 1, { WATTBUCH_UMZUG: alt, WATTBUCH_SIM: 'wahl' }));
+  await expect(buehne.locator('#cards .card')).toHaveCount(1); expect(JSON.parse(fs.readFileSync(hier('werte.json'), 'utf8')).ftp).toBe(231);
+  await app.close(); weg(dir); weg(path.dirname(alt));
+});
+
 test('Schlafender Sensor: die Suche bleibt nicht hängen, er kommt von selbst wieder, sobald er sendet', async () => {
   test.setTimeout(120_000);
   const dir = ordner(), { app, maschine, probleme } = await starte(dir);

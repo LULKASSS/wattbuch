@@ -13,7 +13,11 @@ const { uebernehmeAlt, createSicherung } = require('./alt.cjs');
 const { createStrava } = require('./strava.cjs');
 const { createStravaLauf } = require('./stravalauf.cjs');
 const { createUpdate } = require('./update.cjs');
-const ICLOUD = path.join(os.homedir(), 'Library/Mobile Documents/com~apple~CloudDocs');
+const { umziehen } = require('./umzug.cjs');
+/* LADEN: die Fassung aus TestFlight. Sie läuft abgeschottet, ihr Benutzerordner ist ein eigener; nach draußen darf sie nur
+   in die beiden Ordner aus build/laden.plist (Daten der direkt installierten App lesen, eigene Sicherung in iCloud Drive) */
+const LADEN = !!process.mas, HEIM = LADEN ? os.userInfo().homedir : os.homedir();
+const ICLOUD = path.join(HEIM, 'Library/Mobile Documents/com~apple~CloudDocs');
 
 const BAU = path.join(__dirname, '..', 'bau');
 /* Tests und Simulation (WATTBUCH_DATA=Ordner): eigener Speicher, nie die echten Daten */
@@ -22,10 +26,10 @@ const TEST_DATA = process.env.WATTBUCH_DATA && path.resolve(process.env.WATTBUCH
 const SIM = !!process.env.WATTBUCH_SIM, SIM_ALLE = process.env.WATTBUCH_SIM === '1';   // 'wahl': simulierte Geräte, aber nichts von selbst verbinden
 const TEMPO = Math.max(1, +process.env.WATTBUCH_TEMPO || 1);
 
-app.setName('Wattbuch Neu');
+app.setName(LADEN ? 'Wattbuch' : 'Wattbuch Neu');
 if (TEST_DATA) app.setPath('userData', path.join(TEST_DATA, 'profil'));
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-if (!TEST_DATA && !app.requestSingleInstanceLock()) app.quit();
+if (!TEST_DATA && !LADEN && !app.requestSingleInstanceLock()) app.quit();   // abgeschottet meldet die Sperre immer „läuft schon“; dort öffnet das System die App nur einmal
 
 let offen = null;   // Art, für die das Geräte-Blatt gerade sucht
 let buehne = null, maschine = null, daten = null, konto = null, sv = null, sicherung = null, wach = null, letzter = null, faehrt = false;
@@ -53,8 +57,12 @@ function baueMaschine() {
     event.preventDefault();
     if (!wahl) frist = setTimeout(() => { if (offen === art) { offen = null; anBuehne('geraete', { art, liste: null }); } schluss(''); }, offen === art ? 60000 : 12000);
     wahl = callback;
-    const id = (daten.geraete()[art] || {}).id;
-    if (id) { const d = list.find(x => x.deviceId === id); if (d) schluss(d.deviceId); return; }
+    const g = daten.geraete()[art] || {}, id = g.id;
+    if (id) {
+      const d = list.find(x => x.deviceId === id) || (g.umzug && g.name && list.find(x => x.deviceName === g.name));
+      if (d) { if (g.umzug) daten.geraeteSpeichern({ ...daten.geraete(), [art]: { id: d.deviceId, name: g.name } }); schluss(d.deviceId); }
+      return;
+    }
     if (offen !== art) { schluss(''); return; }
     kandidaten = list.map(d => ({ id: d.deviceId, name: d.deviceName || 'Unbekanntes Gerät' }));
     anBuehne('geraete', { art, liste: kandidaten });
@@ -88,7 +96,7 @@ function verbinde(nur) {
 
 function baueBuehne() {
   buehne = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Wattbuch Neu', backgroundColor: nativeTheme.shouldUseDarkColors ? '#0A0B0B' : '#F1F2F0', show: false,
+    width: 1440, height: 900, minWidth: 960, minHeight: 600, title: app.name, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0A0B0B' : '#F1F2F0', show: false,
     /* Ohne Titelbalken. Windows: die drei Fensterknöpfe liegen durchsichtig oben rechts über der Bühne (Platz dafür: body.win) */
     ...(WIN ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0914168C', symbolColor: '#FFFFFF', height: 40 } } : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } }),
     webPreferences: prefs()
@@ -124,9 +132,12 @@ function menue() {
 
 app.whenReady().then(() => {
   const dir = TEST_DATA ? path.join(TEST_DATA, 'daten') : path.join(app.getPath('userData'), 'daten');
+  /* Fassung aus TestFlight, erster Start: alles aus der direkt installierten App holen (in Tests nur mit WATTBUCH_UMZUG) */
+  const umzug = umziehen(process.env.WATTBUCH_UMZUG || (LADEN && !TEST_DATA ? path.join(HEIM, 'Library/Application Support/Wattbuch Neu/daten') : null), dir);
+  if (umzug) console.log(`Umgezogen: ${umzug} Dateien`);
   daten = createDaten(dir);
   /* Eigene Sicherung in iCloud Drive/Wattbuch Neu (ohne iCloud: Dokumente). Leerer Datenordner: von dort zurückholen. */
-  let basis = path.join(os.homedir(), 'Documents'); try { fs.accessSync(ICLOUD); basis = ICLOUD; } catch {}
+  let basis = path.join(os.homedir(), 'Documents'); try { fs.accessSync(LADEN ? path.join(ICLOUD, 'Wattbuch Neu') : ICLOUD); basis = ICLOUD; } catch {}
   sicherung = createSicherung(daten, TEST_DATA ? path.join(TEST_DATA, 'Sicherung') : path.join(basis, 'Wattbuch Neu'));
   const zurueck = sicherung.zurueck(); if (zurueck) console.log(`Sicherung zurückgeholt: ${zurueck} Dateien`);
   /* Einmalig Strecken und Werte aus der Sicherung der alten App lesen (nur lesen). In Tests nur mit WATTBUCH_ALT. */

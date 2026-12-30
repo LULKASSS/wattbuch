@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Mac-Fassung für TestFlight: läuft abgeschottet. Kennung und Team setzt scripts/mac-testflight.mjs ein (@TEAM@, @ID@) -->
+	<key>com.apple.security.app-sandbox</key><true/>
+	<key>com.apple.security.application-groups</key><array><string>@TEAM@.@ID@</string></array>
+	<key>com.apple.security.device.bluetooth</key><true/>
+	<!-- hinaus: Konto, Strava. herein: nur die Antwort der Strava-Anmeldung über localhost -->
+	<key>com.apple.security.network.client</key><true/>
+	<key>com.apple.security.network.server</key><true/>
+	<!-- einmaliger Umzug aus der direkt installierten App (nur lesen) und die eigene Sicherung in iCloud Drive -->
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key><array><string>/Library/Application Support/Wattbuch Neu/</string></array>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key><array><string>/Library/Mobile Documents/com~apple~CloudDocs/Wattbuch Neu/</string></array>
+</dict>
+</plist>
