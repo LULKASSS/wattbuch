@@ -50,6 +50,6 @@ const archiv = path.join(AUS, 'Wattbuch.xcarchive'), plist = (f, inhalt) => { fs
 fs.mkdirSync(path.join(archiv, 'Products', 'Applications'), { recursive: true }); run('ditto', app, path.join(archiv, 'Products', 'Applications', NAME + '.app'));
 plist(path.join(archiv, 'Info.plist'), { ArchiveVersion: 2, Name: NAME, SchemeName: NAME, ApplicationProperties: { ApplicationPath: `Applications/${NAME}.app`, Architectures: ['arm64'], CFBundleIdentifier: ID, CFBundleShortVersionString: version, CFBundleVersion: nummer, SigningIdentity: art, Team: team } });
 run('plutil', '-insert', 'CreationDate', '-date', j.toISOString().replace(/\.\d+Z$/, 'Z'), path.join(archiv, 'Info.plist'));
-plist(path.join(AUS, 'export.plist'), { method: 'app-store-connect', destination: was === 'hoch' ? 'upload' : 'export', signingStyle: 'automatic', teamID: team, manageAppVersionAndBuildNumber: false });
+plist(path.join(AUS, 'export.plist'), { method: 'app-store-connect', destination: was === 'hoch' ? 'upload' : 'export', signingStyle: 'automatic', teamID: team, manageAppVersionAndBuildNumber: false, uploadSymbols: false });
 run('xcodebuild', '-exportArchive', '-archivePath', archiv, '-exportPath', path.join(AUS, 'export'), '-exportOptionsPlist', path.join(AUS, 'export.plist'), '-allowProvisioningUpdates');
 console.log(was === 'hoch' ? `Hochgeladen: Mac Build ${nummer}` : `Paket: ${path.join(AUS, 'export')}`);
