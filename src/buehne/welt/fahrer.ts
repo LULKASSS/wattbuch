@@ -110,5 +110,5 @@ function figur(stoff: (v: Vorlage) => THREE.Material, licht: THREE.Material | nu
 }
 
 /* Rücklicht leuchtet selbst, der Rest liegt im selben weichen Licht wie die Welt */
-export const ich = (): Figur => figur(v => figurStoff(v.farbe, false), new THREE.MeshBasicMaterial({ color: 0xff4a4a }));
+export const ich = (): Figur => figur(v => figurStoff(v.farbe, false), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff4a4a).convertLinearToSRGB() }));
 export const geist = (): Figur => figur(v => figurStoff(v.farbe, true), null, true);

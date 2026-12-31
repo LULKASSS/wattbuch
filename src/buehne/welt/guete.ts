@@ -1,12 +1,14 @@
+import type { Leuchtstufe } from './leuchten';
 /* Detailstufen, die von selbst greifen: Dauert ein Bild über längere Zeit zu lang, geht es eine Stufe runter
    (weniger Auflösung, kürzere Sicht, weniger Bäume). Läuft es lange locker, geht es wieder eine hoch. */
-/* baeume = Umkreis des Waldes, fern = bis dahin stehen dahinter noch einzelne große Bäume, fein = bis dahin die feinen Modelle, klein = wie weit Gras und Blumen reichen */
-export interface Stufe { pixel: number; K: number; sicht: number; baeume: number; fern: number; fein: number; klein: number }
+/* licht = 2 Schein und Sonnenstrahlen, 1 nur Schein, 0 keins von beidem (leuchten.ts).
+   baeume = Umkreis des Waldes, fern = bis dahin stehen dahinter noch einzelne große Bäume, fein = bis dahin die feinen Modelle, klein = wie weit Gras und Blumen reichen */
+export interface Stufe { pixel: number; K: number; sicht: number; baeume: number; fern: number; fein: number; klein: number; licht: Leuchtstufe }
 export const STUFEN: Stufe[] = [
-  { pixel: 2, K: 2.6, sicht: 5200, baeume: 900, fern: 4200, fein: 120, klein: 1.15 },
-  { pixel: 1.5, K: 2.3, sicht: 4200, baeume: 700, fern: 3200, fein: 95, klein: 1 },
-  { pixel: 1.25, K: 2.0, sicht: 3200, baeume: 480, fern: 2000, fein: 70, klein: .8 },
-  { pixel: 1, K: 1.7, sicht: 2400, baeume: 320, fern: 1100, fein: 50, klein: .6 }
+  { pixel: 2, K: 2.6, sicht: 5200, baeume: 900, fern: 4200, fein: 120, klein: 1.15, licht: 2 },
+  { pixel: 1.5, K: 2.3, sicht: 4200, baeume: 700, fern: 3200, fein: 95, klein: 1, licht: 2 },
+  { pixel: 1.25, K: 2.0, sicht: 3200, baeume: 480, fern: 2000, fein: 70, klein: .8, licht: 1 },
+  { pixel: 1, K: 1.7, sicht: 2400, baeume: 320, fern: 1100, fein: 50, klein: .6, licht: 0 }
 ];
 export class Guete {
   /* grenze: War es eine Stufe höher schon einmal zu langsam, bleibt es darunter. Jeder Wechsel der Stufe kostet einen Hänger. */

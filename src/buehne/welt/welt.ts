@@ -15,6 +15,8 @@ import { Vorraete, WEISS, dinge, lage } from './dinge';
 import { Guete } from './guete';
 import { fuchs, ich, geist, type Figur } from './fahrer';
 import { U, alleStoffe, himmelStoff, setzeZeit, tageslicht } from './stoff';
+import { Leuchten } from './leuchten';
+import { Luft } from './luft';
 import { lerp, rng, smooth } from './rauschen';
 
 export type Akt = 'lobby' | 'count' | 'ride' | 'done';
@@ -39,43 +41,45 @@ export class Welt {
   private gel: Gelaende | null = null; private str: Strasse | null = null; private bau: Bau | null = null; private leben: Leben | null = null;
   private neuBau: (() => void) | null = null;
   private me: Figur; private rivale: Figur;
-  private wind: THREE.LineSegments; private wp: Float32Array; private ws: number[][] = [];
+  private luft = new Luft(); private licht: Leuchten;
   private camP = new THREE.Vector3(); private camL = new THREE.Vector3(); private tP = new THREE.Vector3(); private tL = new THREE.Vector3(); private oP = new THREE.Vector3(); private oL = new THREE.Vector3();
   private flug = 0; private warte = false; private land_: Landschaft | null = null; private sturz = 0; private shift = .17; private hoch = 0; private fov = 38; private roll = 0; private uhr = 0; private aktVor: Akt = 'lobby'; private dunst = 3000; private dunkel = 0; private tag = 420; private neuSeit = 0;
   private w = 1; private h = 1;
   tot = false;
 
   constructor(canvas: HTMLCanvasElement) {
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });   // Kanten glättet das Bild in leuchten.ts
+    r.outputColorSpace = THREE.LinearSRGBColorSpace; this.licht = new Leuchten(r);   // die Stoffe rechnen selbst bis zur fertigen Farbe
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.tot = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.tot = false; });
     const sc = this.scene; sc.add(this.camera); r.setClearColor(0xffffff);
     this.himmel = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), himmelStoff()); this.himmel.renderOrder = -10; this.himmel.frustumCulled = false; sc.add(this.himmel, this.land);
-    this.me = ich(); this.rivale = geist(); sc.add(this.me.group, this.rivale.group);
+    this.me = ich(); this.rivale = geist(); sc.add(this.me.group, this.rivale.group, this.luft.group);
     fuchs().then(f => r.initTexture(f.farbe), () => {});   // schon in der Lobby auf die Grafikkarte, nicht erst im Countdown
-    { const rr = rng(21); for (let i = 0; i < 34; i++) { const a = (i + rr() * .8) / 34 * 6.283, d = 1.15 + rr() * 1.5; this.wolke.push({ t: 'wolke' + (1 + i % 3), x: Math.cos(a) * d, z: Math.sin(a) * d, y: .16 + rr() * .34 + d * .06, g: .020 + rr() * .026, w: rr() * 6 }); } }
+    /* Weit hinten Türme, dicht über den Bergen und ungleich verteilt, davor und darüber einzelne kleine Wolken */
+    { const rr = rng(21), da = (t: string, a: number, d: number, y: number, g: number) => this.wolke.push({ t, x: Math.cos(a) * d, z: Math.sin(a) * d, y, g, w: (rr() - .5) * 1.3 });
+      for (let i = 0; i < 11; i++) da('turm' + (1 + i % 3), (i + rr() * .9) / 11 * 6.283, 2.15 + rr() * .5, .10 + rr() * .10, .068 + rr() * .050);
+      for (let i = 0; i < 13; i++) { const d = 1.15 + rr() * .9; da('wolke' + (i % 2 ? 1 : 3), (i + rr() * .8) / 13 * 6.283, d, .26 + rr() * .34 + d * .06, .026 + rr() * .030); } }
     dinge().then(n => { this.netze = n; this.wolken = new Vorraete(n, 'wolke'); sc.add(this.wolken.group); this.neuBau?.(); }, e => console.error('Modelle fehlen:', e));
 
-    /* Fahrtwind-Linien an der Kamera */
-    const WIND = 48, wg = new THREE.BufferGeometry(); this.wp = new Float32Array(WIND * 6);
-    { const rr = rng(4); for (let i = 0; i < WIND; i++) { let x = (rr() - .5) * 34; x += Math.sign(x) * 6; this.ws.push([x, (rr() - .25) * 14, -rr() * 70]); } }
-    wg.setAttribute('position', new THREE.BufferAttribute(this.wp, 3));
-    this.wind = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
-    this.wind.frustumCulled = false; this.wind.renderOrder = 6; this.camera.add(this.wind);
-    setzeZeit(0, 0, 0, 0); this.groesse(); r.compileAsync(this.bleibt, this.camera).catch(() => {});
+    setzeZeit(0, 0, 0, 0); this.groesse(); this.uebersetze(this.bleibt); this.uebersetze(sc);
   }
+  /* Stoffe vorab übersetzen, und zwar für das Bild, in das die Welt gezeichnet wird */
+  private uebersetze(sc: THREE.Scene) { const r = this.renderer; r.setRenderTarget(this.licht.ziel); r.compileAsync(sc, this.camera).catch(() => {}); r.setRenderTarget(null); }
 
   groesse() {
     const c = this.renderer.domElement; this.w = c.clientWidth || innerWidth; this.h = c.clientHeight || innerHeight;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.guete.jetzt.pixel));
-    this.renderer.setSize(this.w, this.h, false); this.camera.aspect = this.w / this.h; this.camera.updateProjectionMatrix();
+    this.renderer.setSize(this.w, this.h, false); const d = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.licht.groesse(d.x, d.y); this.camera.aspect = this.w / this.h; this.camera.updateProjectionMatrix();
   }
 
   /* Das jetzige Bild klein und weich, für die Überblendung beim Wechsel der Welt */
   abbild(cv: HTMLCanvasElement) {
     const c = cv.getContext('2d'); if (!c || !this.k || this.tot) return;
-    this.renderer.render(this.scene, this.camera); c.filter = 'blur(5px)'; c.drawImage(this.renderer.domElement, -12, -8, cv.width + 24, cv.height + 16);
+    this.zeichne(); c.filter = 'blur(5px)'; c.drawImage(this.renderer.domElement, -12, -8, cv.width + 24, cv.height + 16);
   }
+
+  private zeichne() { const t = U.uZeit.value; this.licht.zeichne(this.scene, this.camera, this.guete.jetzt.licht, (1 - t.y) * (1 - t.z), U.uGlanz.value); }
 
   /* Neue Runde: Welt aus ihrer Strecke bauen */
   strecke(rt: Bahn, seed: number) {
@@ -90,7 +94,7 @@ export class Welt {
     this.neuBau = () => {
       if (!this.netze) return; this.neuBau = null;
       const b = this.bau = new Bau(k, nh, gel, sz, this.netze, seed, rt.id, tore); this.leben = new Leben(k, gel, sz, this.netze, tore); this.land.add(b.group, this.leben.group);
-      this.renderer.compileAsync(this.scene, this.camera).catch(() => {});   // Stoffe schon in der Lobby übersetzen, damit der Countdown nicht hängt
+      this.uebersetze(this.scene);   // Stoffe schon in der Lobby übersetzen, damit der Countdown nicht hängt
     };
     this.neuBau();
     this.flug = this.flugStart(sz); this.warte = false; this.flugPose(this.camP, this.camL, this.flug, [0, 0]); this.neuSeit = this.uhr;
@@ -126,7 +130,7 @@ export class Welt {
   }
   private wolkenZug(D: number, y: number, tief: number) {
     const v = this.wolken; if (!v) return; v.beginne(); const zug = this.uhr * .0011, c = Math.cos(zug), s = Math.sin(zug), l = [this.camP.x, this.camP.z];
-    for (const w of this.wolke) v.dazu({ t: w.t, m: lage(l[0] + (w.x * c - w.z * s) * D, y + w.y * D * tief, l[1] + (w.x * s + w.z * c) * D, Math.cos(w.w), Math.sin(w.w), w.g * D), a: WEISS, b: WEISS, weit: 0 }); v.fertig();
+    for (const w of this.wolke) { const x = w.x * c - w.z * s, z = w.x * s + w.z * c, q = Math.atan2(-z, -x) + w.w; v.dazu({ t: w.t, m: lage(l[0] + x * D, y + w.y * D * tief, l[1] + z * D, Math.cos(q), Math.sin(q), w.g * D), a: WEISS, b: WEISS, weit: 0 }); } v.fertig();   // die breite Seite zeigt immer ungefähr hierher
   }
 
   bild(dt: number, b: Bild) {
@@ -143,7 +147,7 @@ export class Welt {
     if (lobby && this.aktVor !== 'lobby') this.flug = Math.min(b.s, k.len - 1);   // nach der Fahrt geht es von dort weiter
     this.aktVor = b.akt;
 
-    let tShift = .17, tHoch = 0, tFov = 44, tRoll = 0, windO = 0, s = 0; const tDunst = lobby ? G.sicht * 1.05 : G.sicht * .6;
+    let tShift = .17, tHoch = 0, tFov = 44, tRoll = 0, s = 0; const tDunst = lobby ? G.sicht * 1.05 : G.sicht * .6;
     if (lobby) {
       this.tag = land.tag; this.flug += dt * 17;
       if (this.flug > k.len) { if (rund(k)) this.flug -= k.len; else if (!this.warte) { this.warte = true; this.flug = k.len; this.blende(() => { this.warte = false; if (this.aktVor !== 'lobby') return; this.flug = 0; this.flugPose(this.camP, this.camL, 0, [0, 0]); }); } else this.flug = k.len; }
@@ -156,7 +160,6 @@ export class Welt {
       s = Math.min(b.s, k.len); this.tag = 120 + b.zeit;
       this.chasePose(this.tP, this.tL, s); this.camP.lerp(this.tP, 1 - Math.exp(-dt * 7)); this.camL.lerp(this.tL, 1 - Math.exp(-dt * 9));
       tShift = 0; tHoch = .085; tFov = 60 + clamp(b.v - 6, 0, 12) * 1.5; tRoll = clamp(-this.kr(s + 6) * 22, -.22, .22);
-      windO = b.pause || b.akt === 'done' ? 0 : clamp((b.v - 8) / 20, 0, .28);
     }
     const nearZ = lobby ? 4 : .5, farZ = 11000;
     /* hoch: In der Fahrt rückt das Bild nach oben, damit der Fuchs über dem Tacho fährt und nicht dahinter */
@@ -188,10 +191,8 @@ export class Welt {
     }
     if (leben) { leben.gross = auf; leben.beginne(); leben.bild(b.pause ? 0 : dt, { s, v: b.akt === 'ride' ? b.v : 0, faehrt: b.akt === 'ride' && !b.pause, nacht: l.nacht, dunkel: this.dunkel }); if (draussen) leben.fahrer(b.akt === 'count' ? 0 : s, SPUR - leben.schlenker(s), l.nacht, this.dunkel); leben.fertig(); }
 
-    const wm = this.wind.material as THREE.LineBasicMaterial; wm.opacity = lerp(wm.opacity, windO, 1 - Math.exp(-dt * 3)); this.wind.visible = wm.opacity > .01;
-    if (this.wind.visible) { const L = .3 + b.v * .13; for (let i = 0; i < this.ws.length; i++) { const q = this.ws[i]; q[2] += (b.pause ? 0 : b.v) * dt * 2.6; if (q[2] > 2) q[2] -= 70; this.wp.set([q[0], q[1], q[2], q[0], q[1], q[2] - L], i * 6); } this.wind.geometry.attributes.position.needsUpdate = true; }
-
-    this.renderer.render(this.scene, cam);
+    this.luft.update(dt, cam, { v: b.v, faehrt: b.akt === 'ride' && !b.pause, pause: b.pause, nacht: l.nacht, dunkel: this.dunkel, hoch: b.akt === 'lobby' ? 0 : b.akt === 'count' ? smooth(.6, 1, this.sturz) : 1 });
+    this.zeichne();
   }
   /* Zahlen für Tests und die Leistungsprüfung */
   get stand() { const i = this.renderer.info; return { stufe: this.guete.stufe, bildzeit: this.guete.bildzeit, kacheln: this.gel ? this.gel.kacheln : 0, dinge: this.bau ? this.bau.dichte : 0, geometrien: i.memory.geometries, programme: i.programs?.length ?? 0, dreiecke: i.render.triangles, aufrufe: i.render.calls }; }

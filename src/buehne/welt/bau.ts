@@ -10,7 +10,7 @@ import type { Stufe } from './guete';
 import { WEISS, Vorraete, lage, type Satz } from './dinge';
 import { Schattenkarte, type Schattenart } from './schatten';
 import { Netz, mal, misch, norm, plus, rgb, type RGB, type V } from './netz';
-import { dingStoff, wasserStoff } from './stoff';
+import { SANFT, dingStoff, wasserStoff } from './stoff';
 import { fbm, lerp, smooth, wert } from './rauschen';
 
 const FELD = 256, WEITFELD = 1024, STUECK = 240, R = 6.9;
@@ -124,7 +124,8 @@ export class Bau {
     const k = this.k, w = new Zufall(e.saat), o = ort(k, mitte(e)), n = new Netz(), farbe = <T>(l: T[]) => l[Math.floor(w.rnd() * l.length) % l.length], hoch: V = [0, 1, 0];
     switch (e.art) {
       case 'tunnel': {
-        /* Ein grüner Hügel über der Straße, vorn ein runder Steinbogen, innen eine warme Röhre mit Lampen */
+        /* Ein grüner Hügel über der Straße, vorn ein runder Steinbogen, innen eine warme Röhre mit Lampen. Die Wand ist hell, ohne zu
+           strahlen (SANFT); das tun nur die Lampen */
         const reihen = Math.max(10, Math.floor(e.laenge / 7)), S = 18, aussen: V[][] = [], innen: V[][] = [];
         const bogen = (s: number, r: number, h = 1, tief = 0): V[] => { const x = ort(k, s); return Array.from({ length: S + 1 }, (_, j) => { const a = j / S * Math.PI; return plus(plus(x.p, x.r, Math.cos(a) * r * (1 + (h < 1 ? .3 * (1 - h) / .14 : 0))), hoch, Math.sin(a) * r * h - (j === 0 || j === S ? tief : 0)); }); };
         aussen.push(bogen(e.s - .3, R + .4, 1, 1));
@@ -136,7 +137,7 @@ export class Bau {
         n.gitter(aussen, (p, m) => misch(misch(FELS, rgb(0xB79C94), fbm(p[0] * .2, p[1] * .2)), misch(GRAS, rgb(0x79B455), fbm(p[0] * .05, p[2] * .05)), smooth(.02, .20, m[1])), p => plus(p, [o.p[0], o.p[1] - 5, o.p[2]], -1));
         for (let i = 3; i < aussen.length - 3; i++) for (let j = 2; j < S - 1; j++) if (w.rnd() < .22) { const p = aussen[i][j]; this.baum(f, [p[0] + w.r(-2, 2), p[1] - .5, p[2] + w.r(-2, 2)], j % 4 ? .6 : .3, w.rnd(), w.r(.55, .95), w.rnd() * 6); }
         for (let s = e.s - .4; s <= ende(e) + .5; s += (e.laenge + .8) / Math.ceil(e.laenge / 4)) { const x = ort(k, s); innen.push(Array.from({ length: 15 }, (_, j) => { const a = -.13 + j / 14 * (Math.PI + .26); return plus(plus(x.p, x.r, Math.cos(a) * R), hoch, Math.sin(a) * R); })); }
-        n.gitter(innen, (_, __, i, j) => mal(misch(rgb(0x8A5A6E), rgb(0xFFC98E), Math.sin(Math.max(0, Math.min(1, (j - .4) / 13.2)) * Math.PI) ** .8), i % 3 === 0 ? 1 : .86), p => [o.p[0] - p[0], o.p[1] + 2 - p[1], o.p[2] - p[2]], 1);
+        n.gitter(innen, (_, __, i, j) => mal(misch(rgb(0x8A5A6E), rgb(0xFFC98E), Math.sin(Math.max(0, Math.min(1, (j - .4) / 13.2)) * Math.PI) ** .8), i % 3 === 0 ? 1 : .86), p => [o.p[0] - p[0], o.p[1] + 2 - p[1], o.p[2] - p[2]], SANFT);
         for (const [s, z] of [[e.s, -.5], [ende(e), .5]]) { const x = ort(k, s); n.rohr(Array.from({ length: 27 }, (_, j) => { const a = -.10 + j / 26 * (Math.PI + .2); return plus(plus(plus(x.p, x.r, Math.cos(a) * (R + .45)), hoch, Math.sin(a) * (R + .45)), x.t, z); }), .95, i => i % 2 ? STEIN : rgb(0xF6E8DA), 12); }
         for (let s = e.s + 6; s < ende(e) - 4; s += 9) { const a = ort(k, s).p, b = ort(k, s + 2.4).p; n.rohr([plus(a, hoch, R - .5), plus(b, hoch, R - .5)], .15, rgb(0xFFF4D6), 8, 1); }
         for (let s = e.s; s < ende(e); s += 8) { const x = ort(k, s + 4); f.decken.push([x.p[0], x.p[2], x.t[0], x.t[2], 7, lerp(9, 24, smooth(0, 44, Math.min(s + 4 - e.s, ende(e) - s - 4)))]); }

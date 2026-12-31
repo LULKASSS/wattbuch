@@ -240,6 +240,20 @@ d = Ding('fahne', kehle=0); d.teil(rohr([(0, .6, 0), (0, 2.3, 0)], .022, 6), HOL
 # ========== Himmel, Bahn, Wasser ==========
 def wolke(name, b): Ding(name, boden=False, kehle=.5, weit=3).teil(weich([kugel(m, r, 3) for m, r in b], .20, 3, 620), WEISS, A(.80, .82, .92), kante=180)
 wolke('wolke1', [((0, .7, 0), (1.7, 1.2, 1.2)), ((1.6, .45, .1), (1.2, .8, .9)), ((-1.6, .5, 0), (1.3, .9, .95)), ((.5, 1.4, -.1), 1.0), ((-2.7, .25, 0), (.8, .5, .6)), ((2.7, .2, 0), (.7, .45, .55))]); wolke('wolke2', [((0, .6, 0), (1.4, 1.0, 1.0)), ((1.1, .35, 0), (1.0, .65, .8)), ((-1.0, .4, .1), (.95, .7, .8)), ((-.2, 1.2, 0), .8)]); wolke('wolke3', [((0, .4, 0), (2.4, .7, .9)), ((1.4, .65, 0), (1.1, .8, .8)), ((-1.2, .6, 0), (1.2, .75, .8)), ((3.0, .2, 0), (.9, .4, .5)), ((-3.0, .2, 0), (.9, .4, .5))])
+def turm(name, saat, b, lagen, ziel, tief=.62):
+  """Große Quellwolke (Wunsch von Lukas, 31.12.2026): Lagen von dicken Ballen übereinander, darauf kleinere wie Blumenkohl, unten flach.
+  lagen = [(Höhe, halbe Breite, Ballen, Radius)], b = wie weit die Lagen verrutschen. Eigener Würfel, damit die übrigen Modelle bleiben, wie sie sind"""
+  z = np.random.default_rng(saat); k = []
+  for y, w, n, r in lagen:
+    schief = z.uniform(-b, b)
+    for i in range(n):
+      u = (i + .5) / n * 2 - 1; m = A(u * w + schief + z.uniform(-.2, .2), y + z.uniform(-.15, .25) * r, z.uniform(-.5, .5) * w * tief); g = r * (1 - .35 * u * u) * z.uniform(.85, 1.15); k.append((m, g))
+      for _ in range(9): d = z.normal(size=3); d[1] = abs(d[1]) * .8 + .1; d /= np.linalg.norm(d); q = z.uniform(.26, .46); k.append((m + d * g * .86, g * q))
+  v, f = weich([kugel(tuple(m), r, 2) for m, r in k], .13, 2, ziel); v[:, 1] = np.where(v[:, 1] < 0, v[:, 1] * .22, v[:, 1])
+  Ding(name, boden=False, kehle=.75, weit=2.4).teil((v, f), WEISS, A(.70, .75, .90), kante=180)
+turm('turm1', 3, .5, [(.35, 4.2, 6, 1.15), (1.6, 2.7, 4, 1.25), (3.0, 1.6, 3, 1.15), (4.3, .7, 2, 1.0)], 5200)
+turm('turm2', 8, .7, [(.35, 5.4, 8, 1.05), (1.4, 3.6, 5, 1.10), (2.5, 1.5, 2, 1.05)], 4800)
+turm('turm3', 21, .9, [(.3, 3.2, 5, 1.05), (1.5, 2.2, 3, 1.25), (2.9, 1.5, 3, 1.20), (4.3, 1.2, 2, 1.10), (5.5, .5, 1, 1.05)], 5200)
 d = Ding('ballon', boden=False, weit=4); BP = [(.55, 0), (1.1, .9), (2.6, 2.9), (4.2, 5.3), (5.05, 7.8), (4.9, 9.9), (3.9, 11.8), (2.2, 13.0), (0, 13.4)]; n = 32; v, f = drehe(BP, n, zu=False)
 for q in range(2): d.teil((v + A(0, 3.2, 0), [x for i, x in enumerate(f) if ((i % n) // 4) % 2 == q]), WEISS if q else CREME, A(.90, .88, .92) if q else rgb(0xE9D8CC), fach=1 if q else 0, kante=180)
 d.teil(um(torus(.62, .10, 20, 6), x=math.pi / 2, weg=(0, 3.2, 0)), DUNKEL); [d.teil(rohr([(x * .6, 1.2, z * .6), (x * .42, 3.2, z * .42)], .025, 4), DUNKEL) for x in (-1, 1) for z in (-1, 1)]; d.teil(kasten(1.5, 1.15, 1.5, .22, (0, 0, 0), 3, (1.1, 1.1)), HOLZ, RINDE); d.teil(um(torus(.80, .10, 4, 6), x=math.pi / 2, y=0, weg=(0, 1.2, 0), mal=(1.15, 1, 1.15)), rgb(0xE9C08E)); d.teil(kugel((0, 2.7, 0), (.22, .45, .22), 2), rgb(0xFFC45A), glut=1)

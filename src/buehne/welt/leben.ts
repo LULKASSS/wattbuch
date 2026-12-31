@@ -14,7 +14,7 @@ import { lerp, smooth } from './rauschen';
 
 const zufall = (a: number, b: number) => a + Math.random() * (b - a), HOCH: V = [0, 1, 0];
 const ROT = rgb(0xE2556B), GELB = rgb(0xF7BE57), PETROL = rgb(0x4FA9A4), CREME = rgb(0xFFF3DF);
-const FARBE = { rot: ROT, blau: PETROL, creme: CREME, staub: rgb(0xE6CDB0), dampf: rgb(0xFFF8F0), blatt: rgb(0xF0A64E), blattRot: rgb(0xDE6A55), wurm: rgb(0xEAFF9C) };
+const FARBE = { rot: ROT, blau: PETROL, creme: CREME, staub: rgb(0xE6CDB0), dampf: rgb(0xFFF8F0), blatt: rgb(0xF0A64E), wurm: rgb(0xEAFF9C) };
 type Sorte = keyof typeof FARBE;
 
 /* Leuchtpunkt, Wölkchen und Schnipsel, im Aufbau der Modelle: Fach 1 = Farbe je Stück, Glut = leuchtet selbst */
@@ -82,15 +82,15 @@ export class Leben {
       const ich = plus(ort(k, s, 2.1 - this.schlenker(s)).p, HOCH, .12), t = ort(k, s).t;
       for (const x of this.tore) if (this.sVor < x && s >= x && s - this.sVor < 40) this.konfetti(plus(plus(ich, t, 6), HOCH, 3), 60, 9);
       this.blattZeit -= dt;
-      if (this.blattZeit <= 0 && l.dunkel < .3) {
-        this.blattZeit = l.nacht > .5 ? .12 : .22; const p = plus(ort(k, Math.min(k.len, s + zufall(14, 38)), zufall(-9, 9)).p, HOCH, zufall(.6, 4.5));
-        if (l.nacht > .5) this.wirf('wurm', p, [zufall(-.4, .4), zufall(0, .3), zufall(-.4, .4)], .035, 4, 0); else this.wirf(Math.random() < .5 ? 'blatt' : 'blattRot', p, [zufall(.5, 3), .4, zufall(.5, 2)], zufall(.05, .09), 4, .9);
+      if (this.blattZeit <= 0 && l.dunkel < .3 && l.nacht > .5) {   // Glühwürmchen; die Blätter am Tag wehen in luft.ts
+        this.blattZeit = .12; const p = plus(ort(k, Math.min(k.len, s + zufall(14, 38)), zufall(-9, 9)).p, HOCH, zufall(.6, 4.5));
+        this.wirf('wurm', p, [zufall(-.4, .4), zufall(0, .3), zufall(-.4, .4)], .035, 4, 0);
       }
     }
     this.sVor = s;
     this.teile = this.teile.filter(x => (x.alter += dt) < x.dauer);
     for (const x of this.teile) {
-      const u = x.alter / x.dauer, flach = x.sorte === 'rot' || x.sorte === 'blau' || x.sorte === 'creme' || x.sorte === 'blatt' || x.sorte === 'blattRot', leuchtet = x.sorte === 'wurm';
+      const u = x.alter / x.dauer, flach = x.sorte === 'rot' || x.sorte === 'blau' || x.sorte === 'creme' || x.sorte === 'blatt', leuchtet = x.sorte === 'wurm';
       x.v[1] -= x.fall * dt; if (flach) { const m = 1 - Math.min(1, dt * 1.6); x.v = [x.v[0] * m, x.v[1] * m, x.v[2] * m]; } x.p = plus(x.p, x.v, dt);
       const r = x.r * (x.waechst ? (.4 + 1.6 * u) * Math.min(1, (1 - u) * 3) : Math.min(1, (1 - u) * 2.5));
       if (flach) this.Q.setFromAxisAngle(this.P.set(.6, .5, Math.sin(x.dreh)).normalize(), x.alter * x.dreh); this.stell(flach ? 'schnipsel' : leuchtet ? 'funke' : 'puff', x.p, [0, 0, 1], r, FARBE[x.sorte], flach ? this.Q : undefined);
