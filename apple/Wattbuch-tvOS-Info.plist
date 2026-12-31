@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Für die Ecke (Bild-in-Bild): Ohne diesen Eintrag gibt das System keine her. Der Rest der Info.plist entsteht aus den Build-Einstellungen. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>bluetooth-central</string>
+	</array>
+	<!-- Beim Öffnen gleich die Landschaft statt Schwarz. Nur deshalb hat das Apple TV eine eigene Datei, sonst wie Wattbuch-Info.plist -->
+	<key>UILaunchStoryboardName</key>
+	<string>Start</string>
+	<!-- Die Ecke am Apple TV spielt ihren eigenen Videostrom von diesem Gerät ab -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

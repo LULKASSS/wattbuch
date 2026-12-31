@@ -26,7 +26,7 @@ public func punkte(_ r: Fahrt, ftpJetzt: Double = 200) -> Double {
 }
 
 /* Eine Fahrt in der Liste: das Wenige, das Stand und Fahrtenliste brauchen */
-public struct FahrtKurz: Sendable, Equatable, Identifiable {
+public struct FahrtKurz: Codable, Sendable, Equatable, Identifiable {
   public var id: String, start: String, name: String
   public var zeit: Double, km: Double, hm: Double
   public var avgW: Double?, tss: Double, b20: Double?, ftpTest: Double?, ftp: Double

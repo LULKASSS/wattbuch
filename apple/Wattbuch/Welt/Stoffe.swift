@@ -92,7 +92,9 @@ enum Dingfarbe: Hashable, Sendable { case ohne, reihe(Farbreihe), fest(UInt32) }
 
   private init() async throws {
     guard let t = Lichttafel(), let s = Schattenkarte() else { throw CocoaError(.featureUnsupported) }
-    tafel = t; schatten = s; let wiese = try await Stoffe.bild(Stoffe.wiese(), 256, 256, stufen: true), farben = try await Stoffe.bild(Stoffe.farbtafel(), 16, 16, stufen: false)
+    tafel = t; schatten = s
+    /* Bilder und Stoffe entstehen nebeneinander, sonst wartet der Start auf jedes einzeln */
+    let wieseNeu = Task { try await Stoffe.bild(await Task.detached(priority: .userInitiated) { Stoffe.wiese() }.value, 256, 256, stufen: true) }, farbenNeu = Task { try await Stoffe.bild(Stoffe.farbtafel(), 16, 16, stufen: false) }
     /* Dinge (Vorräte aus `Dinge.bin` und gebaute Netze): Farbe je Punkt, Fach 1 und 2 färbt die App ein */
     func dinge(viele: Bool, wolke: Bool = false) -> Task<ShaderGraphMaterial, Error> {
       stoffAus(ecke: {
@@ -176,6 +178,7 @@ enum Dingfarbe: Hashable, Sendable { case ohne, reihe(Farbreihe), fest(UInt32) }
     geist.writesDepth = false; linie.readsDepth = false; linie.writesDepth = false; linie.faceCulling = .none; fleck.writesDepth = false; fleck.faceCulling = .none; kegel.writesDepth = false; kegel.faceCulling = .none; wurf.faceCulling = .none; wind.writesDepth = false
     fleckNetz = netzAus([(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)].map { Bahnecke(V3($0.0, 0, $0.1), HOCH, $0.0, $0.1) }, [0, 2, 1, 0, 3, 2] as [UInt16])
     strasse.faceCulling = .none; wasser.faceCulling = .none; himmelstoff.faceCulling = .none
+    let wiese = try await wieseNeu.value, farben = try await farbenNeu.value
     func lege(_ m: inout ShaderGraphMaterial) throws { let n = Set(m.parameterNames); for (name, t) in [("uLicht", tafel.tafel), ("uSchatten", schatten.tafel), ("uWiese", wiese), ("uFarben", farben)] where n.contains(name) { try m.setParameter(name: name, value: .textureResource(t)) } }
     try lege(&ding); try lege(&netz); try lege(&wolke); try lege(&boden); try lege(&strasse); try lege(&wasser); try lege(&himmelstoff); try lege(&figur); try lege(&geist); try lege(&linie); try lege(&fleck); try lege(&kegel); try lege(&wurf); try lege(&wind)
   }
@@ -201,7 +204,7 @@ enum Dingfarbe: Hashable, Sendable { case ohne, reihe(Farbreihe), fest(UInt32) }
     return px
   }
   /* Kachelbares Rauschen: große Flecken, feine Halme, Körnung */
-  private static func wiese() -> [UInt8] {
+  private nonisolated static func wiese() -> [UInt8] {
     let N = 256; var px = [UInt8](repeating: 255, count: N * N * 4)
     func h(_ x: Int, _ y: Int, _ s: Double) -> Double { let n = sin(Double(x) * 127.1 + Double(y) * 311.7 + s * 74.7) * 43758.5453; return n - n.rounded(.down) }
     func r(_ x: Int, _ y: Int, _ p: Int, _ s: Double) -> Double { let a = Double(x) / Double(N) * Double(p), b = Double(y) / Double(N) * Double(p), i = Int(a), j = Int(b), u = weich(0, 1, a - Double(i)), v = weich(0, 1, b - Double(j)); func w(_ q: Int, _ t: Int) -> Double { h((i + q) % p, (j + t) % p, s) }; return (w(0, 0) * (1 - u) + w(1, 0) * u) * (1 - v) + (w(0, 1) * (1 - u) + w(1, 1) * u) * v }

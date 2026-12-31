@@ -7,6 +7,7 @@ struct Weltbild: View {
   @Environment(Modell.self) private var m
   @State private var szene = Weltszene()
   @State private var stufe = 1
+  @State private var steht = false   // die erste Welt ist gebaut
   var body: some View {
     /* Die Welt rechnet kleiner als der Schirm und wird hochgezogen, siehe `Stufe.bild` */
     GeometryReader { g in let f = Stufe.alle[stufe].bild
@@ -14,7 +15,8 @@ struct Weltbild: View {
         .onAppear { szene.seiten = g.size.width / max(1, g.size.height) }.onChange(of: g.size) { _, n in szene.seiten = n.width / max(1, n.height) }
     }
     .clipped()
-    .task(id: (m.bahn?.id ?? "") + (m.bahn?.rev == true ? "<" : ">")) { if let b = m.bahn { if szene.bereit { try? await Task.sleep(for: .milliseconds(350)) }; if !Task.isCancelled { await szene.lade(b) } } }   // beim schnellen Durchschalten nur die Runde bauen, auf der man stehen bleibt
+    .overlay { if !steht { Kulisse().transition(.opacity) } }.animation(.easeInOut(duration: 0.9), value: steht)
+    .task(id: (m.bahn?.id ?? "") + (m.bahn?.rev == true ? "<" : ">")) { if let b = m.bahn { if szene.bereit { try? await Task.sleep(for: .milliseconds(350)) }; if !Task.isCancelled { await szene.lade(b); if szene.bereit { steht = true } } } }   // beim schnellen Durchschalten nur die Runde bauen, auf der man stehen bleibt
     .allowsHitTesting(false)
   }
   private var welt: some View {

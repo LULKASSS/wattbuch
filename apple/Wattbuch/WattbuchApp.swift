@@ -31,8 +31,7 @@ struct Wurzel: View {
   private var buehne: some View {
     ZStack {
       EckeAnker(ecke: m.ecke).frame(width: 360, height: 144).allowsHitTesting(false)   // liegt unter allem, muss aber im Fenster sein
-      Kulisse().ignoresSafeArea()
-      Weltbild().ignoresSafeArea()
+      Weltbild().ignoresSafeArea()   // bis sie steht, liegt die Kulisse darüber
       if m.z.phase == .lobby { auswahl.transition(.opacity) } else { FahrtAnsicht().environment(\.colorScheme, .dark).transition(.opacity) }   // Tafeln aus dunklem Glas, bei jeder Tageszeit
       Einblendungen()
       #if DEBUG
@@ -40,7 +39,7 @@ struct Wurzel: View {
       #endif
       #if DEBUG
       if ProcessInfo.processInfo.arguments.contains("-eckebild") {   // die Ecke zum Ansehen, wo es kein Bild-in-Bild gibt
-        EckeBild(z: m.z, name: m.titel, bahn: m.bahn).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
+        EckeBild(z: m.z, name: m.titel).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(60)
       }
       #endif
     }
@@ -70,7 +69,42 @@ extension View {
    iPhone quer und hochkant, ohne dass etwas umbricht. */
 func mass(_ s: CGSize) -> CGFloat { min(s.height, s.width * 0.5625) }
 
-/* Kulisse, bis die 3D-Welt da ist: ein heller Himmel, nichts weiter. Sie steht nur beim Start kurz da. */
+/* Kulisse, bis die 3D-Welt da ist: Himmel, Wolken und Hügel in den Farben der Welt, gemalt und sofort da. Die Welt baut sich
+   dahinter und kommt weich hervor, so ist der Start nie leer (Wunsch von Lukas, 31.12.2026). Die Wolken ziehen langsam. */
 struct Kulisse: View {
-  var body: some View { LinearGradient(stops: [.init(color: Color(red: 0.42, green: 0.68, blue: 0.86), location: 0), .init(color: Color(red: 0.80, green: 0.89, blue: 0.90), location: 0.6), .init(color: Color(red: 0.60, green: 0.74, blue: 0.52), location: 0.62), .init(color: Color(red: 0.38, green: 0.56, blue: 0.36), location: 1)], startPoint: .top, endPoint: .bottom) }
+  private static func f(_ h: UInt32) -> Color { Color(red: Double((h >> 16) & 255) / 255, green: Double((h >> 8) & 255) / 255, blue: Double(h & 255) / 255) }
+  @State private var zug = false
+  var body: some View {
+    GeometryReader { g in
+      let b = g.size.width, h = g.size.height
+      ZStack(alignment: .topLeading) {
+        LinearGradient(stops: [.init(color: Kulisse.f(0x3E97F0), location: 0), .init(color: Kulisse.f(0xA9DCF6), location: 0.42), .init(color: Kulisse.f(0xEFF6F6), location: 0.62)], startPoint: .top, endPoint: .bottom)
+        RadialGradient(colors: [Kulisse.f(0xFFF6E2).opacity(0.85), Kulisse.f(0xFFF6E2).opacity(0.3), .clear], center: UnitPoint(x: 0.2, y: 0.6), startRadius: 0, endRadius: b * 0.22)
+        ForEach(0..<4, id: \.self) { i in Wolke().frame(width: b * [0.13, 0.09, 0.16, 0.07][i], height: b * [0.045, 0.032, 0.055, 0.025][i]).offset(x: b * [0.30, 0.54, 0.70, 0.90][i] + (zug ? b * 0.02 : 0), y: h * [0.20, 0.36, 0.16, 0.33][i]) }
+        huegel(0xB9DCD2, 0x9CCBB8, 0.60, 0.050, 2.1, 0.4, h)
+        huegel(0x9AD09A, 0x7DBE84, 0.68, 0.045, 1.5, 2.2, h)
+        huegel(0x86CC74, 0x5FAF5C, 0.78, 0.050, 1.0, 4.4, h)
+      }
+    }
+    .onAppear { withAnimation(.linear(duration: 12)) { zug = true } }
+  }
+  private func huegel(_ oben: UInt32, _ unten: UInt32, _ y: CGFloat, _ hub: CGFloat, _ wellen: CGFloat, _ ab: CGFloat, _ h: CGFloat) -> some View {
+    Huegelzug(y: y, hub: hub, wellen: wellen, ab: ab).fill(LinearGradient(colors: [Kulisse.f(oben), Kulisse.f(unten)], startPoint: UnitPoint(x: 0.5, y: y - hub), endPoint: .bottom))
+  }
+}
+private struct Huegelzug: Shape {
+  let y: CGFloat, hub: CGFloat, wellen: CGFloat, ab: CGFloat
+  func path(in r: CGRect) -> Path {
+    var p = Path(); p.move(to: CGPoint(x: 0, y: r.height))
+    for i in 0...80 { let x = CGFloat(i) / 80, w = sin(x * wellen * 2 * .pi + ab) * 0.7 + sin(x * wellen * 4.3 * .pi + ab * 1.7) * 0.3; p.addLine(to: CGPoint(x: x * r.width, y: r.height * (y - hub * w))) }
+    p.addLine(to: CGPoint(x: r.width, y: r.height)); p.closeSubpath(); return p
+  }
+}
+private struct Wolke: View {
+  var body: some View {
+    GeometryReader { g in let b = g.size.width, h = g.size.height
+      Path { p in for (x, y, r) in [(0.16, 0.74, 0.26), (0.34, 0.52, 0.42), (0.56, 0.46, 0.46), (0.76, 0.62, 0.36), (0.90, 0.78, 0.22)] as [(CGFloat, CGFloat, CGFloat)] { p.addEllipse(in: CGRect(x: b * x - h * r, y: h * (y - r), width: 2 * h * r, height: 2 * h * r)) }; p.addRoundedRect(in: CGRect(x: b * 0.14, y: h * 0.62, width: b * 0.78, height: h * 0.38), cornerSize: CGSize(width: h * 0.19, height: h * 0.19)) }
+        .fill(LinearGradient(colors: [.white, Color(red: 0.88, green: 0.93, blue: 0.98)], startPoint: .top, endPoint: .bottom)).compositingGroup().opacity(0.95)
+    }
+  }
 }

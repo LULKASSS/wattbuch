@@ -35,6 +35,7 @@ import MediaPlayer
   private var nr = 0, leer = 0, anstoss = 0, gesprungen = 0.0
   private var vorn = true, soll = false   // vorn = Wattbuch selbst ist zu sehen
   private var warAn = false, verlassen = 0.0
+  private var anteil = 1.0   // Leistung gegen das Ziel, geglättet
   private let geburt = CACurrentMediaTime()
   private var zwang = ProcessInfo.processInfo.arguments.contains("-ecke")   // Probe: auch ohne Rolle
   private let spaet = ProcessInfo.processInfo.arguments.contains("-eckespaet") // Probe: die Rolle gilt erst nach 20 s als da, etwa wenn schon eine andere App vorn ist
@@ -139,13 +140,15 @@ import MediaPlayer
     if !zeigen && pip.isPictureInPictureActive { pip.stopPictureInPicture() }
   }
   /* Ein neues Bild der Anzeige */
-  func zeige(_ z: Zustand, name: String, bahn: Bahn?) {
+  func zeige(_ z: Zustand, name: String) {
     #if os(tvOS)
     let glasig = sendung.durchsichtig
     #else
     let glasig = false
     #endif
-    let r = ImageRenderer(content: EckeBild(z: z, name: name, bahn: bahn, durchsichtig: glasig))
+    /* Der Grund folgt der Leistung mit etwas Ruhe, damit er an der Grenze zum Ziel nicht flackert */
+    let soll = z.ziel > 0 ? (z.w ?? 0) / z.ziel : 1; anteil += (soll - anteil) * 0.25
+    let r = ImageRenderer(content: EckeBild(z: z, name: name, anteil: anteil, durchsichtig: glasig))
     r.scale = 1; r.isOpaque = false
     guard let bild = r.cgImage, let pb = Ecke.pixel(bild) else { leer += 1; return }
     #if os(tvOS)
@@ -282,7 +285,7 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
                                  encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &vt)
       if let vt {
         let props: [CFString: Any] = [kVTCompressionPropertyKey_RealTime: true, kVTCompressionPropertyKey_AllowFrameReordering: false, kVTCompressionPropertyKey_MaxKeyFrameInterval: 1,
-                                      kVTCompressionPropertyKey_ExpectedFrameRate: 5, kVTCompressionPropertyKey_AverageBitRate: 900_000,
+                                      kVTCompressionPropertyKey_ExpectedFrameRate: 5, kVTCompressionPropertyKey_AverageBitRate: 4_000_000,
                                       kVTCompressionPropertyKey_AlphaChannelMode: kVTAlphaChannelMode_PremultipliedAlpha, kVTCompressionPropertyKey_TargetQualityForAlpha: 0.9]
         for (k, v) in props { VTSessionSetProperty(vt, key: k, value: v as CFTypeRef) }
         VTCompressionSessionPrepareToEncodeFrames(vt)
@@ -291,6 +294,8 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
       }
       print("Ecke: ohne Durchsicht (kein Kodierer)"); schloss.withLock { alpha = false }
     }
+    /* Jedes Bild ist ein Vollbild (sonst wartet der Spieler): 4 Mbit/s sind rund 100 KB je Bild, damit Zahlen und Verlauf sauber
+       bleiben. Der Strom verlässt das Gerät nie. Mit 0,6 Mbit/s waren es 15 KB, das sah matschig aus. */
     let spez = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
     VTCompressionSessionCreate(allocator: nil, width: Int32(EckeBild.groesse.width), height: Int32(EckeBild.groesse.height), codecType: kCMVideoCodecType_H264,
                                encoderSpecification: spez, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &vt)
@@ -300,7 +305,7 @@ final class Sendung: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
     }
     guard let vt else { print("Ecke: kein Kodierer"); return }
     let props: [CFString: Any] = [kVTCompressionPropertyKey_RealTime: true, kVTCompressionPropertyKey_AllowFrameReordering: false, kVTCompressionPropertyKey_MaxKeyFrameInterval: 1,
-                                  kVTCompressionPropertyKey_ExpectedFrameRate: 5, kVTCompressionPropertyKey_AverageBitRate: 600_000, kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_Main_AutoLevel]
+                                  kVTCompressionPropertyKey_ExpectedFrameRate: 5, kVTCompressionPropertyKey_AverageBitRate: 4_000_000, kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_Main_AutoLevel]
     for (k, v) in props { VTSessionSetProperty(vt, key: k, value: v as CFTypeRef) }
     VTCompressionSessionPrepareToEncodeFrames(vt)
     kodierer = vt; start = CACurrentMediaTime(); letzte = -1
@@ -436,92 +441,86 @@ struct EckeAnker: UIViewRepresentable {
   func updateUIView(_ v: Flaeche, context: Context) { v.setNeedsLayout() }
 }
 
-/* Was in der Ecke steht (Wunsch von Lukas, 10.12.2026): ein schmaler Streifen, nur Zahlen, nichts vom Spiel.
-   Durchsichtig geht nicht, Bild-in-Bild ist immer ein Videobild; dunkel und flach verdeckt es am wenigsten.
-   In der Fahrt: Watt in Signalfarbe, das Ziel (Coach), Kilometer, Schnitt km/h und Schnitt Watt. Davor: „Tritt los“. */
-/* Glas wie Liquid Glass von tvOS, so gut es in einem Videobild geht: Durchsicht kann Bild-in-Bild nicht, also ein
-   rauchiger, kühler Grund mit Lichtkante oben, weichem Schein und heller Fassung, der zur Systemoberfläche passt */
-struct Glas: View {
-  var durchsichtig = false
-  static let rund: CGFloat = 46
-  var body: some View {
-    if durchsichtig {
-      /* halb durchsichtig und rund: was dahinter läuft, scheint durch (nur mit Video mit Durchsicht) */
-      ZStack {
-        LinearGradient(colors: [Color(red: 0.14, green: 0.19, blue: 0.20).opacity(0.62), Color(red: 0.04, green: 0.08, blue: 0.085).opacity(0.72)], startPoint: .top, endPoint: .bottom)
-        RadialGradient(colors: [Color.white.opacity(0.14), .clear], center: UnitPoint(x: 0.22, y: -0.3), startRadius: 0, endRadius: 520)
-        LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
-        RoundedRectangle(cornerRadius: Glas.rund, style: .continuous).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.5), Color.white.opacity(0.08), Color.white.opacity(0.22)], startPoint: .top, endPoint: .bottom), lineWidth: 3)
-      }
-      .clipShape(RoundedRectangle(cornerRadius: Glas.rund, style: .continuous))
-    } else { deckend }
-  }
-  private var deckend: some View {
-    ZStack {
-      LinearGradient(colors: [Color(red: 0.15, green: 0.20, blue: 0.21), Color(red: 0.07, green: 0.11, blue: 0.12), Color(red: 0.04, green: 0.08, blue: 0.085)], startPoint: .top, endPoint: .bottom)
-      RadialGradient(colors: [Color.white.opacity(0.16), .clear], center: UnitPoint(x: 0.22, y: -0.3), startRadius: 0, endRadius: 520)
-      RadialGradient(colors: [Color(red: 0.55, green: 0.95, blue: 0.72).opacity(0.08), .clear], center: UnitPoint(x: 0.95, y: 1.3), startRadius: 0, endRadius: 520)
-      LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
-      RoundedRectangle(cornerRadius: 0).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.06), Color.white.opacity(0.18)], startPoint: .top, endPoint: .bottom), lineWidth: 3)
-    }
-  }
-}
-
+/* Was in der Ecke steht. Sie liegt klein über einem Film und wird aus dem Augenwinkel gelesen, deshalb sagt schon der Grund,
+   ob es passt: grün im Ziel, bernstein darunter, rot darüber, blau in der Pause (Wunsch von Lukas, 31.12.2026: „grafisch noch
+   ein bisschen schöner, schönere Zahlen“). Darauf die Watt so groß wie es geht, rechts das Ziel, dazwischen der Balken mit dem
+   Strich am Ziel (wie am Tacho), unten km, km/h, Ø Watt und Steigung. Durchsichtig geht nicht, Bild-in-Bild ist immer ein
+   Videobild. */
 struct EckeBild: View {
-  static let groesse = CGSize(width: 960, height: 200)
-  let z: Zustand, name: String, bahn: Bahn?
-  var durchsichtig = false
+  nonisolated static let groesse = CGSize(width: 960, height: 272)
+  let z: Zustand, name: String
+  var anteil: Double? = nil, durchsichtig = false
+  private var faehrt: Bool { z.phase == .ride && !z.pause && z.w != nil }
+  private var watt: Double? { z.phase == .done ? z.mittel.w : z.w }
   var body: some View {
-    let w = z.w ?? 0, lg = lage(w, z.ziel), faehrt = z.phase == .ride && !z.pause
-    let farbe = !faehrt ? Farbe.fg : lg == .ok ? Farbe.gut : lg == .drunter ? Farbe.bernstein : Farbe.rot
-    HStack(alignment: z.phase == .lobby || z.phase == .count ? .lastTextBaseline : .center, spacing: 0) {
-      if z.phase == .lobby {
-        Text("Tritt los").font(.breit(84)).tracking(-3)
-        Spacer(minLength: 24)
-        Text(name).font(.s(46, .semibold)).foregroundStyle(Farbe.fg2).lineLimit(1).minimumScaleFactor(0.5)
-      } else if z.phase == .count {
-        Text(String(Int(z.count.rounded(.up)))).font(.breit(130))
-        Spacer()
-      } else {
-        HStack(alignment: .lastTextBaseline, spacing: 6) {
-          Text(z.w.map { fmt($0) } ?? "–").font(.breit(124)).tracking(-5).foregroundStyle(farbe).fixedSize()
-          Text("W").font(.s(34, .bold)).foregroundStyle(Farbe.fg2)
+    let t = faehrt ? EckeBild.stimmung(anteil ?? (z.ziel > 0 ? (z.w ?? 0) / z.ziel : 1)) : .nacht
+    Group { if z.phase == .lobby || z.phase == .count { davor } else { fahrt } }
+      .padding(.horizontal, 34).frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height)
+      .background { grund(t) }
+      .foregroundStyle(.white).monospacedDigit().lineLimit(1)
+  }
+  private var fahrt: some View {
+    VStack(spacing: 0) {
+      HStack(alignment: .center, spacing: 0) {
+        HStack(alignment: .lastTextBaseline, spacing: 12) { Text(watt.map { fmt($0) } ?? "–").font(.breit(166, .bold)).tracking(-7); Text(z.phase == .done ? "Ø W" : "W").font(.s(58, .semibold)).opacity(0.85) }.fixedSize()
+        Spacer(minLength: 20)
+        if z.phase == .done { Text("Fertig").font(.breit(76, .bold)) }
+        else if z.w == nil { Text("Rolle wecken").font(.s(58, .bold)) }
+        else if z.pause { Text("Pause").font(.breit(76, .bold)) }
+        else {
+          /* Das Ziel: da müsste ich sein (Wunsch von Lukas, 10.12.2026) */
+          VStack(alignment: .trailing, spacing: -12) {
+            Text(z.testStufe.map { "Stufe \($0)" } ?? (z.coach ? (z.wechselGleich ? nil : z.wechsel) ?? "Coach" : "Ziel")).font(.s(42, .semibold)).opacity(0.9)
+            Text(fmt(z.ziel)).font(.breit(94, .bold)).tracking(-4)
+          }.fixedSize()
         }
-        .fixedSize()
-        /* Das Ziel hängt an der Wattzahl: da müsste ich sein (Wunsch von Lukas, 10.12.2026) */
-        VStack(alignment: .leading, spacing: -6) {
-          Text(z.pause ? "Pause" : z.phase == .done ? "Fertig" : z.coach ? (z.wechselGleich ? nil : z.wechsel) ?? "Coach" : "Ziel").font(.s(26, .bold))
-          HStack(alignment: .lastTextBaseline, spacing: 4) { Text(fmt(z.ziel)).font(.breit(64)).tracking(-2); Text("W").font(.s(24, .bold)) }
-        }
-        .foregroundStyle(Farbe.bernstein).fixedSize()
-        .padding(.leading, 22).overlay(alignment: .leading) { Rectangle().fill(Farbe.bernstein.opacity(0.6)).frame(width: 3).padding(.vertical, 6) }
-        .padding(.leading, 20)
-        Spacer(minLength: 16)
-        /* rechts ein Viereck: km und km/h, darunter Ø Watt und Steigung */
-        let steil = z.grade >= 6 ? Farbe.rot : z.grade >= 2.5 ? Farbe.bernstein : z.grade <= -1 ? Farbe.kuehl : Farbe.fg
-        Grid(alignment: .leadingLastTextBaseline, horizontalSpacing: 34, verticalSpacing: 2) {
-          GridRow { klein(fmt(z.s / 1000, 1), "km"); klein(fmt(z.v * 3.6, 1), "km/h") }
-          GridRow { klein(z.mittel.w.map { fmt($0) } ?? "–", "Ø W"); klein(fmt(z.grade, 1), "%", farbe: steil) }
-        }
-        .fixedSize()
+      }
+      .frame(height: 142).offset(y: faehrt ? 0 : 10)
+      balken.opacity(faehrt ? 1 : 0).padding(.top, 12).padding(.bottom, 4)
+      HStack(alignment: .lastTextBaseline, spacing: 0) {
+        klein(fmt(z.s / 1000, 1), "km"); Spacer(minLength: 12); klein(fmt(z.v * 3.6, 1), "km/h"); Spacer(minLength: 12)
+        klein(z.mittel.w.map { fmt($0) } ?? "–", "W", vor: "Ø"); Spacer(minLength: 12); klein(minus(fmt(z.grade, 1)), "%")
+      }
+      .frame(height: 56)
+    }
+  }
+  private var davor: some View {
+    VStack(alignment: .leading, spacing: -2) {
+      Text(z.phase == .count ? String(Int(z.count.rounded(.up))) : "Tritt los").font(.breit(124, .bold)).tracking(-5)
+      HStack(alignment: .lastTextBaseline, spacing: 34) {
+        Text(name).font(.s(50, .semibold)).opacity(0.9).minimumScaleFactor(0.6); Spacer(minLength: 0)
+        if let w = z.w { klein(fmt(w), "W") }; if let p = z.hr { klein(fmt(p), "Puls") }
       }
     }
-    .padding(.horizontal, 30).padding(.bottom, z.phase == .lobby || z.phase == .count ? 34 : 0)
-    .frame(width: EckeBild.groesse.width, height: EckeBild.groesse.height, alignment: z.phase == .lobby || z.phase == .count ? .bottom : .center)
-    .background(Glas(durchsichtig: durchsichtig))
-    .foregroundStyle(Farbe.fg).monospacedDigit()
-    .shadow(color: durchsichtig ? .black.opacity(0.6) : .clear, radius: 5, y: 1)
   }
-  private func klein(_ zahl: String, _ was: String, farbe: Color = Farbe.fg) -> some View {
-    HStack(alignment: .lastTextBaseline, spacing: 7) {
-      Text(zahl).font(.breit(52)).tracking(-2).foregroundStyle(farbe)
-      Text(was).font(.s(24, .bold)).foregroundStyle(Farbe.fg2)
+  /* Wie am Tacho: voll bei dem Anderthalbfachen des Ziels, der Strich steht am Ziel */
+  private var balken: some View {
+    let b = EckeBild.groesse.width - 68, voll = min(1, (z.w ?? 0) / max(z.ziel * 1.5, 1))
+    return ZStack(alignment: .leading) {
+      Capsule().fill(.white.opacity(0.26)).frame(height: 14); Capsule().fill(.white).frame(width: max(14, b * voll), height: 14)
+      Capsule().fill(.white).padding(4).background(Color.black.opacity(0.55), in: Capsule()).frame(width: 18, height: 34).offset(x: b / 1.5 - 9)
     }
+    .frame(width: b, height: 34)
   }
-  private func wert(_ was: String, _ zahl: String, betont: Bool = false) -> some View {
-    VStack(alignment: .leading, spacing: -4) {
-      Text(was).font(.s(24, .bold)).foregroundStyle(betont ? Farbe.bernstein : Farbe.fg2)
-      Text(zahl).font(.breit(58)).tracking(-2)
-    }
+  private func klein(_ zahl: String, _ was: String, vor: String = "") -> some View {
+    HStack(alignment: .lastTextBaseline, spacing: 9) { if !vor.isEmpty { Text(vor).font(.s(38, .medium)).opacity(0.85) }; Text(zahl).font(.s(54, .bold)); Text(was).font(.s(38, .medium)).opacity(0.85) }.fixedSize()
   }
+  @ViewBuilder private func grund(_ t: Stimmung) -> some View {
+    let form = RoundedRectangle(cornerRadius: durchsichtig ? 46 : 0, style: .continuous)
+    LinearGradient(colors: [t.mitte, t.unten], startPoint: .top, endPoint: .bottom)
+      .overlay { RadialGradient(colors: [t.licht.opacity(0.34), .clear], center: .topTrailing, startRadius: 0, endRadius: 620) }
+      .overlay { if let l = EckeBild.linien { Image(decorative: l, scale: 1) } }
+      .opacity(durchsichtig ? 0.8 : 1).clipShape(form)
+  }
+  /* Höhenlinien wie auf dem Helden, einmal gezeichnet: Die Ecke entsteht fünfmal je Sekunde neu */
+  @MainActor private static let linien: CGImage? = zeichneLinien()
+  @MainActor private static func zeichneLinien() -> CGImage? { ImageRenderer(content: Hoehenlinien(saat: 29, kraft: 0.11, mass: 2).frame(width: groesse.width, height: groesse.height)).cgImage }
+  /* Farbe der Lage: im Ziel (±5 %) grün, bis 12 % daneben weich hinüber. Weiße Schrift hat überall mindestens 4,5 : 1. */
+  static func stimmung(_ anteil: Double) -> Stimmung {
+    let ab = min(1, max(0, (abs(anteil - 1) - 0.05) / 0.07)), z = anteil < 1 ? drunter : drueber
+    if ab == 0 { return .tanne }; if ab == 1 { return z }
+    let v = Stimmung.tanne; return Stimmung(oben: v.oben.mix(with: z.oben, by: ab), mitte: v.mitte.mix(with: z.mitte, by: ab), unten: v.unten.mix(with: z.unten, by: ab), licht: v.licht.mix(with: z.licht, by: ab), akzent: z.akzent)
+  }
+  private static let drunter = Stimmung(oben: Color(red: 0.16, green: 0.10, blue: 0), mitte: Color(red: 0.45, green: 0.28, blue: 0), unten: Color(red: 0.61, green: 0.39, blue: 0), licht: Color(red: 1, green: 0.82, blue: 0.3), akzent: Farbe.bernstein)
+  private static let drueber = Stimmung(oben: Color(red: 0.16, green: 0.03, blue: 0.03), mitte: Color(red: 0.46, green: 0.07, blue: 0.07), unten: Color(red: 0.70, green: 0.14, blue: 0.11), licht: Color(red: 1, green: 0.5, blue: 0.42), akzent: Farbe.rot)
 }

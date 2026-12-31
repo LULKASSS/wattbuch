@@ -58,13 +58,16 @@ struct Stufe: Sendable { var K: Double, sicht: Double, baeume: Double, fern: Dou
   }
 }
 
+/* So weit hebt sich das Bild in der Fahrt (Anteil der Höhe), damit der Fuchs über dem Tacho fährt; am Mac heißt es `hoch` */
+private let HEBT = 0.125
+
 @MainActor final class Weltszene {
   let wurzel = Entity(); private let kamera = Entity(), linse = Entity(), himmel = ModelEntity(), wolkenhalt = Entity(), ich = Figur(geist: false), rivale = Figur(geist: true), kegel = ModelEntity()
   private var land: Land?, dinge: Dinge?, wolken: [Vorrat?] = [], wind: Vorrat?, striche: [V3] = [], wolke: [(t: Int, x: Double, z: Double, y: Double, g: Double, w: Double)] = []
   var abo: EventSubscription?, seiten = 16.0 / 9
   private(set) var stufe = 1 { didSet { if stufe != oldValue { neueStufe?(stufe) } } }; var neueStufe: ((Int) -> Void)?; private var bilder = 0, zeit = 0.0; private(set) var bildrate = 60.0
   private var flug = 0.0, sturz = 0.0, uhr = 0.0, neuSeit = 0.0, sAnz = 0.0, qVor = 0.0, neige = 0.0, dunkel = 0.0, windKraft = 0.0, gsVor: Double?, gv = 0.0, vor = Phase.lobby
-  private var camP = V3(0, 300, 0), camL = V3.zero, oP = V3.zero, oL = V3.zero, schub = 0.22, fov = 44.0, roll = 0.0, sicht = 3000.0
+  private var camP = V3(0, 300, 0), camL = V3.zero, oP = V3.zero, oL = V3.zero, schub = 0.22, hoch = 0.0, fov = 44.0, roll = 0.0, sicht = 3000.0
   /* Sprung durch den Dunst: steigt, dann `tu`, wartet, bis dort etwas steht, und klart wieder auf */
   private var nebel = 0.0, sprung: (() -> Void)?, wartet = 0.0
   var bereit: Bool { land != nil }
@@ -88,11 +91,16 @@ struct Stufe: Sendable { var K: Double, sicht: Double, baeume: Double, fern: Dou
   }
   /* Neue Runde: neben der Oberfläche bauen, erst zeigen, wenn dort etwas steht */
   func lade(_ bahn: Bahn) async {
+    #if DEBUG
+    let ab = ContinuousClock.now; func messe(_ was: String) { print("Welt laden:", was, Int(ab.duration(to: .now) / .milliseconds(1)), "ms") }
+    #else
+    func messe(_ was: String) {}
+    #endif
     let figur = Task { await Figur.lade() }
-    if dinge == nil, let d = await Dinge.lade() { richteEin(d) }; guard let d = dinge else { return }
-    guard let neu = await Land.baue(bahn), !Task.isCancelled else { return }; let (p, _) = neu.flugPose(neu.start, 0), G = Stufe.alle[stufe], o = neu.an(neu.start); neu.wurzel.isEnabled = false; wurzel.addChild(neu.wurzel)
+    if dinge == nil, let d = await Dinge.lade() { richteEin(d) }; guard let d = dinge else { return }; messe("Stoffe und Dinge")
+    guard let neu = await Land.baue(bahn), !Task.isCancelled else { return }; messe("Land"); let (p, _) = neu.flugPose(neu.start, 0), G = Stufe.alle[stufe], o = neu.an(neu.start); neu.wurzel.isEnabled = false; wurzel.addChild(neu.wurzel)
     for i in 0..<300 { neu.gel.update(p, K: G.K, sicht: 9000, dt: 0); neu.bau.update(o.x, o.z, SIMD2(neu.tangente(neu.start).x, neu.tangente(neu.start).z), G, hinten: 330); if i > 4 && neu.gel.offen == 0 && (neu.bau.offen < 12 || i > 120) { break }; try? await Task.sleep(for: .milliseconds(12)); if Task.isCancelled { neu.schliesse(); return } }
-    if !ich.da { await figur.value; ich.ziehAn(d.stoffe); rivale.ziehAn(d.stoffe) }
+    messe("Kacheln"); if !ich.da { await figur.value; ich.ziehAn(d.stoffe); rivale.ziehAn(d.stoffe) }; messe("Fuchs")
     let tausche = { [self] in land?.schliesse(); land = neu; neu.wurzel.isEnabled = true; neu.bau.zeige(); flug = neu.start; sAnz = 0; neuSeit = uhr; (camP, camL) = neu.flugPose(flug, uhr); vor = .lobby }
     if land == nil { tausche(); nebel = 1; wartet = 0.2 } else { blende(tausche) }
   }
@@ -112,20 +120,20 @@ struct Stufe: Sendable { var K: Double, sicht: Double, baeume: Double, fern: Dou
       if simd_distance(L.verfolger(0).0, camP) > 900 { blende { [self] in if vor == .count, let l = land { (camP, camL) = l.flugPose(0, uhr); oP = camP; oL = camL } } }
     }
     if lobby && vor != .lobby { flug = L.wo(sAnz); sAnz = 0; L.leben.raeume() }; vor = z.phase
-    let faehrt = z.phase == .ride && !z.pause; var zielSchub = 0.22, zielFov = 44.0, zielRoll = 0.0, tag = L.form.land.tag, s = 0.0
+    let faehrt = z.phase == .ride && !z.pause; var zielSchub = 0.22, zielHoch = 0.0, zielFov = 44.0, zielRoll = 0.0, tag = L.form.land.tag, s = 0.0
     if lobby {
       flug += dt * 17; if flug > k.len { if L.rund { flug -= k.len } else { flug = k.len; if sprung == nil && nebel == 0 { blende { [self] in if vor == .lobby, let l = land { flug = 0; (camP, camL) = l.flugPose(0, uhr) } } } } }
       let (p, l) = L.flugPose(flug, uhr); camP += (p - camP) * nach(1.6); camL += (l - camL) * nach(1.6); s = flug
     } else if z.phase == .count {
       let e0 = sprung == nil ? min(1, sturz + dt / 2.6) : 0; sturz = e0; let e = e0 < 0.5 ? 4 * e0 * e0 * e0 : 1 - pow(-2 * e0 + 2, 3) / 2, (p, l) = L.verfolger(0); tag = mische(tag, 120, e)
-      if sprung == nil { camP = mische(oP, p, e) + HOCH * (sin(e * .pi) * 26); camL = mische(oL, l, e) } else { s = flug }; zielSchub = mische(0.22, 0.13, e); schub = zielSchub; zielFov = mische(44, 58, e); fov = zielFov
+      if sprung == nil { camP = mische(oP, p, e) + HOCH * (sin(e * .pi) * 26); camL = mische(oL, l, e) } else { s = flug }; zielSchub = mische(0.22, 0, e); schub = zielSchub; zielHoch = HEBT * e; hoch = zielHoch; zielFov = mische(44, 58, e); fov = zielFov
     } else {
       /* zwischen den Takten (zehn pro Sekunde) weiterrollen, damit die Fahrt nicht ruckelt */
       if faehrt { sAnz += z.v * dt; sAnz += (z.s - sAnz) * (abs(z.s - sAnz) > 60 ? 1 : nach(4)) } else { sAnz = z.s }
       s = L.endlos ? max(sAnz, 0) : min(max(sAnz, 0), k.len); let (p, l) = L.verfolger(s), sprang = simd_distance(p, camP) > 60; camP += (p - camP) * (sprang ? 1 : nach(7)); camL += (l - camL) * (sprang ? 1 : nach(9))
-      zielSchub = 0.13; zielFov = 58 + min(12, max(0, z.v - 6)) * 1.5; zielRoll = min(0.18, max(-0.18, -L.kruemmung(s + 6) * 18)); tag = 120 + z.t   // links unten stehen die Werte, der Fuchs fährt rechts daneben
+      if z.phase == .done { zielSchub = 0.2 } else { zielSchub = 0; zielHoch = HEBT }; zielFov = 58 + min(12, max(0, z.v - 6)) * 1.5; zielRoll = min(0.18, max(-0.18, -L.kruemmung(s + 6) * 18)); tag = 120 + z.t   // unten in der Mitte steht der Tacho, der Fuchs fährt darüber; nach der Fahrt steht links das Ergebnis
     }
-    schub = mische(schub, zielSchub, nach(3)); fov = mische(fov, zielFov, nach(3)); roll = mische(roll, zielRoll, nach(2.5)); sicht = mische(sicht, lobby ? G.sicht * 1.05 : G.sicht * 0.6, nach(2.5))
+    schub = mische(schub, zielSchub, nach(3)); hoch = mische(hoch, zielHoch, nach(3)); fov = mische(fov, zielFov, nach(3)); roll = mische(roll, zielRoll, nach(2.5)); sicht = mische(sicht, lobby ? G.sicht * 1.05 : G.sicht * 0.6, nach(2.5))
     kamera.look(at: F3(camL), from: F3(camP), relativeTo: nil); if abs(roll) > 0.001 { kamera.orientation *= simd_quatf(angle: Float(roll), axis: [0, 0, 1]) }
     stelleLinse(lobby ? 2 : 0.4); himmel.position = F3(camP)
 
@@ -163,9 +171,9 @@ struct Stufe: Sendable { var K: Double, sicht: Double, baeume: Double, fern: Dou
     print("Welt:", Int(bildrate.rounded()), "Bilder/s, Stufe", stufe, "Kacheln", land?.gel.kacheln ?? 0, "Dinge", land?.bau.dichte ?? 0)
     #endif
   }
-  /* Eigene Abbildung: Die Mitte des Bildes rückt zur Seite, ohne dass sich die Perspektive verzieht */
+  /* Eigene Abbildung: Die Mitte des Bildes rückt zur Seite und nach oben, ohne dass sich die Perspektive verzieht */
   private func stelleLinse(_ nah: Double) {
-    let f = 1 / tan(fov * .pi / 360); linse.components.set(ProjectiveTransformCameraComponent(projectionMatrix: simd_float4x4([Float(f / seiten), 0, 0, 0], [0, Float(f), 0, 0], [Float(-2 * schub), 0, 0, -1], [0, 0, Float(nah), 0])))
+    let f = 1 / tan(fov * .pi / 360); linse.components.set(ProjectiveTransformCameraComponent(projectionMatrix: simd_float4x4([Float(f / seiten), 0, 0, 0], [0, Float(f), 0, 0], [Float(-2 * schub), Float(-2 * hoch), 0, -1], [0, 0, Float(nah), 0])))
   }
   private func wolkenZug(_ tief: Double) {
     let D = 2600.0, zug = uhr * 0.0011, c = cos(zug), s = sin(zug); var l: [[simd_float4x4]] = [[], [], []]

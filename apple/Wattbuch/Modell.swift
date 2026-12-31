@@ -126,7 +126,7 @@ import WattbuchFunk
     }
     /* Unter den Runden steht die vorn, die zuletzt gefahren wurde, in ihrer Richtung. Gewählt ist aber die freie Fahrt:
        aufsteigen, lostreten, der Coach führt (Wunsch von Lukas, 10.12.2026). */
-    let letzte = speicher.fahrten().last { f in runden.contains { $0.id == f.routeId } }
+    let letzte = speicher.kurze(ftpJetzt: werte.ftp).last { f in runden.contains { $0.id == f.routeId } }
     wahl = runden.firstIndex { $0.id == letzte?.routeId } ?? 0; rev = letzte?.rev ?? false
     profile = runden.map { WattbuchKern.bahn($0, rev: false) }
     #if DEBUG && os(iOS)
@@ -146,6 +146,9 @@ import WattbuchFunk
     werteAus(); garmin.hole(); health.hole()
     #endif
     waehleFrei()
+    #if DEBUG
+    if Modell.faehrt && ProcessInfo.processInfo.arguments.contains("-runde") { waehle(wahl, rev: rev) }   // zum Ansehen: eine Runde statt der freien Fahrt
+    #endif
     geraete?.starte()
     starteAbgleich()
     Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takt() } }
@@ -173,7 +176,7 @@ import WattbuchFunk
     if z.phase == .lobby { if neuLaden { ladeNeu() }; if jetzt > abgleichFaellig { abgleichFaellig = jetzt + 300; rechnePlan(); gleicheAb(); holeRouten() } }   // in der Lobby alle fünf Minuten nachsehen
     /* Die Ecke: fünfmal pro Sekunde ein Bild; zu sehen, solange die Rolle verbunden ist */
     bildNr += 1
-    if Modell.faehrt && ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel, bahn: bahn); let soll = eckeImmer || z.phase == .ride || z.phase == .count; ecke.setze(soll && z.geraete[.rolle] == .an, gemerkt: soll && (sim || geraete?.gemerkt[.rolle] != nil)) }
+    if Modell.faehrt && ecke.moeglich && bildNr % 2 == 0 { ecke.zeige(z, name: titel); let soll = eckeImmer || z.phase == .ride || z.phase == .count; ecke.setze(soll && z.geraete[.rolle] == .an, gemerkt: soll && (sim || geraete?.gemerkt[.rolle] != nil)) }
     #if canImport(UIKit)
     let wach = z.phase == .ride || z.phase == .count
     if UIApplication.shared.isIdleTimerDisabled != wach { UIApplication.shared.isIdleTimerDisabled = wach }   // kein Bildschirmschoner in der Fahrt
@@ -257,15 +260,20 @@ import WattbuchFunk
     if let l = ausgepackt[p] { return l }
     let l = ausPolyline(p); ausgepackt[p] = l; return l
   }
+  /* Die vollen Fahrten (für Bestzeit und Rivale) liest das Apple TV neben der Oberfläche, sonst stünde beim Start das Bild */
+  private func ladeVolle() {
+    guard Modell.faehrt, !speicher.voll else { return }
+    let lade = speicher.ladung; Task { let l = await Task.detached(priority: .utility) { lade() }.value; speicher.uebernimm(l) }
+  }
   private func ladeBuch() {
-    let alle = speicher.fahrten(); let w = speicher.wege() ?? [:]; if w != wege { wege = w }
-    fahrten = alle.reversed().map { kurz($0, ftpJetzt: werte.ftp) }
+    let w = speicher.wege() ?? [:]; if w != wege { wege = w }
+    fahrten = speicher.kurze(ftpJetzt: werte.ftp).reversed(); ladeVolle()
     rechnePlan()
     #if os(iOS)
     werteAus()
     #endif
     guard !Modell.faehrt else { return }
-    var st: [String: (n: Int, best: Int?)] = [:]
+    let alle = speicher.fahrten(); var st: [String: (n: Int, best: Int?)] = [:]
     for r in runden { st[r.id] = (alle.filter { $0.routeId == r.id }.count, speicher.vorwissen(r, rev: false).rivale?.dauer) }
     rundenStand = st
     /* FTP von selbst (wie am Mac): Sprechen die besten 20 Minuten der letzten sechs Wochen für mehr, gilt das */

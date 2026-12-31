@@ -69,8 +69,9 @@ struct Satz: Sendable {
   static private(set) var da: Dinge?
   let katalog: Katalog, netze: [MeshResource?], stoffe: Stoffe
   static func lade() async -> Dinge? {
-    if let da { return da }; guard let s = await Stoffe.lade(), let u = Bundle.main.url(forResource: "Dinge", withExtension: "bin") ?? ProcessInfo.processInfo.environment["DINGE"].map({ URL(fileURLWithPath: $0) }) else { return nil }
-    let l = await Task.detached { (try? Data(contentsOf: u)).map { liesDinge($0) + kleinteile() } ?? [] }.value; da = Dinge(l, s); return da
+    if let da { return da }; guard let u = Bundle.main.url(forResource: "Dinge", withExtension: "bin") ?? ProcessInfo.processInfo.environment["DINGE"].map({ URL(fileURLWithPath: $0) }) else { return nil }
+    let lesen = Task.detached(priority: .userInitiated) { (try? Data(contentsOf: u)).map { liesDinge($0) + kleinteile() } ?? [] }   // neben den Stoffen her
+    guard let s = await Stoffe.lade() else { return nil }; da = Dinge(await lesen.value, s); return da
   }
   private init(_ l: [Dingnetz], _ s: Stoffe) { katalog = Katalog(l); netze = l.map { netzAus($0.ecken, $0.idx) }; stoffe = s }
   func vorrat(_ nr: Int, _ a: Dingfarbe, _ b: Dingfarbe, wolke: Bool = false) -> Vorrat? { guard nr >= 0, let n = netze[nr] else { return nil }; func gewuerfelt(_ f: Dingfarbe) -> Bool { if case .reihe = f { true } else { false } }; return Vorrat(n, wolke ? stoffe.wolke : stoffe.dingstoff(a, b), raster: gewuerfelt(a) || gewuerfelt(b)) }

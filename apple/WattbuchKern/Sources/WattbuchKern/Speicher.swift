@@ -9,7 +9,7 @@ public final class Speicher {
   private var griff: FileHandle?
   private var fahrtenKopie: [Fahrt]?   // alle Fahrten einmal gelesen: Am Apple TV sind es schnell über 10 MB, das bremste jeden Rundenwechsel
   private var werteKopie: Werte?
-  private var fahrtenZahl = -1
+  private var fahrtenZahl = -1, fassung = 0
   private var journal: URL { ordner.appendingPathComponent("laufend.jsonl") }
   private func dir(_ n: String) -> URL { ordner.appendingPathComponent(n, isDirectory: true) }
 
@@ -18,7 +18,7 @@ public final class Speicher {
     for n in ["strecken", "fahrten"] { try? fm.createDirectory(at: ordner.appendingPathComponent(n), withIntermediateDirectories: true) }
   }
   /* Der Abgleich hat Dateien geändert: beim nächsten Zugriff neu lesen */
-  public func neuLesen() { fahrtenKopie = nil; werteKopie = nil; fahrtenZahl = -1 }
+  public func neuLesen() { fahrtenKopie = nil; werteKopie = nil; fahrtenZahl = -1; fassung += 1 }
   private func sicher(_ id: String) -> String { String(id.map { $0.isASCII && ($0.isLetter || $0.isNumber || "._~-".contains($0)) ? $0 : "_" }) }
   private func lies<T: Decodable>(_ url: URL, _ t: T.Type) -> T? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(t, from: $0) } }
   /* erst daneben schreiben, dann tauschen: nie eine halbe Datei */
@@ -48,11 +48,40 @@ public final class Speicher {
     if let f = fahrtenKopie, n == fahrtenZahl { return f }
     let f = alle("fahrten", Fahrt.self).sorted { $0.start < $1.start }; fahrtenKopie = f; fahrtenZahl = n; return f
   }
+  /* Alle Fahrten zu lesen dauert (150 Stunden Fahrt sind 25 MB und gut eine Sekunde), und beim Start wartete das erste Bild
+     darauf. Deshalb liest die App sie nach dem Start im Hintergrund: `lade` neben der Oberfläche, `uebernimm` legt sie hin,
+     wenn sich seitdem nichts geändert hat. Wer sie vorher braucht, liest sie wie bisher selbst. */
+  public var voll: Bool { fahrtenKopie != nil }
+  public var ladung: @Sendable () -> (fahrten: [Fahrt], zahl: Int, fassung: Int) {
+    let o = dir("fahrten"), f = fassung
+    return {
+      let d = ((try? FileManager.default.contentsOfDirectory(at: o, includingPropertiesForKeys: nil)) ?? [])
+      let l = d.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { u in (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(Fahrt.self, from: $0) } }
+      return (l.sorted { $0.start < $1.start }, d.count, f)
+    }
+  }
+  public func uebernimm(_ l: (fahrten: [Fahrt], zahl: Int, fassung: Int)) { if fahrtenKopie == nil, l.fassung == fassung { fahrtenKopie = l.fahrten; fahrtenZahl = l.zahl } }
+  /* Die Kennzahlen aller Fahrten, älteste zuerst. Sie liegen gemerkt in kurz.json (nur auf diesem Gerät, nicht im Abgleich);
+     gelesen wird eine Fahrt nur, wenn ihre Datei neu oder anders ist. Die FTP von heute zählt nur bei Fahrten ohne eigene. */
+  private struct Merk: Codable { var groesse: Int, am: Double, ftp: Double?, k: FahrtKurz }
+  private struct Merker: Codable { var fassung: Int, zone: String, fahrten: [String: Merk] }
+  public static let kurzFassung = 1   // erhöhen, wenn `kurz` anders rechnet oder mehr liefert
+  public func kurze(ftpJetzt: Double) -> [FahrtKurz] {
+    let u = ordner.appendingPathComponent("kurz.json"), zone = TimeZone.current.identifier, alt = lies(u, Merker.self).flatMap { $0.fassung == Speicher.kurzFassung && $0.zone == zone ? $0.fahrten : nil } ?? [:]
+    var neu: [String: Merk] = [:], anders = false
+    for d in ((try? fm.contentsOfDirectory(at: dir("fahrten"), includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? []) where d.pathExtension == "json" {
+      let w = try? d.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]), n = d.lastPathComponent, groesse = w?.fileSize ?? -1, am = w?.contentModificationDate?.timeIntervalSince1970 ?? 0
+      if let m = alt[n], m.groesse == groesse, abs(m.am - am) < 0.001, m.ftp == nil || m.ftp == ftpJetzt { neu[n] = m; continue }
+      anders = true; if let f = lies(d, Fahrt.self) { neu[n] = Merk(groesse: groesse, am: am, ftp: f.ftp > 0 ? nil : ftpJetzt, k: kurz(f, ftpJetzt: ftpJetzt)) }
+    }
+    if anders || neu.count != alt.count { schreib(u, Merker(fassung: Speicher.kurzFassung, zone: zone, fahrten: neu)) }
+    return neu.sorted { $0.key < $1.key }.map(\.value.k).sorted { $0.start < $1.start }
+  }
   public func fahrt(_ id: String) -> Fahrt? { lies(dir("fahrten").appendingPathComponent(sicher(id) + ".json"), Fahrt.self) }
   /* Löschen: Datei weg; zurück kommt ihr Name im Abgleich, damit sie dort als gelöscht markiert wird */
-  @discardableResult public func fahrtLoeschen(_ id: String) -> String { let n = "fahrten/" + sicher(id) + ".json"; try? fm.removeItem(at: ordner.appendingPathComponent(n)); fahrtenKopie = nil; return n }
+  @discardableResult public func fahrtLoeschen(_ id: String) -> String { let n = "fahrten/" + sicher(id) + ".json"; try? fm.removeItem(at: ordner.appendingPathComponent(n)); fahrtenKopie = nil; fassung += 1; return n }
   @discardableResult public func streckeLoeschen(_ id: String) -> String { let n = "strecken/" + sicher(id) + ".json"; try? fm.removeItem(at: ordner.appendingPathComponent(n)); return n }
-  public func fahrtSpeichern(_ r: Fahrt) { schreib(dir("fahrten").appendingPathComponent(sicher(r.id) + ".json"), r); fahrtenKopie = nil }
+  public func fahrtSpeichern(_ r: Fahrt) { schreib(dir("fahrten").appendingPathComponent(sicher(r.id) + ".json"), r); fahrtenKopie = nil; fassung += 1 }
 
   /* Zeit für eine ganze Runde: Sekunden, bis die Länge der Strecke erreicht ist (alte Fahrten fahren danach weiter) */
   static func rundenzeit(_ dist: [Double]?, _ laenge: Double) -> Int {
