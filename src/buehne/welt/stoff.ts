@@ -3,7 +3,7 @@
    Seit dem 31.12.2026 kräftiger (Wunsch von Lukas): tiefe goldene Sonne vom ersten Tritt an, Bergketten hintereinander,
    Wolkenschatten, die übers Land ziehen, ein goldener Rand im Gegenlicht. Das Deckfeld (Alpha) undurchsichtiger Stoffe sagt,
    wie stark eine Stelle von selbst leuchtet; daraus macht `leuchten.ts` Schein und Sonnenstrahlen. Am Apple TV
-   (apple/Wattbuch/Welt/Stoffe.swift) stehen noch die Farben davor. */
+   (apple/Wattbuch/Welt/Stoffe.swift) stehen dieselben Farben. */
 import * as THREE from 'three';
 import { smooth } from './rauschen';
 
