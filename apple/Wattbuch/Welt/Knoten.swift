@@ -58,6 +58,7 @@ enum Art: String { case f = "float", v2 = "vector2", v3 = "vector3", v4 = "vecto
 @MainActor func kexp(_ a: K) -> K { eins("exp", a) }
 @MainActor func kabs(_ a: K) -> K { eins("absval", a) }
 @MainActor func kganz(_ a: K) -> K { eins("floor", a) }
+@MainActor func kwurzel(_ a: K) -> K { eins("sqrt", a) }
 @MainActor func kbruch(_ a: K) -> K { a - kganz(a) }
 @MainActor func krest(_ a: K, _ b: K) -> K { a - kganz(a / b) * b }
 @MainActor func kklemm(_ a: K) -> K { Netzplan.jetzt.knoten("ND_clamp_\(a.art.rawValue)", a.art, [("in", a)]) }
@@ -93,7 +94,16 @@ struct Eckteil { var schub: K?; var weiter: [Int: K] = [:] }
 /* Baut den Stoff; farbe = fertige Farbe, deckt = Deckkraft (nil = undurchsichtig) */
 /* Der Text entsteht sofort, übersetzt wird nebenher: So warten die Stoffe beim Start nicht aufeinander */
 @MainActor func stoffAus(ecke: () -> Eckteil?, flaeche: () -> (farbe: K, deckt: K?)) -> Task<ShaderGraphMaterial, Error> {
-  let g = Netzplan(); Netzplan.jetzt = g; let e = ecke(), (f, d) = flaeche()
+  let g = Netzplan(); Netzplan.jetzt = g; let e = ecke()
+  g.bekannt = [:]   // Fläche und Ecke teilen keine Knoten: uv2 heißt in beiden gleich, ist aber hinein und heraus nicht dasselbe
+  let (f0, d) = flaeche()
+  /* Am Apple TV liest RealityKit die Farben als P3 und rechnet sie selbst nach sRGB um: Bernstein wird Gelb, Grün zu satt,
+     und Mattes rutscht über `BAND` und leuchtet. Darum gehen sie hier schon als P3 hinaus, dann kommen sie an wie am Mac */
+  #if os(tvOS)
+  let f = v3(kdot(f0, v3(0.8224622, 0.1775380, 0)), kdot(f0, v3(0.0331942, 0.9668058, 0)), kdot(f0, v3(0.0170826, 0.0723974, 0.9105199)))
+  #else
+  let f = f0
+  #endif
   let c = g.knoten("ND_combine3_color3", .v3, [("in1", f.x), ("in2", f.y), ("in3", f.z)]); var aus = g.zeilen
   /* Der Farbknoten liefert color3, nicht vector3 */
   if let i = aus.firstIndex(where: { $0.contains("ND_combine3_color3") }) { aus[i] = aus[i].replacingOccurrences(of: "float3 outputs:out", with: "color3f outputs:out") }

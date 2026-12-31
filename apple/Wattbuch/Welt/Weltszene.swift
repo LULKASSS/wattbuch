@@ -3,15 +3,17 @@
    Sturzflug hinter den Fuchs, in der Fahrt folgt sie ihm. Während der Fahrt wandert das Licht vom Tag über den Abend in die
    Nacht und zurück. Sprünge (andere Runde, Ende der Vorschau) gehen durch Dunst, nie durch ein Schwarzbild. */
 import RealityKit
+import Metal
 import WattbuchKern
 
 /* Detailstufen, die von selbst greifen: Schafft das Gerät keine 45 Bilder je Sekunde, geht es eine Stufe hinunter.
    K = wie früh das Gelände feiner wird, baeume = Umkreis des Waldes, fern = bis dahin stehen dahinter noch große Bäume,
    fein = bis dahin die feinen Modelle, klein = wie weit Gras und Blumen reichen, bild = Bildgröße der Welt gegen den Schirm
-   (in 4K kosten vor allem die Bildpunkte; Schrift und Oberfläche bleiben scharf) */
-struct Stufe: Sendable { var K: Double, sicht: Double, baeume: Double, fern: Double, fein: Double, klein: Double, bild: Double
-  static let alle = [Stufe(K: 1.35, sicht: 5200, baeume: 800, fern: 3600, fein: 110, klein: 1.1, bild: 0.8), Stufe(K: 1.15, sicht: 4200, baeume: 600, fern: 2800, fein: 85, klein: 1, bild: 0.67),
-                     Stufe(K: 1.0, sicht: 3200, baeume: 420, fern: 1800, fein: 60, klein: 0.8, bild: 0.5), Stufe(K: 0.85, sicht: 2400, baeume: 300, fern: 1000, fein: 45, klein: 0.6, bild: 0.42)] }
+   (in 4K kosten vor allem die Bildpunkte; Schrift und Oberfläche bleiben scharf), licht = 2 Schein und Sonnenstrahlen,
+   1 nur Schein, 0 keins von beidem (`Leuchten`) */
+struct Stufe: Sendable { var K: Double, sicht: Double, baeume: Double, fern: Double, fein: Double, klein: Double, bild: Double, licht: Int
+  static let alle = [Stufe(K: 1.35, sicht: 5200, baeume: 800, fern: 3600, fein: 110, klein: 1.1, bild: 0.8, licht: 2), Stufe(K: 1.15, sicht: 4200, baeume: 600, fern: 2800, fein: 85, klein: 1, bild: 0.67, licht: 2),
+                     Stufe(K: 1.0, sicht: 3200, baeume: 420, fern: 1800, fein: 60, klein: 0.8, bild: 0.5, licht: 1), Stufe(K: 0.85, sicht: 2400, baeume: 300, fern: 1000, fein: 45, klein: 0.6, bild: 0.42, licht: 0)] }
 
 /* Alles, was zu einer Strecke gehört */
 @MainActor final class Land {
@@ -63,14 +65,18 @@ private let HEBT = 0.125
 
 @MainActor final class Weltszene {
   let wurzel = Entity(); private let kamera = Entity(), linse = Entity(), himmel = ModelEntity(), wolkenhalt = Entity(), ich = Figur(geist: false), rivale = Figur(geist: true), kegel = ModelEntity()
-  private var land: Land?, dinge: Dinge?, wolken: [Vorrat?] = [], wind: Vorrat?, striche: [V3] = [], wolke: [(t: Int, x: Double, z: Double, y: Double, g: Double, w: Double)] = []
+  private var land: Land?, dinge: Dinge?, wolken: [Vorrat?] = [], luft: Luft?, wolke: [(t: Int, x: Double, z: Double, y: Double, g: Double, w: Double)] = []
   var abo: EventSubscription?, seiten = 16.0 / 9
   private(set) var stufe = 1 { didSet { if stufe != oldValue { neueStufe?(stufe) } } }; var neueStufe: ((Int) -> Void)?; private var bilder = 0, zeit = 0.0; private(set) var bildrate = 60.0
-  private var flug = 0.0, sturz = 0.0, uhr = 0.0, neuSeit = 0.0, sAnz = 0.0, qVor = 0.0, neige = 0.0, dunkel = 0.0, windKraft = 0.0, gsVor: Double?, gv = 0.0, vor = Phase.lobby
+  private var flug = 0.0, sturz = 0.0, uhr = 0.0, neuSeit = 0.0, sAnz = 0.0, qVor = 0.0, neige = 0.0, dunkel = 0.0, gsVor: Double?, gv = 0.0, vor = Phase.lobby
   private var camP = V3(0, 300, 0), camL = V3.zero, oP = V3.zero, oL = V3.zero, schub = 0.22, hoch = 0.0, fov = 44.0, roll = 0.0, sicht = 3000.0
   /* Sprung durch den Dunst: steigt, dann `tu`, wartet, bis dort etwas steht, und klart wieder auf */
   private var nebel = 0.0, sprung: (() -> Void)?, wartet = 0.0
   var bereit: Bool { land != nil }
+  /* Schein und Sonnenstrahlen; `Weltbild` hängt es an das Bild, solange die Stufe es hergibt. RealityKit hängt es an die
+     Kamera und stürzt ab, wenn sie noch nie gezeichnet hat: darum erst, wenn sie `warm` ist; `gezeichnet` sagt Bescheid */
+  let leuchten = Leuchtwerk(); var leuchtet = false, gezeichnet: (() -> Void)?; private var bisher = 0; var warm: Bool { bisher >= 30 }
+  func neueAnsicht() { leuchtet = false; bisher = 0 }
 
   #if DEBUG
   /* für den Prüfstand: feste Stufe, Vorschau an einer Stelle */
@@ -78,13 +84,17 @@ private let HEBT = 0.125
   #endif
   init() {
     for e in [kamera, himmel, wolkenhalt, ich.wurzel, rivale.wurzel] as [Entity] { wurzel.addChild(e) }; kamera.addChild(linse); ich.wurzel.isEnabled = false; rivale.wurzel.isEnabled = false
-    var r = Zufall(21); for i in 0..<34 { let a = (Double(i) + r.rnd() * 0.8) / 34 * 2 * .pi, d = 1.15 + r.rnd() * 1.5; wolke.append((i % 3, cos(a) * d, sin(a) * d, 0.16 + r.rnd() * 0.34 + d * 0.06, 0.020 + r.rnd() * 0.026, r.rnd() * 6)) }
-    r = Zufall(4); for _ in 0..<48 { var x = (r.rnd() - 0.5) * 34; x += x < 0 ? -6 : 6; striche.append(V3(x, (r.rnd() - 0.25) * 14, -r.rnd() * 70)) }
+    /* Weit hinten Türme, dicht über den Bergen und ungleich verteilt, davor und darüber einzelne kleine Wolken; gewürfelt wie am Mac */
+    var x: UInt32 = 21; func rr() -> Double { x = x &* 1664525 &+ 1013904223; return Double(x) / 4294967296 }
+    func da(_ t: Int, _ a: Double, _ d: Double, _ y: Double, _ g: Double) { wolke.append((t, cos(a) * d, sin(a) * d, y, g, (rr() - 0.5) * 1.3)) }
+    for i in 0..<11 { let a = (Double(i) + rr() * 0.9) / 11 * 6.283, d = 2.15 + rr() * 0.5, y = 0.10 + rr() * 0.10; da(i % 3, a, d, y, 0.068 + rr() * 0.050) }
+    for i in 0..<13 { let d = 1.15 + rr() * 0.9, a = (Double(i) + rr() * 0.8) / 13 * 6.283, y = 0.26 + rr() * 0.34 + d * 0.06; da(3 + i % 2, a, d, y, 0.026 + rr() * 0.030) }
+    if let g = MTLCreateSystemDefaultDevice() { leuchten.bereite(g) }
   }
   private func richteEin(_ d: Dinge) {
     dinge = d; let s = d.stoffe; himmel.model = ModelComponent(mesh: .generateSphere(radius: 1), materials: [s.himmelstoff]); himmel.scale = F3(repeating: 9000)
-    wolken = ["wolke1", "wolke2", "wolke3"].map { d.vorrat(d.katalog[$0], .ohne, .ohne, wolke: true) }; for v in wolken { if let v { wolkenhalt.addChild(v.e) } }
-    if let n = d.netze[d.katalog["strich"]] { let v = Vorrat(n, s.wind); wind = v; kamera.addChild(v.e) }
+    wolken = ["turm1", "turm2", "turm3", "wolke3", "wolke1"].map { d.vorrat(d.katalog[$0], .ohne, .ohne, wolke: true) }; for v in wolken { if let v { wolkenhalt.addChild(v.e) } }
+    let luft = Luft(s, kamera: kamera); self.luft = luft; wurzel.addChild(luft.wurzel)
     if let n = s.fleckNetz { kegel.model = ModelComponent(mesh: n, materials: [s.kegel]); kegel.position = [0, 0.06, -7.2]; kegel.scale = [2.1, 1, 6.4]; ich.wurzel.addChild(kegel) }
     /* Bis die erste Welt steht, ist schon Himmel da, nie Schwarz */
     let T = s.tafel; T.setze(Tageslicht.nach(120), dunkel: 0, gross: 0.02); T[.dunst] = F4(25, 1, 0, 0); T.fertig()
@@ -140,8 +150,12 @@ private let HEBT = 0.125
     /* Tageszeit, Dunst, Licht */
     let so = L.wo(s), l = Tageslicht.nach(tag), auf = weich(0, 1.1, uhr - neuSeit), n2 = nebel * nebel; dunkel = mische(dunkel, lobby ? 0 : L.leben.tunnel(so), nach(6))
     let T = S.tafel; T.setze(l, dunkel: dunkel, gross: max(0.02, auf)); let strahl = lobby ? 0 : max(l.nacht, dunkel * 0.5), linie = (lobby ? 0.85 : z.phase == .count ? 0.85 * (1 - weich(0.35, 0.8, sturz)) : 0) * (1 - nebel)
-    windKraft = mische(windKraft, faehrt ? min(0.30, max(0, (z.v - 7) / 18)) : 0, nach(3))
-    T[.dunst] = F4(Float(mische(sicht, 25, 1 - (1 - n2) * (1 - n2))), Float(mische(0.92, 1, min(1, nebel * 1.5))), Float(0.42 * (1 - l.nacht * 0.75) * (1 - dunkel)), Float(linie)); T[.mitte].z = Float(windKraft); T[.mitte].w = Float(strahl * 0.55); T.fertig()
+    T[.dunst] = F4(Float(mische(sicht, 25, 1 - (1 - n2) * (1 - n2))), Float(mische(0.92, 1, min(1, nebel * 1.5))), Float(0.42 * (1 - l.nacht * 0.75) * (1 - dunkel)), Float(linie)); let an = leuchtet && G.licht > 0 && leuchten.bereit
+    T[.mitte].z = Float((luft?.kraft.z ?? 0) * (1 - nebel)); T[.band] = F4(an ? BAND : 1, Float((luft?.kraft.x ?? 0) * (1 - nebel)), 0, 0); T[.mitte].w = Float(strahl * 0.55); T.fertig()
+    /* Schein und Strahlen: wo die Sonne im Bild steht, wie viel von ihr da ist */
+    let zur = kamera.orientation.inverse.act(F3(simd_normalize(V3(SONNE.x, 0.20, SONNE.z)))), wo = sonnenort(zu: V3(zur), fov: fov, seiten: seiten, schub: schub, hoch: hoch), gl = T[.glanz]
+    leuchten.lage = Leuchtlage(strahlen: G.licht > 1, hell: Float((1 - l.nacht) * (1 - dunkel)), da: Float(wo.da * (1 - nebel)), sonne: SIMD2(Float(wo.x), Float(wo.y)), farbe: F3(gl.x, gl.y, gl.z))
+    if !warm { bisher += 1; if warm { gezeichnet?() } }
     L.str.leuchtet = linie > 0.01; kegel.isEnabled = strahl > 0.02; wolkenZug(lobby ? 0.38 : z.phase == .count ? mische(0.38, 1, sturz) : 1)
 
     L.gel.update(camP, K: G.K, sicht: lobby || z.phase == .count ? 9000 : G.sicht * 1.6, dt: dt)
@@ -160,15 +174,15 @@ private let HEBT = 0.125
     } else { gsVor = nil }
 
     L.leben.bild(z.pause ? 0 : dt, Leben.Lage(s: so, v: faehrt ? z.v : 0, faehrt: faehrt, nacht: l.nacht, dunkel: dunkel, endlos: L.endlos))
-    /* Fahrtwind: helle Striche, die ab etwa 25 km/h an der Kamera vorbeiziehen */
-    if windKraft > 0.01 { let lang = 0.3 + z.v * 0.13; wind?.setze(striche.indices.map { i in striche[i].z += z.v * dt * 2.6; if striche[i].z > 2 { striche[i].z -= 70 }; let q = striche[i]; return simd_float4x4([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, Float(lang), 0], SIMD4(F3(q), 1)) }) } else { wind?.setze([]) }
+    /* Pollen, Blätter, Fahrtwind */
+    luft?.bild(dt, von: F3(camP), blick: F3(camL - camP), dreh: kamera.orientation, Luft.Lage(v: z.v, faehrt: faehrt, pause: z.pause, nacht: l.nacht, dunkel: dunkel, hoch: z.phase == .ride || z.phase == .done ? 1 : z.phase == .count ? weich(0.6, 1, sturz) : 0))
   }
   /* Kommt das Gerät nicht mit, reicht die Sicht weniger weit (in Stufen, bis es wieder läuft); eine Lücke (App im Hintergrund) zählt nicht */
   private func messe(_ dt: Double, _ faehrt: Bool) {
     if dt > 0.5 { bilder = 0; zeit = 0; return }; bilder += 1; zeit += dt; if zeit < 5 { return }
     bildrate = Double(bilder) / zeit; bilder = 0; zeit = 0; if bildrate < 45 && uhr - neuSeit > 6 && stufe < Stufe.alle.count - 1 { stufe += 1 }
     #if DEBUG
-    print("Welt:", Int(bildrate.rounded()), "Bilder/s, Stufe", stufe, "Kacheln", land?.gel.kacheln ?? 0, "Dinge", land?.bau.dichte ?? 0)
+    print("Welt:", Int(bildrate.rounded()), "Bilder/s, Stufe", stufe, "Leuchten", leuchten.messung, "Kacheln", land?.gel.kacheln ?? 0, "Dinge", land?.bau.dichte ?? 0)
     #endif
   }
   /* Eigene Abbildung: Die Mitte des Bildes rückt zur Seite und nach oben, ohne dass sich die Perspektive verzieht */
@@ -176,8 +190,9 @@ private let HEBT = 0.125
     let f = 1 / tan(fov * .pi / 360); linse.components.set(ProjectiveTransformCameraComponent(projectionMatrix: simd_float4x4([Float(f / seiten), 0, 0, 0], [0, Float(f), 0, 0], [Float(-2 * schub), Float(-2 * hoch), 0, -1], [0, 0, Float(nah), 0])))
   }
   private func wolkenZug(_ tief: Double) {
-    let D = 2600.0, zug = uhr * 0.0011, c = cos(zug), s = sin(zug); var l: [[simd_float4x4]] = [[], [], []]
-    for w in wolke { let g = Float(w.g * D), a = Float(cos(w.w)), b = Float(sin(w.w)); l[w.t].append(simd_float4x4([b * g, 0, -a * g, 0], [0, g, 0, 0], [a * g, 0, b * g, 0], [Float(camP.x + (w.x * c - w.z * s) * D), Float(camP.y + w.y * D * tief), Float(camP.z + (w.x * s + w.z * c) * D), 1])) }
+    let D = 2600.0, zug = uhr * 0.0011, c = cos(zug), s = sin(zug); var l = [[simd_float4x4]](repeating: [], count: wolken.count)
+    /* Die breite Seite zeigt immer ungefähr hierher */
+    for w in wolke where w.t < l.count { let x = w.x * c - w.z * s, z = w.x * s + w.z * c, q = atan2(-z, -x) + w.w, g = Float(w.g * D), a = Float(cos(q)), b = Float(sin(q)); l[w.t].append(simd_float4x4([b * g, 0, -a * g, 0], [0, g, 0, 0], [a * g, 0, b * g, 0], [Float(camP.x + x * D), Float(camP.y + w.y * D * tief), Float(camP.z + z * D), 1])) }
     for (v, m) in zip(wolken, l) { v?.setze(m) }
   }
   /* Figur auf die Straße stellen: s = Stelle, q = Meter rechts der Mitte */

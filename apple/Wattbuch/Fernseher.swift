@@ -79,9 +79,22 @@ struct Fernseher: View {
           .disabled(hinein || (menue == nil && s != weg.seite))
       }
     }
-    .padding(7).background(Ton.karte, in: Capsule()).shadow(color: .black.opacity(welt ? 0.22 : 0), radius: 24, y: 8)
+    .padding(7).background(Ton.karte, in: Capsule()).background { if welt { Weichschatten(kraft: 0.22, weit: 24, y: 8).equatable() } }
     .animation(.spring(duration: 0.32, bounce: 0.22), value: weg.seite)
     .focusSection()
+  }
+}
+
+/* Weicher Schatten oder Schein um eine Form, einmal gemalt. `.shadow` rechnet das Apple TV in jedem Bild neu, solange sich
+   dahinter die Welt bewegt: Die Lobby lief damit mit 15 bis 20 statt 60 Bildern, und die Welt schaltete auf die kleinste Stufe */
+struct Weichschatten: View, Equatable {
+  var farbe = Color.black; let kraft: Double, weit: CGFloat; var y: CGFloat = 0, rund = CGFloat.infinity   // rund = unendlich: Kapsel
+  var body: some View {
+    let rand = weit * 2.5 + abs(y)
+    Canvas { c, g in
+      let r = CGRect(origin: .zero, size: g).insetBy(dx: rand, dy: rand); guard r.width > 0, r.height > 0 else { return }
+      c.addFilter(.shadow(color: farbe.opacity(kraft), radius: weit, y: y, options: .shadowOnly)); c.fill(Path(roundedRect: r, cornerRadius: min(rund, r.width / 2, r.height / 2), style: .continuous), with: .color(.black))
+    }.padding(-rand).allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 
@@ -94,8 +107,8 @@ struct Reihenpille: ButtonStyle {
     c.label.font(.s(pt, gewaehlt || fokus ? .semibold : .medium)).lineLimit(1).fixedSize().foregroundStyle(fokus ? Auf.tinte : gewaehlt ? Ton.grund : Ton.fg)
       .padding(.horizontal, pt * 1.05).frame(height: pt * 1.95)
       .background {
-        if gewaehlt { Capsule().fill(fokus ? Ton.heute : Ton.fg).shadow(color: fokus ? Ton.heute.opacity(0.5) : .clear, radius: 20).matchedGeometryEffect(id: "p", in: raum) }
-        else if fokus { Capsule().fill(Ton.heute).shadow(color: Ton.heute.opacity(0.5), radius: 20) }
+        if gewaehlt { Capsule().fill(fokus ? Ton.heute : Ton.fg).background { if fokus { Weichschatten(farbe: Ton.heute, kraft: 0.5, weit: 20).equatable() } }.matchedGeometryEffect(id: "p", in: raum) }
+        else if fokus { Capsule().fill(Ton.heute).background { Weichschatten(farbe: Ton.heute, kraft: 0.5, weit: 20).equatable() } }
       }
       .scaleEffect(c.isPressed ? 0.96 : fokus ? 1.07 : 1).animation(.spring(duration: 0.28, bounce: 0.3), value: fokus)
   }
@@ -111,7 +124,7 @@ struct Fernknopf: ButtonStyle {
     c.label.font(.s(pt, .semibold)).lineLimit(1).fixedSize().foregroundStyle(schrift)
       .padding(.horizontal, rund ? 0 : pt * 1.1).frame(width: rund ? pt * 2.3 : nil, height: pt * 2.3)
       .background(grund, in: Capsule())
-      .shadow(color: fokus ? (rot ? Ton.rot : Ton.heute).opacity(0.45) : .clear, radius: 22)
+      .background { if fokus { Weichschatten(farbe: rot ? Ton.rot : Ton.heute, kraft: 0.45, weit: 22).equatable() } }
       .opacity(geht ? 1 : 0.4)
       .scaleEffect(c.isPressed ? 0.95 : fokus ? 1.08 : 1).animation(.spring(duration: 0.28, bounce: 0.3), value: fokus)
   }
@@ -124,7 +137,7 @@ struct Fernkarte: ButtonStyle {
     let form = RoundedRectangle(cornerRadius: rund, style: .continuous)
     c.label.foregroundStyle(Ton.fg).padding(innen).background(grund, in: form)
       .overlay(form.strokeBorder(fokus ? Ton.heute : gewaehlt ? Ton.fg : .clear, lineWidth: fokus ? 6 : 4))
-      .shadow(color: fokus ? Ton.heute.opacity(0.35) : .black.opacity(schatten ? 0.18 : 0), radius: fokus ? 26 : 18, y: fokus ? 0 : 6)
+      .background { if fokus { Weichschatten(farbe: Ton.heute, kraft: 0.35, weit: 26, rund: rund).equatable() } else if schatten { Weichschatten(kraft: 0.18, weit: 18, y: 6, rund: rund).equatable() } }
       .scaleEffect(c.isPressed ? 0.97 : fokus ? wachse : 1).animation(.spring(duration: 0.28, bounce: 0.25), value: fokus).zIndex(fokus ? 1 : 0)
   }
 }

@@ -29,7 +29,7 @@ struct Fernfahren: View {
   private func seite(_ alle: [Int]) -> some View {
     VStack(alignment: .leading, spacing: 30) {
       Fernauswahl(fokus: $fokus) { sofort(); m.losfahren() }.frame(width: 930).environment(\.stimmung, stimmung).focusSection()
-        .shadow(color: .black.opacity(0.25), radius: 30, y: 12)
+        .background { Weichschatten(kraft: 0.25, weit: 30, y: 12, rund: Fern.rund + 6).equatable() }
       auswahl(alle)
     }
     .defaultFocus($fokus, .los)

@@ -8,10 +8,11 @@ struct Weltbild: View {
   @State private var szene = Weltszene()
   @State private var stufe = 1
   @State private var steht = false   // die erste Welt ist gebaut
+  @State private var gezeichnet = 0   // zählt hoch, sobald die Kamera der Ansicht ihre ersten Bilder gemacht hat
   var body: some View {
-    /* Die Welt rechnet kleiner als der Schirm und wird hochgezogen, siehe `Stufe.bild` */
+    /* Die Welt rechnet kleiner als der Schirm und wird hochgezogen, siehe `Stufe.bild`; aufgerundet, sonst bleibt am Rand ein dunkler Strich */
     GeometryReader { g in let f = Stufe.alle[stufe].bild
-      welt.frame(width: (g.size.width * f).rounded(), height: (g.size.height * f).rounded()).scaleEffect(1 / f).frame(width: g.size.width, height: g.size.height)
+      welt.frame(width: (g.size.width * f).rounded(.up), height: (g.size.height * f).rounded(.up)).scaleEffect(1 / f).frame(width: g.size.width, height: g.size.height)
         .onAppear { szene.seiten = g.size.width / max(1, g.size.height) }.onChange(of: g.size) { _, n in szene.seiten = n.width / max(1, n.height) }
     }
     .clipped()
@@ -22,8 +23,11 @@ struct Weltbild: View {
   private var welt: some View {
     RealityView { inhalt in
       inhalt.camera = .virtual
-      inhalt.add(szene.wurzel); stufe = szene.stufe; szene.neueStufe = { stufe = $0 }
+      szene.neueAnsicht(); szene.gezeichnet = { gezeichnet += 1 }; inhalt.add(szene.wurzel); stufe = szene.stufe; szene.neueStufe = { stufe = $0 }
       szene.abo = inhalt.subscribe(to: SceneEvents.Update.self) { e in szene.bild(dt: e.deltaTime, z: m.z) }
+    } update: { inhalt in
+      let an = gezeichnet > 0 && szene.warm && Stufe.alle[stufe].licht > 0; if an == szene.leuchtet { return }
+      szene.leuchtet = an; inhalt.renderingEffects.customPostProcessing = an ? .effect(Leuchten(werk: szene.leuchten)) : .none
     }
   }
 }

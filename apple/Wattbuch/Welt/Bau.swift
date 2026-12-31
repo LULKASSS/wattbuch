@@ -115,7 +115,8 @@ final class Bauplan: Sendable {
     func eins(_ l: [String]) -> String { l[min(l.count - 1, Int(w.rnd() * Double(l.count)))] }
     switch e.art {
     case .tunnel:
-      /* Ein grüner Hügel über der Straße, vorn ein runder Steinbogen, innen eine warme Röhre mit Lampen */
+      /* Ein grüner Hügel über der Straße, vorn ein runder Steinbogen, innen eine warme Röhre mit Lampen. Die Wand ist hell, ohne zu
+         strahlen (`SANFT`); das tun nur die Lampen */
       let reihen = max(10, Int(e.laenge / 7)), S = 18; var aussen: [[V3]] = [], innen: [[V3]] = []
       func bogen(_ s: Double, _ r: Double, _ h: Double, _ tief: Double) -> [V3] { let x = k.ort(min(max(s, 0), k.len)); return (0...S).map { j in let a = Double(j) / Double(S) * .pi; return x.p + x.r * (cos(a) * r * (1 + (h < 1 ? 0.3 * (1 - h) / 0.14 : 0))) + HOCH * (sin(a) * r * h - (j == 0 || j == S ? tief : 0)) } }
       aussen.append(bogen(e.s - 0.3, R + 0.4, 1, 1))
@@ -127,7 +128,7 @@ final class Bauplan: Sendable {
       n.gitter(aussen, { p, m, _, _ in mische(mische(BRAUN, farbe(0xB79C94), fbm(p.x * 0.2, p.y * 0.2)), mische(GRAS, farbe(0x79B455), fbm(p.x * 0.05, p.z * 0.05)), weich(0.02, 0.20, m.y)) }, nach: { $0 - V3(o.p.x, o.p.y - 5, o.p.z) })
       for i in 3..<(aussen.count - 3) { for j in 2..<(S - 1) where w.rnd() < 0.22 { let p = aussen[i][j]; baum(&f, V3(p.x + w.r(-2, 2), p.y - 0.5, p.z + w.r(-2, 2)), j % 4 != 0 ? 0.6 : 0.3, w.rnd(), w.r(0.55, 0.95), w.rnd() * 6) } }
       for s in stride(from: e.s - 0.4, through: e.ende + 0.5, by: (e.laenge + 0.8) / (e.laenge / 4).rounded(.up)) { let x = k.ort(s); innen.append((0..<15).map { j in let a = -0.13 + Double(j) / 14 * (.pi + 0.26); return x.p + x.r * (cos(a) * R) + HOCH * (sin(a) * R) }) }
-      n.gitter(innen, { _, _, i, j in mische(farbe(0x8A5A6E), farbe(0xFFC98E), pow(sin(max(0, min(1, (Double(j) - 0.4) / 13.2)) * .pi), 0.8)) * (i % 3 == 0 ? 1 : 0.86) }, nach: { V3(o.p.x, o.p.y + 2, o.p.z) - $0 }, glut: 1)
+      n.gitter(innen, { _, _, i, j in mische(farbe(0x8A5A6E), farbe(0xFFC98E), pow(sin(max(0, min(1, (Double(j) - 0.4) / 13.2)) * .pi), 0.8)) * (i % 3 == 0 ? 1 : 0.86) }, nach: { V3(o.p.x, o.p.y + 2, o.p.z) - $0 }, glut: SANFT)
       for (s, z) in [(e.s, -0.5), (e.ende, 0.5)] { let x = k.ort(s); n.rohr((0..<27).map { j in let a = -0.10 + Double(j) / 26 * (.pi + 0.2); return x.p + x.r * (cos(a) * (R + 0.45)) + HOCH * (sin(a) * (R + 0.45)) + x.t * z }, 0.95, { $0 % 2 != 0 ? STEIN : farbe(0xF6E8DA) }, 12) }
       for s in stride(from: e.s + 6, to: e.ende - 4, by: 9) { n.rohr([k.ort(s).p + HOCH * (R - 0.5), k.ort(s + 2.4).p + HOCH * (R - 0.5)], 0.15, farbe(0xFFF4D6), 8, glut: 1) }
       for s in stride(from: e.s, to: e.ende, by: 8) { let x = k.ort(s + 4); f.decken.append(Decke(x: x.p.x, z: x.p.z, tx: x.t.x, tz: x.t.z, lang: 7, breit: mische(9, 24, weich(0, 44, min(s + 4 - e.s, e.ende - s - 4))))) }

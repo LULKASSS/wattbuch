@@ -1,5 +1,5 @@
 /* Was sich in der Welt bewegt: Schafe, Publikum, Vögel, rollende Heuballen, Zug, Windräder, Ballons, dazu
-   Blätter und Glühwürmchen. Jede Szene lebt nur, solange der Fahrer in der Nähe ist. Reines Bild, gerechnet wird
+   Glühwürmchen. Jede Szene lebt nur, solange der Fahrer in der Nähe ist. Reines Bild, gerechnet wird
    damit nichts. Gleiches Verhalten wie src/buehne/welt/leben.ts. */
 import RealityKit
 import WattbuchKern
@@ -9,8 +9,8 @@ private func zufall(_ a: Double, _ b: Double) -> Double { .random(in: a...b) }
 private func um(_ x: Double, _ y: Double, _ z: Double) -> simd_double3x3 { func q(_ w: Double, _ a: V3) -> simd_quatd { simd_quatd(angle: w, axis: a) }; return simd_double3x3(q(x, V3(1, 0, 0)) * q(y, V3(0, 1, 0)) * q(z, V3(0, 0, 1))) }
 
 @MainActor final class Leben {
-  enum Sorte: UInt32 { case rot = 0xE2556B, blau = 0x4FA9A4, creme = 0xFFF3DF, staub = 0xE6CDB0, dampf = 0xFFF8F0, blatt = 0xF0A64E, blattRot = 0xDE6A55, wurm = 0xEAFF9C
-    var flach: Bool { switch self { case .rot, .blau, .creme, .blatt, .blattRot: true; default: false } }
+  enum Sorte: UInt32 { case rot = 0xE2556B, blau = 0x4FA9A4, creme = 0xFFF3DF, staub = 0xE6CDB0, dampf = 0xFFF8F0, blatt = 0xF0A64E, wurm = 0xEAFF9C
+    var flach: Bool { switch self { case .rot, .blau, .creme, .blatt: true; default: false } }
     var leuchtet: Bool { self == .wurm } }
   private struct Teil { var sorte: Sorte, p: V3, v: V3, alter = 0.0, dauer: Double, r: Double, fall: Double, dreh = zufall(2, 9), waechst: Bool }
   private struct Schluessel: Hashable { var t: Int, farbe: Dingfarbe }
@@ -57,9 +57,9 @@ private func um(_ x: Double, _ y: Double, _ z: Double) -> simd_double3x3 { func 
       let o = k.ort(s), ich = k.ort(s, 2.1 - schlenker(s)).p + HOCH * 0.12
       for x in tore where sVor < x && s >= x && s - sVor < 40 { konfetti(ich + o.t * 6 + HOCH * 3, 60, 9) }
       blattZeit -= dt
-      if blattZeit <= 0 && l.dunkel < 0.3 {
-        blattZeit = l.nacht > 0.5 ? 0.12 : 0.22; let p = k.ort(min(k.len, s + zufall(14, 38)), zufall(-9, 9)).p + HOCH * zufall(0.6, 4.5)
-        if l.nacht > 0.5 { wirf(.wurm, p, V3(zufall(-0.4, 0.4), zufall(0, 0.3), zufall(-0.4, 0.4)), 0.035, 4, fall: 0) } else { wirf(Bool.random() ? .blatt : .blattRot, p, V3(zufall(0.5, 3), 0.4, zufall(0.5, 2)), zufall(0.05, 0.09), 4, fall: 0.9) }
+      if blattZeit <= 0 && l.dunkel < 0.3 && l.nacht > 0.5 {   // Glühwürmchen; die Blätter am Tag wehen in `Luft`
+        blattZeit = 0.12; let p = k.ort(min(k.len, s + zufall(14, 38)), zufall(-9, 9)).p + HOCH * zufall(0.6, 4.5)
+        wirf(.wurm, p, V3(zufall(-0.4, 0.4), zufall(0, 0.3), zufall(-0.4, 0.4)), 0.035, 4, fall: 0)
       }
     }
     sVor = s

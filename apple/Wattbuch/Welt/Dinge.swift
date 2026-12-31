@@ -89,5 +89,5 @@ private func kleinteile() -> [Dingnetz] {
     for achse in 0..<3 { for s in [-1.0, 1] { var n = V3.zero, a = V3.zero; n[achse] = s; a[(achse + 1) % 3] = 1; let b = simd_cross(n, a), q = UInt16(e.count); for (u, v) in [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)] { e.append(Punkt((n + a * u + b * v) * m / 2, n, mal: SIMD4(glut, 0, 1, 0), farbe: SIMD4(repeating: 255))) }; i += [q, q + 1, q + 2, q, q + 2, q + 3] } }
     return Dingnetz(name: name, ecken: e, idx: i)
   }
-  return [rund("funke", 7, 5, 255), rund("puff", 10, 8, 0), kasten("schnipsel", V3(1.6, 0.12, 1), 0), kasten("strich", V3(0.025, 0.025, 1), 255)]
+  return [rund("funke", 7, 5, 255), rund("puff", 10, 8, 0), kasten("schnipsel", V3(1.6, 0.12, 1), 0)]
 }
