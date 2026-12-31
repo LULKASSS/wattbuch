@@ -85,19 +85,6 @@ struct Fernseher: View {
   }
 }
 
-/* Weicher Schatten oder Schein um eine Form, einmal gemalt. `.shadow` rechnet das Apple TV in jedem Bild neu, solange sich
-   dahinter die Welt bewegt: Die Lobby lief damit mit 15 bis 20 statt 60 Bildern, und die Welt schaltete auf die kleinste Stufe */
-struct Weichschatten: View, Equatable {
-  var farbe = Color.black; let kraft: Double, weit: CGFloat; var y: CGFloat = 0, rund = CGFloat.infinity   // rund = unendlich: Kapsel
-  var body: some View {
-    let rand = weit * 2.5 + abs(y)
-    Canvas { c, g in
-      let r = CGRect(origin: .zero, size: g).insetBy(dx: rand, dy: rand); guard r.width > 0, r.height > 0 else { return }
-      c.addFilter(.shadow(color: farbe.opacity(kraft), radius: weit, y: y, options: .shadowOnly)); c.fill(Path(roundedRect: r, cornerRadius: min(rund, r.width / 2, r.height / 2), style: .continuous), with: .color(.black))
-    }.padding(-rand).allowsHitTesting(false).accessibilityHidden(true)
-  }
-}
-
 /* ---------- Pillen und Knöpfe ---------- */
 /* Eine Möglichkeit in einer Bahn: Die Pille gleitet unter das gewählte Wort */
 struct Reihenpille: ButtonStyle {

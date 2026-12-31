@@ -230,7 +230,7 @@ struct Endknopf: View {
       .padding(.horizontal, h * 0.06).padding(.vertical, h * 0.026)
       .foregroundStyle(gewaehlt ? Farbe.tinte : rot ? Farbe.rot : Farbe.fg)
       .background(gewaehlt ? (rot ? Farbe.rot : Farbe.bernstein) : Auf.chip, in: Capsule())
-      .shadow(color: gewaehlt ? (rot ? Farbe.rot : Farbe.bernstein).opacity(0.5) : .clear, radius: h * 0.022)
+      .background { if gewaehlt { Weichschatten(farbe: rot ? Farbe.rot : Farbe.bernstein, kraft: 0.5, weit: h * 0.022).equatable() } }
       .scaleEffect(gewaehlt ? 1.08 : 1).animation(.easeOut(duration: 0.15), value: gewaehlt)
   }
 }
