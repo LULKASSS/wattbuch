@@ -76,7 +76,8 @@ struct Ferneinstellungen: View {
             let gut = m.abgleichAm != nil && m.wolke != false
             Fernzeile(name: "iCloud", unter: m.wolke == false ? "nicht angemeldet" : m.abgleichAm.map { "abgeglichen " + $0.formatted(.relative(presentation: .named).locale(Locale(identifier: "de_DE"))) } ?? "noch nicht abgeglichen", farbe: gut ? Ton.gut : Ton.fg2) { Button("Jetzt abgleichen") { m.gleicheAb() }.buttonStyle(Fernknopf()) }
           }
-          Fernzeile(name: "Strava", unter: m.strava.verbunden ? "verbunden" : "am iPhone verbinden", farbe: m.strava.verbunden ? Ton.gut : Ton.fg2, letzte: true) { EmptyView() }
+          Fernzeile(name: "Strava", unter: m.strava.verbunden ? "verbunden" : "am iPhone verbinden", farbe: m.strava.verbunden ? Ton.gut : Ton.fg2) { EmptyView() }
+          Fernzeile(name: "Garmin", unter: m.koerper.tage.keys.max().map { "bis " + (heuteTag() - $0 < 1 ? "heute" : heuteTag() - $0 < 2 ? "gestern" : tagText($0)) } ?? "noch nichts vom iPhone", farbe: m.koerper.tage.isEmpty ? Ton.fg2 : Ton.gut, letzte: true) { EmptyView() }
         }
       }
       Fernkachel(hoch: false) { Fernzeile(name: "Ecke", unter: "über anderen Apps", letzte: true) { Fernwahl(namen: ["In der Fahrt", "Immer"], wahl: m.eckeImmer ? 1 : 0) { m.eckeImmer = $0 == 1 } } }

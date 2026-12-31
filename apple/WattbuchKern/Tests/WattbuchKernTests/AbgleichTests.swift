@@ -79,6 +79,37 @@ private func gibt(_ o: URL, _ n: String) -> Bool { FileManager.default.fileExist
   #expect(try await Abgleich(ordner: tv, wolke: wolke).lauf() == Abgleich.Ergebnis())
 }
 
+/* Garmin vom iPhone zum Fernseher: verschlüsselt über denselben Weg wie der Strava-Zugang, nie als Datei des Abgleichs */
+@Test func garminKommtAmFernseherAn() async throws {
+  let wolke = Scheinwolke(), handy = ordner(), tv = ordner()
+  var b = GarminBuch(), t = GarminTag(); t.hrv = 61; t.schlaf = 27000
+  b.tage = [20800: t]; b.fahrten = [GarminFahrt(id: "ga1", start: "2026-12-10T10:00:00.000Z", name: "Runde", sport: "road_biking", rad: true, rolle: false, zeit: 3600, km: 30, hm: 200, bestes: [], zonen: [], pulsZonen: [])]
+  try JSONEncoder().encode(b).write(to: handy.appendingPathComponent("garmin.json"))
+  let a = Abgleich(ordner: handy, wolke: wolke), c = Abgleich(ordner: tv, wolke: wolke), erst = try #require(GarminPaket(b).gepackt())
+  await a.setze(geheim: GarminPaket.name, erst)
+  #expect(try await a.lauf().gesendet == ["geheim/garmin"])                 // die Datei selbst geht nicht mit
+  let da = try await c.lauf()
+  #expect(da.geholt.isEmpty && da.geheim["garmin"].flatMap(GarminPaket.init(gepackt:)) == GarminPaket(b) && !gibt(tv, "garmin.json"))
+
+  /* neue Werte am iPhone, bevor es sein eigenes Paket wiedergesehen hat: Das neue geht trotzdem gleich hinauf */
+  t.hrv = 64; b.tage[20801] = t; let zweit = try #require(GarminPaket(b).gepackt())
+  await a.setze(geheim: GarminPaket.name, zweit)
+  #expect(try await a.lauf().gesendet == ["geheim/garmin"])
+  #expect(try await c.lauf().geheim == ["garmin": zweit])
+  #expect(try await a.lauf() == Abgleich.Ergebnis())
+  #expect(try await c.lauf() == Abgleich.Ergebnis())
+
+  /* Zwischenspeicher am Fernseher weg (oder von einer älteren Fassung überlesen): noch einmal von vorn, sonst nichts doppelt */
+  await c.fehlt(geheim: GarminPaket.name)
+  #expect(try await c.lauf().geheim == ["garmin": zweit])
+  await c.fehlt(geheim: "gibtesnicht")
+  #expect(try await c.lauf() == Abgleich.Ergebnis())
+
+  /* am iPhone getrennt: Es kommt ein leeres Paket */
+  await a.setze(geheim: GarminPaket.name, try #require(GarminPaket().gepackt())); _ = try await a.lauf()
+  #expect(try await c.lauf().geheim["garmin"].flatMap(GarminPaket.init(gepackt:))?.leer == true)
+}
+
 @Test func geloeschteFahrtIstWegUndDieListeStimmt() {
   let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("wb-loeschen-" + UUID().uuidString, isDirectory: true)
   defer { try? FileManager.default.removeItem(at: ordner) }

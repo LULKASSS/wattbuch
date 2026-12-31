@@ -194,14 +194,11 @@ struct FahrtZonen: View {
 /* Was Garmin über die Fahrt weiß */
 struct GarminKarte: View {
   let g: GarminFahrt
-  static func wort(_ w: String?) -> String? {
-    switch w { case "RECOVERY": "Erholung"; case "AEROBIC_BASE": "Grundlage"; case "TEMPO": "Tempo"; case "LACTATE_THRESHOLD": "Schwelle"; case "VO2MAX": "VO2max"; case "ANAEROBIC_CAPACITY": "Anaerob"; case "SPEED": "Sprint"; default: nil }
-  }
   var body: some View {
     if g.te != nil || g.last != nil || g.bb != nil {
       Kachel {
         VStack(alignment: .leading, spacing: 14) {
-          Kopf(text: "Garmin", rechts: Self.wort(g.wirkung))
+          Kopf(text: "Garmin", rechts: garminWort(g.wirkung))
           if g.te != nil || g.teAnaerob != nil {
             VStack(spacing: 10) { ForEach([("Aerob", g.te), ("Anaerob", g.teAnaerob)], id: \.0) { x in if let t = x.1 { HStack(spacing: 10) { Text(x.0).font(.s(14.5)).foregroundStyle(Ton.fg2).frame(width: 66, alignment: .leading); Bahnbalken(anteil: t / 5); Text(fmt(t, 1)).font(.s(15.5, .medium)).frame(width: 34, alignment: .trailing) } } } }
           }

@@ -116,25 +116,6 @@ struct Leiste: View {
   }
 }
 
-/* ---------- Die letzten zwei Wochen eines Werts vor dem, was üblich ist ---------- */
-struct Bandlinie: View {
-  @Environment(\.stimmung) private var t
-  let werte: [Double?]; var band: (tief: Double, hoch: Double)? = nil; var farbe = Ton.fg
-  var body: some View {
-    Canvas { c, g in
-      let da = werte.compactMap { $0 }; guard da.count > 1, werte.count > 1 else { return }
-      let lo = min(da.min()!, band?.tief ?? .infinity), hi = max(da.max()!, band?.hoch ?? -.infinity), sp = max(hi - lo, 0.001)
-      let y = { (v: Double) -> CGFloat in 5 + (g.height - 10) * (1 - CGFloat((v - lo) / sp)) }, x = { (i: Int) -> CGFloat in 1 + (g.width - 7) * CGFloat(i) / CGFloat(werte.count - 1) }
-      if let b = band { c.fill(Path(roundedRect: CGRect(x: 0, y: y(b.hoch), width: g.width, height: max(3, y(b.tief) - y(b.hoch))), cornerRadius: 6), with: .color(Ton.mulde)) }
-      var l = Path(), an = false, x0 = CGFloat(0), x1 = CGFloat(0); for (i, v) in werte.enumerated() { if let v { let q = CGPoint(x: x(i), y: y(v)); if an { l.addLine(to: q) } else { l.move(to: q); an = true; x0 = q.x }; x1 = q.x } }
-      var fl = l; fl.addLine(to: CGPoint(x: x1, y: g.height)); fl.addLine(to: CGPoint(x: x0, y: g.height)); fl.closeSubpath()
-      c.fill(fl, with: .linearGradient(Gradient(colors: [t.akzent.opacity(0.22), t.akzent.opacity(0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: g.height)))
-      c.stroke(l, with: .color(t.akzent), style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
-      if let i = werte.lastIndex(where: { $0 != nil }), let v = werte[i] { let q = CGPoint(x: x(i), y: y(v)); c.fill(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)), with: .color(Ton.karte)); c.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(farbe)) }
-    }.frame(height: 40).accessibilityHidden(true)
-  }
-}
-
 /* Eine Fahrt als Zeile: Zeichen, Name, Tag, rechts wie weit und wie lange. Von hier wächst sie zur Seite auf. */
 struct Fahrtzeile: View {
   @Environment(\.bilder) private var bilder

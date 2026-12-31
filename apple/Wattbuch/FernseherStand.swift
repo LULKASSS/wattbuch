@@ -1,4 +1,5 @@
-/* Stand: wo man steht, je Thema ein Bild, das ganz auf den Schirm passt: links der Held, rechts Kacheln. Gerechnet wird im Paket. */
+/* Stand: wo man steht, je Thema ein Bild, das ganz auf den Schirm passt: links der Held, rechts Kacheln. Gerechnet wird im Paket,
+   wie am iPhone mit allen Fahrten, auch denen nur aus Garmin; allein die Saison zählt nur die eigenen. */
 #if os(tvOS)
 import SwiftUI
 import WattbuchKern
@@ -8,14 +9,14 @@ struct Fernstand: View {
   var body: some View {
     @Bindable var weg = weg
     VStack(alignment: .leading, spacing: 26) {
-      Unterreihe(namen: ["Form", "Umfang", "Leistung", "Bestwerte", "Saison"], wahl: $weg.stand)
+      Unterreihe(namen: ["Form", "Umfang", "Leistung", "Bestwerte", "Saison", "Körper"], wahl: $weg.stand)
       Group {
-        switch weg.stand { case 0: Fernform(); case 1: Fernumfang(); case 2: Fernleistung(); case 3: Fernbeste(); default: Fernsaison() }
+        switch weg.stand { case 0: Fernform(); case 1: Fernumfang(); case 2: Fernleistung(); case 3: Fernbeste(); case 4: Fernsaison(); default: Fernkoerper() }
       }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).transition(.opacity).focusSection()
     }.animation(.easeInOut(duration: 0.22), value: weg.stand)
   }
 }
-private struct Leer: View { let text: String; var body: some View { Text(text).font(.breit(54, .bold)).foregroundStyle(Ton.fg2).frame(maxWidth: .infinity, maxHeight: .infinity) } }
+struct Leer: View { let text: String; var body: some View { Text(text).font(.breit(54, .bold)).foregroundStyle(Ton.fg2).frame(maxWidth: .infinity, maxHeight: .infinity) } }
 /* Held links, rechts eine Spalte Kacheln */
 private struct Fernseite<H: View, K: View>: View {
   let saat: Int, stimmung: Stimmung; @ViewBuilder let held: H; @ViewBuilder let kacheln: K
@@ -27,9 +28,9 @@ private struct Fernseite<H: View, K: View>: View {
 private struct Fernform: View {
   @Environment(Modell.self) private var m
   var body: some View {
-    let heute = heuteTag(), v = formVerlauf(m.fahrten, heute: heute, tage: 84)
-    if let l = v.last, !m.fahrten.isEmpty {
-      let r = rampe(v), w = summe(m.fahrten, von: montag(heute), bis: heute)
+    let heute = heuteTag(), v = formVerlauf(m.alle, heute: heute, tage: 84)
+    if let l = v.last, !m.alle.isEmpty {
+      let r = rampe(v), w = summe(m.alle, von: montag(heute), bis: heute)
       Fernseite(saat: 11, stimmung: .tanne) {
         Fernheldkopf(name: "Fitness", zahl: fmt(l.fitness), um: r.map { Um(text: fmt(abs($0), 1), hoch: $0 >= 0, gut: $0 > 0.05 ? true : nil) }, unter: r == nil ? "" : "in 7 Tagen")
         Fernstriche(s: v.map { Strich($0.fitness, Auf.fg.opacity(0.62)) }, an: v.count - 1).padding(.top, 24)
@@ -47,7 +48,7 @@ private struct Fernumfang: View {
   @Environment(Modell.self) private var m
   private func std(_ s: Double) -> String { stunden(s) + " h" }
   var body: some View {
-    let heute = heuteTag(), wo = zeitraeume(m.fahrten, .woche, heute: heute, n: 12), mo = zeitraeume(m.fahrten, .monat, heute: heute, n: 1).last, ja = zeitraeume(m.fahrten, .jahr, heute: heute, n: 1).last, s = serie(m.fahrten, heute: heute)
+    let heute = heuteTag(), wo = zeitraeume(m.alle, .woche, heute: heute, n: 12), mo = zeitraeume(m.alle, .monat, heute: heute, n: 1).last, ja = zeitraeume(m.alle, .jahr, heute: heute, n: 1).last, s = serie(m.alle, heute: heute)
     Fernseite(saat: 23, stimmung: .glut) {
       if let z = wo.last { Fernheldkopf(name: "Diese Woche", zahl: fmt(z.km), einheit: "km", unter: "\(std(z.sek)), \(fmt(z.hm)) Hm") }
       Fernsaeulen(saeulen: wo.enumerated().map { i, z in .init(name: i == wo.count - 1 ? "Jetzt" : tagText(z.von, "d.M."), wert: z.km, zahl: fmt(z.km), hell: i == wo.count - 1) }, breite: 26, held: true).padding(.top, 24)
@@ -62,7 +63,7 @@ private struct Fernumfang: View {
 private struct Fernleistung: View {
   @Environment(Modell.self) private var m
   var body: some View {
-    let heute = heuteTag(), alle = leistungskurve(m.fahrten), neu = leistungskurve(m.fahrten, ab: heute - 90), typ = fahrertyp(neu, ftp: m.werte.ftp), verlauf = ftpVerlauf(m.fahrten, ftpJetzt: m.werte.ftp), vor = verlauf.first.map { m.werte.ftp - $0.ftp } ?? 0
+    let heute = heuteTag(), alle = leistungskurve(m.alle), neu = leistungskurve(m.alle, ab: heute - 90), typ = fahrertyp(neu, ftp: m.werte.ftp), verlauf = ftpVerlauf(m.fahrten, ftpJetzt: m.werte.ftp), vor = verlauf.first.map { m.werte.ftp - $0.ftp } ?? 0
     Fernseite(saat: 37, stimmung: .glut) {
       Fernheldkopf(name: "FTP", zahl: fmt(m.werte.ftp), einheit: "W", um: abs(vor) >= 1 ? Um(text: fmt(abs(vor)) + " W", hoch: vor > 0, gut: vor > 0 ? true : nil) : nil, unter: abs(vor) >= 1 ? "seit " + (datum(verlauf[0].start).map { Fern.text($0, "MMMM yyyy") } ?? "") : "")
       if alle.contains(where: { $0 != nil }) {
@@ -84,7 +85,7 @@ private struct Fernbeste: View {
   @Environment(Modell.self) private var m
   private func wert(_ x: Bestwert) -> (String, String) { switch x.art { case .km: (fmt(x.wert, 1), "km"); case .kmh: (fmt(x.wert, 1), "km/h"); case .watt: (fmt(x.wert), "W"); case .hm: (fmt(x.wert), "Hm"); case .zeit: (zeit(x.wert), "") } }
   var body: some View {
-    let b = Array(bestwerte(m.fahrten).prefix(9))
+    let b = Array(bestwerte(m.alle).prefix(9))
     if let erster = b.first {
       let rest = Array(b.dropFirst()), w = wert(erster)
       HStack(spacing: Fern.spalt) {

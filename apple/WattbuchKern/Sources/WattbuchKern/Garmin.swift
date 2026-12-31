@@ -144,8 +144,8 @@ public enum GarminLesen {
 
 /* ---------- Zusammenführen mit den eigenen Fahrten ---------- */
 /* Zu jeder eigenen Fahrt die passende aus Garmin (Beginn höchstens zehn Minuten auseinander oder zur Hälfte überdeckt).
-   Radfahrten, die es nur bei Garmin gibt, kommen als eigene Zeilen dazu: für Listen und Auswertung am iPhone, nie in den
-   Speicher, nie zu den anderen Geräten. Die FTP dazu ist die, die damals galt. */
+   Radfahrten, die es nur bei Garmin gibt, kommen als eigene Zeilen dazu: für Listen und Auswertung an iPhone und Apple TV,
+   nie in den Speicher. Der Fernseher bekommt sie als GarminPaket. Die FTP dazu ist die, die damals galt. */
 public func verbinde(_ eigene: [FahrtKurz], _ garmin: [GarminFahrt], ftp: Double) -> (zu: [String: GarminFahrt], alle: [FahrtKurz]) {
   let mein = eigene.compactMap { f in datum(f.start).map { (f, $0.timeIntervalSince1970) } }.sorted { $0.1 < $1.1 }
   var zu: [String: GarminFahrt] = [:], alle = eigene

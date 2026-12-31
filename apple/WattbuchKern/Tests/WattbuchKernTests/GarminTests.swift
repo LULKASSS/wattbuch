@@ -173,3 +173,24 @@ private func abruf(_ n: Nachbau, jetzt: Double = 1000) -> GarminAbruf { GarminAb
   r.alt = (0..<2400).map { Double($0) / 10 }
   let k = kurz(r).hoehen; #expect(k.count == 24 && k.first! < 6 && k.last! > 233)
 }
+
+@Test func garminPaketFuerDenFernseher() throws {
+  func f(_ i: Int, rad: Bool = true) -> GarminFahrt { GarminFahrt(id: "ga\(i)", start: isoTag(20800 - i) + "T10:00:00.000Z", name: "Fahrt \(i)", sport: rad ? "road_biking" : "running", rad: rad, rolle: false, zeit: 3600 + Double(i), km: 30.123 + Double(i), hm: 200, hr: 140, watt: 180, bestes: [400, nil, 200], zonen: [1, 2, 3, 4, 5, 6], pulsZonen: [5, 4, 3, 2, 1]) }
+  var b = GarminBuch(); for i in 0..<365 { var t = GarminTag(); t.hrv = 50 + Double(i % 17); t.schlaf = 25000 + Double((i * 7919) % 5000); t.ruhepuls = 48 + Double(i % 5); b.tage[20800 - i] = t }
+  b.fahrten = (0..<300).map { f($0) } + [f(900, rad: false)]
+  let p = GarminPaket(b, ohne: ["ga3"]), d = try #require(p.gepackt())
+  #expect(p.fahrten.count == 299 && !p.fahrten.contains { $0.id == "ga3" || !$0.rad })          // ausgeblendet und andere Sportarten bleiben am iPhone
+  #expect(GarminPaket(gepackt: d) == p && d.count < 200_000)
+  #expect(GarminPaket(b, ohne: ["ga3"]).gepackt() == d)                                         // gleicher Inhalt, gleiche Bytes: nichts geht unnötig hin und her
+  #expect(p.buch.tage == b.tage && p.buch.bis == 20800 && p.buch.ab == 20800 - 364)
+
+  /* zu groß für einen Satz: Das Älteste fällt weg, das Neueste bleibt */
+  let eng = try #require(p.gepackt(hoechstens: d.count / 3)), k = try #require(GarminPaket(gepackt: eng))
+  #expect(eng.count <= d.count / 3 && k.fahrten.first?.id == "ga0" && k.tage[20800] == b.tage[20800] && k.tage.count < 365 && k.fahrten.count < 299)
+  #expect(p.gepackt(hoechstens: 10) == nil && GarminPaket(gepackt: Data("kaputt".utf8)) == nil)
+  #expect(GarminPaket(gepackt: try #require(GarminPaket().gepackt()))?.leer == true)
+
+  /* Ausgeblendetes: nur Garmin, Apple Health bleibt am iPhone */
+  let weg = try #require(GarminPaket.packe(weg: ["ga2", "ga1", "hkgeheim"]))
+  #expect(GarminPaket.lies(weg: weg) == ["ga1", "ga2"] && GarminPaket.packe(weg: ["hk1"]) == nil && GarminPaket.lies(weg: Data("x".utf8)).isEmpty)
+}

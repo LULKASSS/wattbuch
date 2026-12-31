@@ -7,8 +7,8 @@
    - Löschen: Die Zeile in der Wolke bleibt und wird nur als gelöscht markiert, die Datei verschwindet auf allen Geräten
      und kommt nicht wieder.
    - Was nur zu einem Gerät gehört (laufende Fahrt, gemerkte Bluetooth-Geräte, Warteschlangen), bleibt dort.
-   Daneben gibt es Geheimes (Name beginnt mit "geheim/", etwa der Strava-Zugang): Es liegt nie als Datei im Ordner,
-   die App reicht es herein und bekommt es heraus, die Wolke legt es verschlüsselt ab. */
+   Daneben gibt es Geheimes (Name beginnt mit "geheim/", etwa der Strava-Zugang und die Garmin-Werte für den Fernseher):
+   Es liegt nie als Datei im Ordner, die App reicht es herein und bekommt es heraus, die Wolke legt es verschlüsselt ab. */
 import Foundation
 import CryptoKit
 
@@ -66,6 +66,12 @@ public actor Abgleich {
 
   /* Geheimes zum Abgleich geben (geht beim nächsten Lauf mit, wenn es sich geändert hat) */
   public func setze(geheim name: String, _ daten: Data) { geheimes[Abgleich.geheim + name] = daten }
+  /* Dieses Geheime ist hier nicht (mehr) da, etwa weil das System den Zwischenspeicher geräumt hat oder eine ältere Fassung
+     es überlesen hat. Wurde es schon einmal geholt, kommt es sonst nicht wieder: Dann wird einmal von vorn geholt. */
+  public func fehlt(geheim name: String) {
+    guard stand.datei.removeValue(forKey: Abgleich.geheim + name) != nil else { return }
+    stand.marke = nil; sichern()
+  }
   /* Datei hier löschen und für die anderen als gelöscht markieren */
   public func loesche(_ name: String) {
     guard Abgleich.gehoertDazu(name), !Abgleich.einzeln.contains(name) else { return }
@@ -80,8 +86,9 @@ public actor Abgleich {
       if s.name.hasPrefix(Abgleich.geheim) {
         guard let d = s.daten, !s.geloescht else { continue }
         let a = Abgleich.abdruck(d)
+        if stand.datei[s.name] == a { continue }   // schon bekannt (oft das eigene Echo): was hier inzwischen neuer ist, bleibt und geht gleich hoch
         geheimes[s.name] = d   // sonst ginge beim nächsten Lauf der alte Stand von hier wieder hoch
-        if stand.datei[s.name] != a { stand.datei[s.name] = a; e.geheim[String(s.name.dropFirst(Abgleich.geheim.count))] = d }
+        stand.datei[s.name] = a; e.geheim[String(s.name.dropFirst(Abgleich.geheim.count))] = d
         continue
       }
       guard Abgleich.gehoertDazu(s.name) else { continue }

@@ -118,18 +118,6 @@ struct HeuteSeite: View {
     }
   }
 }
-/* Bereitschaft als Ring, die Zahl darin */
-struct Bereitring: View {
-  let r: Bereitschaft; var gross: CGFloat = 64; var wort = true
-  var body: some View {
-    ZStack {
-      Circle().stroke(Ton.zwei(0xDFE2DE, 0x282B2A), lineWidth: gross * 0.105)
-      Circle().trim(from: 0, to: min(max(r.wert / 100, 0.01), 1)).stroke(AngularGradient(colors: [bereitFarbe(r.wert).opacity(0.45), bereitFarbe(r.wert)], center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * r.wert / 100)), style: StrokeStyle(lineWidth: gross * 0.105, lineCap: .round)).rotationEffect(.degrees(-90))
-      VStack(spacing: -1) { Text(fmt(r.wert)).font(.s(gross * (wort ? 0.34 : 0.38), .medium)).tracking(-0.6); if wort { Text(r.wort).font(.s(max(10.5, gross * 0.15))).foregroundStyle(Ton.fg2) } }
-    }.padding(gross * 0.05).frame(width: gross, height: gross).accessibilityElement(children: .ignore).accessibilityLabel("Bereitschaft \(fmt(r.wert)), \(r.wort)")
-  }
-}
-
 /* Die Woche als sieben Säulen: gefahren gefüllt, geplant als Umriss, die Farbe ist die Härte; die Höhe sind die Minuten.
    Jeder Tag führt hinein: gefahren zur Fahrt, geplant zur Erklärung */
 struct WocheReihe: View {

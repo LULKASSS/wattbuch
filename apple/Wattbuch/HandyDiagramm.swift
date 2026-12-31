@@ -169,7 +169,4 @@ struct Kalenderbild: View {
     .aspectRatio(CGFloat(wochen) / 7, contentMode: .fit)
   }
 }
-
-/* +4, −3 mit Farbe nach Bedeutung (gutHoch nil = ohne Wertung) */
-func wandel(_ d: Double, _ stellen: Int = 0) -> String { (d > 0 ? "+" : d < 0 ? "−" : "±") + fmt(abs(d), stellen) }
 #endif

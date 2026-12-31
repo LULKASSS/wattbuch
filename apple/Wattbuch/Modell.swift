@@ -45,14 +45,16 @@ import WattbuchFunk
   /* Ecke am Fernseher: immer (wartet auch auf den ersten Tritt) oder nur, solange eine Fahrt läuft. Nur auf diesem Gerät gemerkt. */
   var eckeImmer = UserDefaults.standard.object(forKey: "eckeImmer") as? Bool ?? true { didSet { UserDefaults.standard.set(eckeImmer, forKey: "eckeImmer") } }
   let strava: Strava
-  #if os(iOS)
-  let garmin: Garmin, health: Health
-  /* Für die Auswertung am iPhone: eigene Fahrten und die Radfahrten, die es nur bei Garmin gibt (neueste zuerst), und zu
-     jeder Fahrt, was Garmin darüber weiß. Plan, Saison und FTP rechnen weiter nur mit `fahrten`: Die kennt auch der Fernseher. */
+  /* Für Listen und Auswertung: eigene Fahrten und die Radfahrten, die es nur bei Garmin gibt (neueste zuerst), und zu jeder
+     Fahrt, was Garmin darüber weiß. Plan, Saison und FTP rechnen weiter nur mit `fahrten`. */
   private(set) var alle: [FahrtKurz] = []
   private(set) var garminZu: [String: GarminFahrt] = [:]
-  /* Garmin und Health zusammen, Tag für Tag */
+  /* Was die Uhr misst, Tag für Tag: am iPhone Garmin und Health zusammen, am Fernseher, was das iPhone von Garmin schickt */
   private(set) var koerper = GarminBuch()
+  /* Fahrten aus Garmin oder Health, die hier nicht mehr auftauchen sollen (die aus Garmin gelten auf beiden Geräten) */
+  @ObservationIgnored private var ausgeblendet = Set(UserDefaults.standard.stringArray(forKey: "ausgeblendet") ?? []) { didSet { UserDefaults.standard.set(ausgeblendet.sorted(), forKey: "ausgeblendet") } }
+  #if os(iOS)
+  let garmin: Garmin, health: Health
   /* Fitness ab morgen, wenn alles nach Plan läuft (leer ohne Saison) */
   private(set) var voraus: [Double] = []
   private(set) var auffaelliges: [Auffaellig] = []
@@ -60,8 +62,6 @@ import WattbuchFunk
   private(set) var maxPulsGemessen: Double?
   var maxPulsHand: Double? = UserDefaults.standard.object(forKey: "maxPuls") as? Double { didSet { UserDefaults.standard.set(maxPulsHand, forKey: "maxPuls"); werteAus() } }
   var maxPuls: Double { maxPulsHand ?? maxPulsGemessen ?? 190 }
-  /* Fahrten aus Garmin oder Health, die hier nicht mehr auftauchen sollen */
-  @ObservationIgnored private var ausgeblendet = Set(UserDefaults.standard.stringArray(forKey: "ausgeblendet") ?? []) { didSet { UserDefaults.standard.set(ausgeblendet.sorted(), forKey: "ausgeblendet") } }
   @ObservationIgnored private var healthZu: [String: String] = [:]
   private(set) var bereit: Bereitschaft?
   #endif
@@ -142,8 +142,11 @@ import WattbuchFunk
     if sim && ProcessInfo.processInfo.arguments.contains("-health") { health.beispiel(beispielGarmin(fahrten, heute: tagNr(Date())).tage.mapValues { var g = $0; g.bbHoch = nil; g.bbTief = nil; g.stress = nil; g.schlafNote = nil; g.hrvTief = nil; g.hrvHoch = nil; return g }) }
     #endif
     garmin.geaendert = { [weak self] in self?.werteAus() }; health.geaendert = garmin.geaendert
+    garmin.fertig = { [weak self] in self?.gleicheAb() }
     health.ohnePuls = { [weak self] in self?.alle.filter { $0.pulsBild.isEmpty && $0.pulsFertig.isEmpty } ?? [] }
     werteAus(); garmin.hole(); health.hole()
+    #else
+    ladeGarmin()
     #endif
     waehleFrei()
     #if DEBUG
@@ -190,7 +193,7 @@ import WattbuchFunk
     if hinweis == nil, !warteschlange.isEmpty { let e = warteschlange.removeFirst(); hinweis = e; hinweisBis = jetzt + Double(e.ms ?? 3600) / 1000 }
   }
 
-  /* ---------- Abgleich über iCloud: Fahrten, Strecken, Werte und der Strava-Zugang ---------- */
+  /* ---------- Abgleich über iCloud: Fahrten, Strecken, Werte, der Strava-Zugang und Garmin für den Fernseher ---------- */
   /* Mit simulierter Rolle und im Simulator nie: Erfundene Fahrten sollen nicht auf die anderen Geräte. */
   private func starteAbgleich() {
     #if !targetEnvironment(simulator)
@@ -208,8 +211,12 @@ import WattbuchFunk
       let da = await ICloud.bereit(); wolke = da
       if da {
         do {
-          let e = try await a.lauf(); abgleichAm = Date()
+          let leer = await gibGarmin(a), e = try await a.lauf(); abgleichAm = Date()
+          #if os(iOS)
+          if leer { garmin.getrennt = false }   // der Fernseher erfährt es: nicht noch einmal
+          #endif
           if let d = e.geheim["strava"] { strava.uebernimm(d) }
+          nimmGarmin(e.geheim)
           if !e.geholt.isEmpty { neuLaden = true }
           #if DEBUG
           print("Abgleich: geholt", e.geholt.count, "gesendet", e.gesendet.count, "geheim", e.geheim.count)
@@ -228,6 +235,42 @@ import WattbuchFunk
       if nochmal { nochmal = false; gleicheAb() }
     }
   }
+  /* Garmin über iCloud (Wunsch von Lukas, 31.12.2026): Das iPhone gibt Tageswerte und Radfahrten hinein, der Fernseher legt
+     das Paket ab, wie es kam. Liegt es dort nicht mehr, holt der Abgleich es noch einmal. Der Schlüssel bleibt am iPhone. */
+  @discardableResult private func gibGarmin(_ a: Abgleich) async -> Bool {
+    if let d = GarminPaket.packe(weg: ausgeblendet) { await a.setze(geheim: GarminPaket.wegName, d) }
+    #if os(iOS)
+    let p = garmin.verbunden ? GarminPaket(garmin.buch, ohne: ausgeblendet) : GarminPaket()
+    if garmin.verbunden ? !p.leer : garmin.getrennt, let d = await Task.detached(priority: .utility, operation: { p.gepackt() }).value { await a.setze(geheim: GarminPaket.name, d); return p.leer }
+    #else
+    if !FileManager.default.fileExists(atPath: garminDatei.path) { await a.fehlt(geheim: GarminPaket.name) }
+    #endif
+    return false
+  }
+  private func nimmGarmin(_ geheim: [String: Data]) {
+    #if !os(iOS)
+    if let d = geheim[GarminPaket.name] { try? d.write(to: garminDatei, options: .atomic); ladeGarmin() }
+    #endif
+    guard let d = geheim[GarminPaket.wegName] else { return }
+    let dort = GarminPaket.lies(weg: d); if !dort.isSubset(of: ausgeblendet) { ausgeblendet.formUnion(dort); werteAus() }
+    if ausgeblendet.contains(where: { $0.hasPrefix("ga") && !dort.contains($0) }) { nochmal = true }   // hier war mehr ausgeblendet: das geht gleich hinterher
+  }
+  #if !os(iOS)
+  private var garminDatei: URL { speicher.ordner.appendingPathComponent("garmin.paket") }
+  @ObservationIgnored private var garminBuch = GarminBuch()
+  /* Auspacken neben der Oberfläche, der Start wartet nicht darauf */
+  private func ladeGarmin() {
+    #if DEBUG
+    if sim { if ProcessInfo.processInfo.arguments.contains("-beispiel") && !ProcessInfo.processInfo.arguments.contains("-ohnegarmin") { garminBuch = beispielGarmin(fahrten, heute: tagNr(Date())); werteAus() }; return }
+    #endif
+    let u = garminDatei
+    Task { if let b = await Task.detached(priority: .utility, operation: { (try? Data(contentsOf: u)).flatMap(GarminPaket.init(gepackt:))?.buch }).value { garminBuch = b; werteAus() } }
+  }
+  private func werteAus() {
+    let v = verbinde(fahrten, garminBuch.fahrten.filter { !ausgeblendet.contains($0.id) }, ftp: werte.ftp)
+    alle = v.alle; garminZu = v.zu; if koerper != garminBuch { koerper = garminBuch }
+  }
+  #endif
   /* Der Abgleich hat Dateien gebracht: Strecken und Werte neu lesen (nur in der Lobby, nie mitten in der Fahrt) */
   private func ladeNeu() {
     neuLaden = false; speicher.neuLesen()
@@ -268,10 +311,7 @@ import WattbuchFunk
   private func ladeBuch() {
     let w = speicher.wege() ?? [:]; if w != wege { wege = w }
     fahrten = speicher.kurze(ftpJetzt: werte.ftp).reversed(); ladeVolle()
-    rechnePlan()
-    #if os(iOS)
-    werteAus()
-    #endif
+    rechnePlan(); werteAus()
     guard !Modell.faehrt else { return }
     let alle = speicher.fahrten(); var st: [String: (n: Int, best: Int?)] = [:]
     for r in runden { st[r.id] = (alle.filter { $0.routeId == r.id }.count, speicher.vorwissen(r, rev: false).rivale?.dauer) }
@@ -293,8 +333,8 @@ import WattbuchFunk
     auffaelliges = auffaellig(alle, koerper.tage, heute: heute); rechneVoraus()
   }
   private func rechneVoraus() { voraus = saison.map { fitnessVoraus($0, alle, heute: tagNr(Date()), ftp: werte.ftp, tage: 28) } ?? [] }
-  func blendeAus(_ id: String) { ausgeblendet.insert(id); werteAus() }
   #endif
+  func blendeAus(_ id: String) { ausgeblendet.insert(id); werteAus(); gleicheAb() }
   func rechnePlan() {
     plan = saison.flatMap { s in let p = tagesplan(s, fahrten, heute: tagNr(Date()), ftp: werte.ftp, mitTest: true); return p.vorbei ? nil : p }
     #if os(iOS)
@@ -371,8 +411,9 @@ import WattbuchFunk
   /* Löschen (in der Oberfläche zwei Tipps): hier weg, für die anderen Geräte als gelöscht markiert; bei Strava bleibt die Fahrt */
   func loescheFahrt(_ id: String) {
     if id.hasPrefix("sv") { var st = routenStand; if !st.weg.contains(id) { st.weg.append(id); routenStand = st } }   // kommt von Strava nicht wieder
+    if let g = garminZu[id]?.id { ausgeblendet.insert(g) }   // sonst käme sie von Garmin gleich wieder, hier und am anderen Gerät
     #if os(iOS)
-    for x in [garminZu[id]?.id, healthZu[id]].compactMap({ $0 }) { ausgeblendet.insert(x) }   // sonst käme sie von Garmin oder Health gleich wieder
+    if let h = healthZu[id] { ausgeblendet.insert(h) }
     #endif
     let n = speicher.fahrtLoeschen(id); ladeBuch()
     if let a = abgleich { Task { await a.loesche(n); gleicheAb() } }
