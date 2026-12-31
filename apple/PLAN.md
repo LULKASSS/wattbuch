@@ -382,3 +382,4 @@ Lukas hat das echte Apple TV dafür freigegeben („dann kannst du dort selber t
 - **Ecke:** stand am echten Gerät auf zwei Fotos im Abstand von 30 s über einer anderen App, mit neuen Werten.
 - Geprüft: Swift-Tests (73), `npm test` (88 und 22), iPhone und Apple TV bauen, Fotos vom echten Apple TV: Lobby, Tag, Abend, Nacht, Tunnel. **Nicht geprüft:** echte Rolle, eine lange Fahrt am Stück.
 - **Startbild nachgezogen:** `Kulisse` und `Startbild` haben jetzt den warmen Horizont, das Grün und einen Wolkenberg wie die Welt; der letzte `.shadow` über der Welt (Knopf nach der Fahrt) ist auch ein `Weichschatten`. Im Simulator blendet das System das Startbild etwas satter ein, als die Datei ist, auch mit P3-Profil; am Gerät nicht verglichen.
+- Am 31.12.2026 zu TestFlight hochgeladen: Apple TV Build 2612311141, mit neuem Licht, neuer Fahrt-Anzeige und Ecke (angenommen, Verarbeitung bei Apple nicht abgewartet). Er ersetzt 2612311000. iPhone und Mac behalten ihre Fassung.
