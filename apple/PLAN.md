@@ -406,6 +406,7 @@ Bis dahin blieb alles von Garmin mit Absicht auf dem iPhone. Lukas hat zugestimm
 - Das iPhone holt die ganze Liste nach dem Update einmal, danach kommen neue Fahrten wie bisher dazu; der Mac liest sie ohnehin täglich ganz.
 - Erster Ausschnitt am iPhone: Die Ränder kamen zu den `layoutMargins` dazu, am kleinsten iPhone stand deshalb halb Deutschland da. Jetzt füllt die Gegend den Platz zwischen Knöpfen und Fußzeile.
 - Geprüft: `npm test` (105 Logik-, 23 App-Tests), Swift-Tests (84), im Simulator mit erfundenen Fahrten (kleinstes iPhone, Jahr 2024 nur mit Fahrten, die Wattbuch nicht hat). **Nicht geprüft:** mit dem echten Strava.
+- Am 01.01.2027 zu TestFlight hochgeladen: iPhone Build 2701012011, Mac Build 2701012013, beide angenommen, Verarbeitung bei Apple nicht abgewartet. Sie lösen 2701011221 und 2701011223 ab.
 
 ## Karte aller Draußen-Fahrten am Mac (Wunsch von Lukas, 01.01.2027: „Und macbook“)
 - **Zu sehen:** dasselbe wie am iPhone, mit denselben Farben und derselben Rechnung (`src/kern/spuren.ts`, verglichen in `spurenWieAmMac`). Regeln in `CLAUDE.md`.
