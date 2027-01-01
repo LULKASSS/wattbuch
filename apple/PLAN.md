@@ -392,6 +392,7 @@ Bis dahin blieb alles von Garmin mit Absicht auf dem iPhone. Lukas hat zugestimm
 - Geprüft: Swift-Tests (75, der Weg gegen die nachgebaute Wolke), beide Fassungen bauen, Seiten im Apple-TV-Simulator und Heute und Körper am iPhone-Simulator mit erfundenen Werten. **Nicht geprüft:** der Weg über das echte iCloud, echte Garmin-Werte, Ausblenden mit der Fernbedienung, das echte Apple TV.
 - Offen: Ob am Fernseher alle Fahrten fehlten oder nur die aus Garmin, hat Lukas noch nicht gesagt. Fahrten, die nur in Apple Health stehen (`hk…`), sieht man weiter nur am iPhone.
 - Merken: Apples Regeln für den App Store verbieten Gesundheitswerte in iCloud. Für TestFlight im eigenen Team spielt das keine Rolle, vor einer öffentlichen Fassung müsste dieser Weg weg.
+- Am 01.01.2027 zu TestFlight hochgeladen: Apple TV Build 2612311641 (angenommen, Verarbeitung bei Apple nicht abgewartet). Der gleichnamige Build fürs iPhone ist schon überholt: Dort zählt 2701011221, mit Garmin für den Fernseher und der Karte.
 
 ## Karte aller Draußen-Fahrten am iPhone (Wunsch von Lukas, 01.01.2027: „ne heatmap … was ich dieses jahr gefahren bin, gern mit ner realistischen karte“)
 - **Zu sehen:** bei den Fahrten eine Kachel mit Satellitenbild, dahinter die ganze Karte zum Schieben und Zoomen. Jede Straße einmal, von Blau (1×) über Violett, Rot und Orange bis Gelb (ab 16×). Oben Jahr und der Wechsel zwischen Satellit und Karte, unten Kilometer, Fahrten und die Farben. Am 1. Januar ist „dieses Jahr“ leer, darum steht vorn das jüngste Jahr mit Fahrten.
