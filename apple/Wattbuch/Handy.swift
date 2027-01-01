@@ -14,7 +14,7 @@ import SwiftUI
 import WattbuchKern
 
 /* Wohin man von einer Seite aus hineingehen kann */
-enum Wohin: Hashable { case fahrt(String), bild(String), strecke(String), saison, tag(Int), mess(Messart), bereit, belastung, kurve, umfang, intensitaet }
+enum Wohin: Hashable { case fahrt(String), bild(String), strecke(String), saison, tag(Int), mess(Messart), bereit, belastung, kurve, umfang, intensitaet, karte }
 
 struct Handy: View {
   @Environment(Modell.self) private var m
@@ -22,10 +22,10 @@ struct Handy: View {
   @State private var seite = Handy.start
   /* -seite 0…4 öffnet eine Seite direkt (nur zum Ansehen im Simulator) */
   private static var start: Int { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-seite").flatMap { a.indices.contains($0 + 1) ? Int(a[$0 + 1]) : nil } ?? 0 }
-  /* -weg kurve|belastung|umfang|intensitaet|bereit|hrv|schlaf|tag0…|… geht gleich hinein */
+  /* -weg karte|kurve|belastung|umfang|intensitaet|bereit|hrv|schlaf|tag0…|… geht gleich hinein */
   static var weg: [Wohin] {
     let a = ProcessInfo.processInfo.arguments; guard let i = a.firstIndex(of: "-weg"), a.indices.contains(i + 1) else { return [] }
-    switch a[i + 1] { case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "umfang": return [.umfang]; case "intensitaet": return [.intensitaet]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x where x.hasPrefix("tag"): return [.tag(heuteTag() + (Int(x.dropFirst(3)) ?? 0))]; case let x where x.hasPrefix("strecke:"): return [.strecke(String(x.dropFirst(8)))]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
+    switch a[i + 1] { case "karte": return [.karte]; case "kurve": return [.kurve]; case "belastung": return [.belastung]; case "umfang": return [.umfang]; case "intensitaet": return [.intensitaet]; case "bereit": return [.bereit]; case "saison": return [.saison]; case let x where x.hasPrefix("tag"): return [.tag(heuteTag() + (Int(x.dropFirst(3)) ?? 0))]; case let x where x.hasPrefix("strecke:"): return [.strecke(String(x.dropFirst(8)))]; case let x: return [Messart(rawValue: x).map { .mess($0) } ?? .fahrt(x)] }
   }
   var body: some View {
     TabView(selection: $seite) {
@@ -74,6 +74,7 @@ struct Seite<Inhalt: View>: View {
         case .kurve: KurveSeite().environment(\.stimmung, .glut)
         case .umfang: UmfangSeite().environment(\.stimmung, .glut)
         case .intensitaet: IntensitaetSeite()
+        case .karte: KartenSeite()
         }
       }
       .toolbar(.hidden, for: .navigationBar)
@@ -277,6 +278,7 @@ struct Marke: View { let bild: String; var farbe = Ton.fg; var body: some View {
 /* Erfundene Fahrten zum Ansehen im Simulator (nur mit -sim -beispiel, nur in den Ordner der simulierten Fahrten) */
 #if DEBUG
 func beispielFahrten(_ speicher: Speicher, runden: [Strecke]) {
+  if ProcessInfo.processInfo.arguments.contains("-kartenbeispiel") { kartenBeispiel(speicher) }
   guard speicher.fahrt("b0") == nil else { return }
   for i in 0..<46 {
     let vor = Double(138 - i * 3 - (i % 4 == 0 ? 1 : 0)) * 86400 - 3600 * Double(i % 5), n = 1500 + (i * 211) % 2400

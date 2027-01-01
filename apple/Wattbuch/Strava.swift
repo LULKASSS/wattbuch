@@ -164,6 +164,8 @@ struct StravaZugang: Codable {
     }
     return out
   }
+  /* Der genaue Weg einer einzelnen Aktivität, für die Karte am iPhone */
+  func spur(_ nr: String) async throws -> String? { genauerWeg(try await roh("/api/v3/activities/\(nr)", token()) as? [String: Any] ?? [:]) }
   private func roh(_ pfad: String, _ token: String) async throws -> Any {
     var q = URLRequest(url: URL(string: "https://www.strava.com" + pfad)!); q.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     let (d, a) = try await URLSession.shared.data(for: q)

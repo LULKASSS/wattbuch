@@ -15,6 +15,8 @@ enum Ton {
   static let gut = zwei(0x137A4B, 0x63D39E), achtung = zwei(0xA85B08, 0xF2B163), rot = zwei(0xC4342F, 0xF47C74)
   static let heute = zwei(0xE8902A, 0xF2B163)                          // Bernstein als Fläche: hier ist heute
   /* geordnet von leicht nach hart; auf Farbfehlsichtigkeit geprüft, stehen immer mit Namen */
+  /* Karte: von selten nach oft, immer heller; auf Farbfehlsichtigkeit geprüft. In hell und dunkel gleich, darunter liegt ein dunkler Saum */
+  static let oft: [Color] = [0x4169FF, 0xC13DC4, 0xFF5B5B, 0xFFA22E, 0xFFEB70].map { zwei($0, $0) }
   static let zonen: [Color] = [zwei(0xA3ACA9, 0x7D8683), zwei(0x3D8FCF, 0x4797DA), zwei(0x2C9C6A, 0x2FA06D), zwei(0xE3A72A, 0xD09A28), zwei(0xD9541C, 0xD65A28), zwei(0x8F1D45, 0xB0356A)]
 }
 /* Farben auf dem Helden, in hell und dunkel gleich; Schrift soll mindestens 4,5 : 1 haben */

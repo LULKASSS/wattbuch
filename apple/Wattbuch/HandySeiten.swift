@@ -18,6 +18,7 @@ struct FahrtenSeite: View {
   @ViewBuilder private var liste: some View {
     let alle = filter == 0 ? m.alle : m.alle.filter { $0.rolle == (filter == 1) }
     if let f = m.alle.first { letzte(f) } else { Kachel { Zeile(bild: "bicycle", text: "Noch keine Fahrt", unter: "Gefahren wird am Apple TV", pfeil: false) } }
+    KartenKachel()
     if m.alle.contains(where: { !$0.rolle }) && m.alle.contains(where: \.rolle) { Wahlreihe(namen: ["Alle", "Rolle", "Draußen"], wahl: $filter) }
     LazyVStack(spacing: SPALT) {
       ForEach(Dictionary(grouping: alle) { String($0.start.prefix(7)) }.sorted { $0.key > $1.key }, id: \.key) { monat in

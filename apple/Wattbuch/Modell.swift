@@ -85,6 +85,13 @@ import WattbuchFunk
   @ObservationIgnored private var kurzGeprueft = false
   private var wege: [String: String] = [:]
   @ObservationIgnored private var ausgepackt: [String: [[Double]]] = [:]
+  #if os(iOS)
+  private(set) var spurenStand = 0                              // zählt hoch, sobald genauere Wege für die Karte da sind
+  @ObservationIgnored private var holtSpuren = false
+  @ObservationIgnored private var spurenSeit = 0.0
+  @ObservationIgnored private var spurenZahl = 0
+  @ObservationIgnored private var karteFertig: [Int: Kartenbuch] = [:]
+  #endif
   @ObservationIgnored private var fertigSeit: Double?
   @ObservationIgnored private let frei: Strecke
   @ObservationIgnored private let test: Strecke
@@ -303,6 +310,43 @@ import WattbuchFunk
     if let l = ausgepackt[p] { return l }
     let l = ausPolyline(p); ausgepackt[p] = l; return l
   }
+  #if os(iOS)
+  /* ---------- Die Karte: wo es draußen wie oft langging (HandyKarte.swift) ---------- */
+  struct Kartenbuch { var marke = 0; var netz = Spurnetz(); var fahrten = 0; var km = 0.0 }   // marke: dieselbe Zahl, dasselbe Bild
+  private func jahr(_ f: FahrtKurz) -> Int { Int(isoTag(tagVon(f)).prefix(4)) ?? 0 }
+  /* Draußen-Fahrten mit Weg, die jüngsten zuerst; jahr nil = alle */
+  private func mitWeg(_ j: Int?) -> [(nr: String, f: FahrtKurz)] {
+    alle.compactMap { f in !f.rolle && f.id.hasPrefix("sv") && (j == nil || jahr(f) == j) ? (String(f.id.dropFirst(2)), f) : nil }.filter { wege[$0.nr] != nil }.sorted { $0.f.start > $1.f.start }
+  }
+  var kartenjahre: [Int] { Set(mitWeg(nil).map { jahr($0.f) }).sorted(by: >) }
+  func kartenbuch(_ j: Int?) async -> Kartenbuch {
+    let l = mitWeg(j), genau = speicher.spuren()
+    var h = Hasher(); h.combine(j); for x in l { h.combine(x.nr); h.combine(genau[x.nr] == nil) }; let marke = h.finalize()
+    if let b = karteFertig[j ?? 0], b.marke == marke { return b }
+    /* die genauen nach vorn: Sie zeichnen die Straße, die groben zählen nur mit */
+    let texte = l.compactMap { genau[$0.nr] } + l.filter { genau[$0.nr] == nil }.compactMap { wege[$0.nr] }
+    let netz = await Task.detached(priority: .userInitiated) { spurnetz(texte.map(ausPolyline)) }.value
+    let b = Kartenbuch(marke: marke, netz: netz, fahrten: l.count, km: l.reduce(0) { $0 + $1.f.km }); karteFertig[j ?? 0] = b; return b
+  }
+  /* In der Liste schickt Strava nur grobe Wege, die Kurven abschneiden. Wer die Karte öffnet, holt für ihre Fahrten einmal
+     die genauen: höchstens 60 je Viertelstunde (Stravas Grenze gilt für alles zusammen), der Rest kommt beim nächsten Mal. */
+  func holeSpuren(_ j: Int?) {
+    guard !sim, strava.verbunden, !holtSpuren else { return }
+    let jetzt = Date().timeIntervalSince1970; if jetzt - spurenSeit > 900 { spurenSeit = jetzt; spurenZahl = 0 }
+    let da = speicher.spuren(), fehlt = mitWeg(j).map(\.nr).filter { da[$0] == nil }.prefix(max(0, 60 - spurenZahl)); guard !fehlt.isEmpty else { return }
+    holtSpuren = true
+    Task {
+      var neu: [String: String] = [:], fehler = 0
+      @MainActor func ablegen() { guard !neu.isEmpty else { return }; speicher.spurenDazu(neu); neu = [:]; spurenStand += 1 }
+      for nr in fehlt {
+        spurenZahl += 1
+        do { neu[nr] = try await strava.spur(nr) ?? wege[nr]; fehler = 0 } catch { fehler += 1; if fehler == 3 { break } }   // ohne genauen Weg bleibt es beim groben
+        if neu.count == 20 { ablegen() }
+      }
+      holtSpuren = false; ablegen()
+    }
+  }
+  #endif
   /* Die vollen Fahrten (für Bestzeit und Rivale) liest das Apple TV neben der Oberfläche, sonst stünde beim Start das Bild */
   private func ladeVolle() {
     guard Modell.faehrt, !speicher.voll else { return }

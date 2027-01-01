@@ -42,6 +42,9 @@ public final class Speicher {
     let alt = wege(), alle = (alt ?? [:]).merging(neu) { _, n in n }; if alle == alt ?? [:] { return false }
     schreib(ordner.appendingPathComponent("wege.json"), alle); return true
   }
+  /* Dieselben Wege genau, nur auf diesem iPhone und nicht im Abgleich: Sie sind groß und lassen sich jederzeit neu holen */
+  public func spuren() -> [String: String] { lies(ordner.appendingPathComponent("spuren.json"), [String: String].self) ?? [:] }
+  public func spurenDazu(_ neu: [String: String]) { if !neu.isEmpty { schreib(ordner.appendingPathComponent("spuren.json"), spuren().merging(neu) { _, n in n }) } }
   /* neu gelesen wird nur, wenn sich die Zahl der Dateien geändert hat (das Verzeichnis zu zählen kostet fast nichts) */
   public func fahrten() -> [Fahrt] {
     let n = (try? fm.contentsOfDirectory(atPath: dir("fahrten").path))?.count ?? 0
