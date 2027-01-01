@@ -12,6 +12,7 @@ import { ART, GRUND, einheit, erzeugteRunde, fortschritt, gewohnt, passende, pla
 import { tempoBei } from '../kern/physik';
 import { Welt, type Akt } from './welt/welt';
 import { auf, aufTon, fahrtProfil, haerteFarbe, held, landkarte, linie, profil, saatVon, stimmungFahrt, stimmungStrecke, streckenprofil, strichBei, striche, ton, treppe, umriss, waechst, wort, type Stimmung, type Teil } from './bild';
+import { strassen } from './karte';
 import type { KontoStand, Gemerkt, StravaStand } from '../bruecke';
 
 const W = window.wattbuch;
@@ -228,7 +229,7 @@ function setzeAkt(a: Akt) {
   if (a === 'count') {
     const ring = $('ring'); ring.style.transition = 'none'; ring.style.strokeDashoffset = '817'; void ring.getBoundingClientRect(); ring.style.transition = 'stroke-dashoffset 3s linear'; ring.style.strokeDashoffset = '0';
   }
-  if (a !== 'lobby') { blatt(null); pop(null); }
+  if (a !== 'lobby') { blatt(null); pop(null); strassen.zu(); }
   if (a !== 'lobby' && sicht !== 'lobby') setzeSicht('lobby');
   /* Kommt die gespeicherte Fahrt nicht, geht es trotzdem zurück (aufgenommen ist sie im Journal) */
   if (a === 'done') setTimeout(() => { if (akt === 'done') W.befehl({ was: 'lobby' }); }, 8000);
@@ -438,21 +439,23 @@ function neuLaden() {
     const vor = runden[pick] ? runden[pick].st.id : null, hVor = heuteId, n = runden.length, heute = await ladeRunden(), i = runden.findIndex(r => r.st.id === vor);
     pick = i >= 0 && heuteId === hVor ? i : heute; baueKarten(); fuelleLobby();
     if (!n || !runden[pick] || runden[pick].st.id !== vor) { rev = false; fuelleLobby(); zeige(pick); } else wahl(runden[pick]);
-    if (sicht === 'rivalen') zeigeRivalen(); if (sicht === 'fahrten') zeigeFahrten();
+    if (sicht === 'rivalen') zeigeRivalen(); if (sicht === 'fahrten') { zeigeFahrten(); strassen.neu(alleFahrten); }
     if (fhAuf) { if (!alleFahrten.some(f => f.id === fhAuf)) oeffneFahrt(''); else zeigeDetail(); }
   }, 300);
 }
 W.aufDaten(neuLaden);
+W.aufSpuren(() => { if (sicht === 'fahrten') strassen.neu(alleFahrten); });   // genauere Wege aus Strava sind da
 
 /* ---------- Bereiche: Rivalen und Fahrten ---------- */
 type Sicht = 'start' | 'lobby' | 'rivalen' | 'fahrten';
 let sicht: Sicht = 'start';
 function setzeSicht(x: Sicht) {
+  if (x !== 'fahrten') strassen.zu();
   if (x !== 'fahrten' && fhAuf) oeffneFahrt('');
   if (popWas && x !== 'start') pop(null);
   sicht = x; document.body.dataset.sicht = x; blatt(null);
   document.querySelectorAll<HTMLElement>('nav button').forEach(b => b.classList.toggle('on', b.dataset.s === x));
-  if (x === 'rivalen') zeigeRivalen(); if (x === 'fahrten') zeigeFahrten();
+  if (x === 'rivalen') zeigeRivalen(); if (x === 'fahrten') { zeigeFahrten(); strassen.neu(alleFahrten); }
 }
 document.querySelectorAll<HTMLElement>('nav button').forEach(b => { b.onclick = () => { if (akt === 'lobby') setzeSicht(b.dataset.s as Sicht); }; });
 const datum = (iso: string) => new Date(iso).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: '2-digit' });
@@ -782,6 +785,7 @@ $('coach').onclick = $('wbtn').onclick = () => W.befehl({ was: 'coach' });
 $('less').onclick = () => W.befehl({ was: 'stufe', d: -10 }); $('more').onclick = () => W.befehl({ was: 'stufe', d: 10 });
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey) return;
+  if (strassen.offen) { strassen.taste(e); return; }
   if (document.body.dataset.pop) { if (e.key === 'Escape') pop(null); return; }
   if (document.body.dataset.blatt) { if (e.key === 'Escape') blatt(null); return; }   // im Blatt gehören die Tasten den Feldern
   if ((e.target as HTMLElement).closest?.('input') && e.key !== 'Escape') return;   // in einem Feld gehören die Tasten dem Feld
@@ -798,8 +802,8 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape' && akt === 'count') W.befehl({ was: 'abbruch' });
 });
 function zeichneAlles() { zeichneLobby(); zeichneKarten(); zeichneStand(); zeichneLetzte(); if (sicht === 'rivalen') zeichneRivalen(); if (fhAuf) zeichneDetail(); if (popWas) fuellePop(); }
-function groesse() { welt.groesse(); passeAn(); zeichneAlles(); }
-addEventListener('resize', groesse); aufTon(zeichneAlles); waechst();
+function groesse() { welt.groesse(); passeAn(); zeichneAlles(); if (sicht === 'fahrten') strassen.groesse(); }
+addEventListener('resize', groesse); aufTon(() => { zeichneAlles(); strassen.farben(); }); waechst();
 W.aufVollbild(v => document.body.classList.toggle('voll', v));
 W.fenster().then(f => document.body.classList.toggle('win', f === 'win'));
 /* Neue Version geladen (Windows): kommt beim Beenden */
@@ -813,7 +817,8 @@ let vor = performance.now(), hudT = 0, sZeig = 0, sVor = 0, vZeig = 0, ruck = 0,
 function bild() {
   const now = performance.now(), dt = Math.min((now - vor) / 1000, .05), echt = (now - vor) / 1000; vor = now;
   try {
-    if (z && runden.length) {
+    /* deckt die Karte alles zu, ruht die Welt dahinter */
+    if (z && runden.length && !(strassen.offen && akt === 'lobby')) {
       /* Die Stelle des Fahrers läuft hier jedes Bild mit seinem Tempo weiter und wird nur sanft an die Meldungen des
          Maschinenraums (zehnmal pro Sekunde) herangezogen. So fährt er gleichmäßig statt in kleinen Sprüngen. */
       const fahr = z.phase === 'ride' && !z.pause, soll = fahr ? z.s + z.v * Math.min((now - zZeit) / 1000, .5) : z.s;
@@ -834,6 +839,6 @@ ladeRunden().then(i => {
   if (runden.length) { zeige(pick); welt.einflug(); }
   W.bereit(); W.konto().then(zeigeKonto); W.strava().then(zeigeStrava);
   setTimeout(() => { $('flash').classList.remove('on'); setTimeout(() => $('flash').style.transitionDuration = '', 1500); }, 200);
-  (window as any).__wb = { get akt() { return akt; }, get z() { return z; }, get welt() { return welt.stand; }, get runden() { return runden.map(r => r.st.id); }, get ruck() { return ruck; }, get weltVon() { return weltVon; } };
+  (window as any).__wb = { get akt() { return akt; }, get z() { return z; }, get welt() { return welt.stand; }, get runden() { return runden.map(r => r.st.id); }, get ruck() { return ruck; }, get weltVon() { return weltVon; }, get karte() { return strassen.stand; } };
   bild();
 });

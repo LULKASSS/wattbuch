@@ -26,7 +26,7 @@ const { downloadArtifact } = await import('@electron/get');
 const zip = await downloadArtifact({ version: electron, platform: 'mas', arch: 'arm64', artifactName: 'electron' });
 run('ditto', '-xk', zip, path.join(AUS, 'electron'));
 
-execSync('npm run check && npx vite build', { stdio: 'inherit' });
+execSync('npm run check && npm run bau', { stdio: 'inherit' });
 run('npx', 'electron-builder', '--mac', '--arm64', '--dir', `-c.electronDist=${path.join(AUS, 'electron')}`, `-c.appId=${ID}`, `-c.productName=${NAME}`, `-c.directories.output=${path.join(AUS, 'bau')}`,
   `-c.mac.bundleVersion=${nummer}`, `-c.mac.extendInfo.ElectronTeamID=${team}`, '-c.mac.extendInfo.ITSAppUsesNonExemptEncryption=false');
 const app = path.join(AUS, 'bau', 'mac-arm64', NAME + '.app'), rahmen = path.join(app, 'Contents', 'Frameworks');
@@ -42,6 +42,7 @@ const alles = fs.readdirSync(rahmen, { recursive: true, withFileTypes: true }).f
 for (const f of alles) if (f.endsWith('.dylib') || (/\/(Libraries|Helpers|Resources)\//.test(f) && fs.statSync(f).mode & 0o111)) signiere(f, /\.dylib$/.test(f) ? null : kind);
 for (const f of fs.readdirSync(rahmen)) if (f.endsWith('.framework')) signiere(path.join(rahmen, f));
 for (const f of fs.readdirSync(rahmen)) if (f.endsWith('.app')) signiere(path.join(rahmen, f), kind);
+signiere(path.join(app, 'Contents', 'Helpers', 'wattbuch-karte'), kind);   // der Kartenhelfer erbt die Rechte der App
 signiere(app, recht); run('codesign', '--verify', '--deep', '--strict', app);
 if (PROBE) { console.log('Probe-Fassung:', app); process.exit(0); }
 

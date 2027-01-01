@@ -14,6 +14,7 @@ const { createStrava } = require('./strava.cjs');
 const { createStravaLauf } = require('./stravalauf.cjs');
 const { createUpdate } = require('./update.cjs');
 const { umziehen } = require('./umzug.cjs');
+const { createKarte } = require('./karte.cjs');
 /* LADEN: die Fassung aus TestFlight. Sie läuft abgeschottet, ihr Benutzerordner ist ein eigener; nach draußen darf sie nur
    in die beiden Ordner aus build/laden.plist (Daten der direkt installierten App lesen, eigene Sicherung in iCloud Drive) */
 const LADEN = !!process.mas, HEIM = LADEN ? os.userInfo().homedir : os.homedir();
@@ -146,8 +147,18 @@ app.whenReady().then(() => {
   /* Fahrt vom letzten Mal liegen geblieben (Absturz, Strom weg): als Fahrt sichern */
   const gerettet = daten.journalRetten(); if (gerettet) console.log('Fahrt aus dem Journal wiederhergestellt');
 
+  /* Karte aller Draußen-Fahrten: Apples Karte über den Helfer, nur am Mac. WATTBUCH_KARTE=<Programm> ersetzt ihn in Tests. */
+  const helfer = process.env.WATTBUCH_KARTE || (process.platform === 'darwin' ? app.isPackaged ? path.join(process.resourcesPath, '..', 'Helpers', 'wattbuch-karte') : path.join(__dirname, '..', 'helfer', 'bau', 'wattbuch-karte') : '');
+  const karte = helfer && fs.existsSync(helfer) ? createKarte({ programm: helfer, log: m => console.log(m) }) : null;
+  app.on('will-quit', () => { if (karte) karte.stop(); });
+
   protocol.handle('app', async req => {
-    let rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '');
+    const url = new URL(req.url);
+    let rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    if (rel === 'karte/bild') {
+      const b = karte ? await karte.bild(url.searchParams) : null;
+      return b === 'alt' ? new Response(null, { status: 204 }) : b ? new Response(b, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } }) : new Response('kein Bild', { status: 200, headers: { 'content-type': 'text/plain' } });
+    }
     const file = path.normalize(path.join(BAU, rel));
     if (!file.startsWith(BAU + path.sep)) return new Response('verboten', { status: 403 });
     try { await fs.promises.access(file); return net.fetch(pathToFileURL(file).toString()); } catch { return new Response('nicht gefunden', { status: 404 }); }
@@ -188,12 +199,14 @@ app.whenReady().then(() => {
   const strava = createStrava({ dataDir: daten.dir, baseUrl: SV_URL || 'https://www.strava.com', log: m => console.log(m),
     ...(SV_URL ? { tokenUrl: SV_URL + '/functions/v1/strava-token', openBrowser: url => { global.__stravaAuth = url; } } : {}) });
   sv = createStravaLauf({ strava, daten, konto, log: m => console.log(m), wartezeit: +process.env.WATTBUCH_STRAVA_WARTEN || 15000,
-    melde: x => anBuehne('strava', x), strecke: x => anMaschine('befehl', { was: 'strecke', ...x }) });
+    melde: x => anBuehne('strava', x), strecke: x => anMaschine('befehl', { was: 'strecke', ...x }), meldeSpuren: () => anBuehne('spuren') });
   ipcMain.handle('strava:status', heil(() => sv.status()));
   ipcMain.handle('strava:verbinden', heil(() => { if (SV_AUS) throw new Error('Kein Strava in der Simulation'); return sv.verbinden(); }));
   ipcMain.handle('strava:trennen', heil(() => sv.trennen()));
   ipcMain.handle('strava:abbrechen', (_e, id) => sv.abbrechen(String(id)));
   ipcMain.handle('daten:wege', () => sv.wege());
+  ipcMain.handle('daten:spuren', () => karte ? sv.spuren() : null);   // null: hier gibt es keine Karte (Windows)
+  ipcMain.on('strava:spurenHolen', (_e, ids) => { if (karte && !SV_AUS && Array.isArray(ids)) sv.spurenHolen(ids).catch(e => console.log('Strava-Wege: ' + e.message)); });
   ipcMain.handle('strava:alsStrecke', heil(async id => ({ strecke: await sv.alsStrecke(String(id)) })));
   /* Strecke entfernen: nur hier auf dem Gerät und in der eigenen Sicherung; eine Runde aus Strava kommt nicht wieder */
   ipcMain.handle('daten:streckeWeg', (_e, id) => { id = String(id); const war = daten.strecke(id); daten.streckeLoeschen(id); if (konto.synct(war)) konto.merkeDok('strecken', id, true); if (/^s[fx]/.test(id)) sv.rundeWeg(id); try { fs.rmSync(path.join(sicherung.dir, 'strecken', id.replace(/[^\w.~-]/g, '_') + '.json')); } catch {} return true; });

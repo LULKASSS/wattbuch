@@ -7,13 +7,13 @@
   "private": true,
   "author": "Lukas Rückborn",
   "scripts": {
-    "bau": "vite build",
+    "bau": "node scripts/helfer.mjs && vite build",
     "check": "node scripts/check.mjs && tsc --noEmit",
     "logik": "vitest run",
-    "test": "npm run check && vitest run && vite build && playwright test",
-    "app": "vite build && electron .",
-    "app:sim": "vite build && WATTBUCH_SIM=1 WATTBUCH_DATA=.sim electron .",
-    "app:build": "vite build && electron-builder --mac --arm64 --dir",
+    "test": "npm run check && vitest run && npm run bau && playwright test",
+    "app": "npm run bau && electron .",
+    "app:sim": "npm run bau && WATTBUCH_SIM=1 WATTBUCH_DATA=.sim electron .",
+    "app:build": "npm run bau && electron-builder --mac --arm64 --dir",
     "app:install": "node scripts/install-app.mjs",
     "entwurf": "node scripts/serve.mjs",
     "postinstall": "node node_modules/electron/install.js",
@@ -35,6 +35,12 @@
     "mac": {
       "category": "public.app-category.healthcare-fitness",
       "identity": null,
+      "extraFiles": [
+        {
+          "from": "helfer/bau/wattbuch-karte",
+          "to": "Helpers/wattbuch-karte"
+        }
+      ],
       "extendInfo": {
         "NSBluetoothAlwaysUsageDescription": "Wattbuch verbindet sich per Bluetooth mit Rollentrainer, Pulsgurt und Trittfrequenzsensor."
       }

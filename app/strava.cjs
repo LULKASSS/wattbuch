@@ -149,6 +149,12 @@ function createStrava({ dataDir, baseUrl = 'https://www.strava.com', tokenUrl = 
     return { streams: await api('GET', `/api/v3/activities/${id}/streams?keys=${keys}&key_by_type=true`, { token: await token() }) };
   }
 
+  /* Genauer Weg einer Aktivität als Polyline; in der Liste schickt Strava nur einen groben, der Kurven abschneidet */
+  async function weg(id) {
+    if (!/^\d+$/.test(String(id))) throw new Error('Ungültige Aktivität');
+    const a = await api('GET', `/api/v3/activities/${id}`, { token: await token() }); return { polyline: (a && a.map && a.map.polyline) || null };
+  }
+
   /* Eigene Routen (in Strava geplant oder gespeichert). Routen-IDs sind zu groß für Zahlen: immer id_str nehmen */
   async function routes(athleteId, page = 1) {
     return { list: await api('GET', `/api/v3/athletes/${athleteId}/routes?page=${page}&per_page=100`, { token: await token() }) };
@@ -157,7 +163,7 @@ function createStrava({ dataDir, baseUrl = 'https://www.strava.com', tokenUrl = 
     const d = await api('GET', `/api/v3/routes/${id}/streams`, { token: await token() });
     return { streams: Array.isArray(d) ? Object.fromEntries(d.map(x => [x.type, x])) : d || {} };
   }
-  return { status, connect, disconnect, upload, activities, streams, sport, routes, routeStreams };
+  return { status, connect, disconnect, upload, activities, streams, weg, sport, routes, routeStreams };
 }
 
 module.exports = { createStrava };

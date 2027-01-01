@@ -37,6 +37,9 @@ contextBridge.exposeInMainWorld('wattbuch', {
   streckeWeg: id => ipcRenderer.invoke('daten:streckeWeg', id),
   fahrtLoeschen: id => ipcRenderer.invoke('daten:fahrtLoeschen', id),
   wege: () => ipcRenderer.invoke('daten:wege'),
+  spuren: () => ipcRenderer.invoke('daten:spuren'),
+  spurenHolen: ids => ipcRenderer.send('strava:spurenHolen', ids),
+  aufSpuren: auf('spuren'),
   fahrtDetail: id => ipcRenderer.invoke('daten:fahrtDetail', id),
   /* Bühne */
   befehl: b => ipcRenderer.send('b:befehl', b),

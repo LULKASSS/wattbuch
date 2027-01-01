@@ -5,6 +5,7 @@
 --grund:#F1F2F0;--grundt:rgba(241,242,240,.95);--karte:#FFFFFF;--mulde:#EAECE9;--fg:#101413;--fg2:#565E5B;--fg3:#6E7673;--linie:#E6E8E5;
 --gut:#137A4B;--achtung:#A85B08;--rot:#C4342F;--kuehl:#1F6F94;--heute:#E8902A;
 --z0:#3D8FCF;--z1:#2C9C6A;--z2:#E3A72A;--z3:#D9541C;
+--oft0:#4169FF;--oft1:#C13DC4;--oft2:#FF5B5B;--oft3:#FFA22E;--oft4:#FFEB70;--tief:#0E1514;
 --nacht:#1F6F94;--tanne:#23705C;--ocker:#86610C;--glut:#B04C17;
 --rund:22px;--innen:18px;--spalt:10px;--rand:28px;--schatten:0 18px 50px rgba(16,32,30,.16);--ease:cubic-bezier(.22,.8,.2,1)}
 @media (prefers-color-scheme:dark){:root{
@@ -98,10 +99,10 @@ body:not([data-stage=lobby]) #lobby *{pointer-events:none}
 .top{display:flex;justify-content:space-between;align-items:center;gap:16px}
 .topr{display:flex;gap:8px;min-width:0}
 body:not(.voll) .top{padding-left:60px}
-nav.pille{padding:4px;gap:2px}
-nav button{height:36px;padding:0 17px;border-radius:18px;font-size:15px;font-weight:500;color:var(--fg2);transition:color .2s}
-nav button:hover{color:var(--fg)}
-nav button.on{background:var(--fg);color:var(--grund)}
+nav.pille,.wahlp{padding:4px;gap:2px}
+nav button,.wahlp button{height:36px;padding:0 17px;border-radius:18px;font-size:15px;font-weight:500;color:var(--fg2);transition:color .2s}
+nav button:hover,.wahlp button:hover{color:var(--fg)}
+nav button.on,.wahlp button.on{background:var(--fg);color:var(--grund)}
 .dev{gap:7px;padding:0 16px;font-size:14px;color:var(--fg2);min-width:0}
 .dev span{margin-left:3px;overflow:hidden;text-overflow:ellipsis}
 .dev i{flex:none;width:8px;height:8px;border-radius:4px;background:var(--fg3);opacity:.5;transition:background .4s}
@@ -317,6 +318,37 @@ body[data-stage=lobby][data-sicht=rivalen] #rivalen>*,body[data-stage=lobby][dat
 .fh button.lo{opacity:0;background:none;color:var(--rot);transition:opacity .2s}
 .fh:hover button.lo,.fh button.lo:focus-visible,.fh button.lo[data-sicher="1"]{opacity:1}
 .fh button.lo[data-sicher="1"]{background:var(--rot);color:var(--karte)}
+/* ---------- Karte aller Draußen-Fahrten ---------- */
+/* Kachel über der Liste: Das Bild behält seine Größe, rückt die Liste zusammen, ist nur seine Mitte zu sehen */
+.kaK{position:relative;flex:none;height:132px;overflow:hidden;color:#fff;background:var(--tief)}
+.kaK[hidden]{display:none}
+.kaK canvas{position:absolute;left:50%;top:0;transform:translateX(-50%);width:min(calc(780px - 2*var(--spalt)),calc(80vw - 2*var(--spalt)));height:100%}
+.kaK::after{content:"";position:absolute;inset:40% 0 0;background:linear-gradient(transparent,rgba(0,0,0,.66))}
+.kaK b,.kaK em{position:absolute;z-index:1;bottom:11px;font-size:17px;font-weight:600;letter-spacing:-.01em}
+.kaK b{left:18px}.kaK em{right:18px;font-weight:500}
+.quelle{font-size:12px;font-weight:500;color:#fff;text-shadow:0 0 3px rgba(0,0,0,.8);opacity:0;transition:opacity .2s;white-space:nowrap}
+.kaK .quelle{position:absolute;right:12px;top:8px;z-index:1;font-size:11px}
+[data-foto] .quelle{opacity:.9}
+#karte{opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
+body[data-karte] #karte{opacity:1;visibility:visible;transition:opacity .25s}
+body:not([data-karte]) #karte *{pointer-events:none}
+#karte>canvas{position:absolute;inset:0;width:100%;height:100%;background:var(--tief);cursor:grab;touch-action:none}
+#karte>canvas.zieht{cursor:grabbing}
+#karte .top,.kaF{position:absolute;left:var(--rand);right:var(--rand);pointer-events:none}
+#karte .top>*,.kaF>*{pointer-events:auto}
+#karte .top{top:20px}
+#karte .pille,#karte .grund{background:var(--grund);-webkit-app-region:no-drag}
+.kaF{bottom:var(--rand);display:flex;align-items:flex-end;gap:10px}
+.kaF .quelle{align-self:flex-end;margin-right:auto;pointer-events:none}
+#karte[data-grund=hell] .quelle{color:#1B2322;text-shadow:0 0 3px rgba(255,255,255,.9)}
+#kaM,#kaP{width:36px;padding:0;text-align:center;font-size:20px;line-height:36px}
+.kaI{display:flex;align-items:center;gap:26px;padding:10px 20px;border-radius:22px;white-space:nowrap}
+.kaI b{font-size:26px;line-height:1.2}
+.kaI small{margin-left:5px;font-size:15px;color:var(--fg2)}
+.kaI em{display:block;font-size:14px;color:var(--fg2)}
+.kaL{display:flex;gap:12px;font-size:13px;color:var(--fg2)}
+.kaL span{text-align:center}
+.kaL i{display:block;width:46px;height:7px;margin:0 auto 5px;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.35)}
 /* Fahrt ansehen: die Liste rückt zusammen, daneben die Fahrt, dahinter ihre Welt */
 body[data-fahrt] #fahrten .sicht.breitw{width:min(400px,38vw)}
 body[data-fahrt] .fh{grid-template-columns:40px minmax(0,1fr) auto}

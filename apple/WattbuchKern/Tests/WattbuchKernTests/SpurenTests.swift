@@ -1,4 +1,4 @@
-/* Das Netz der Straßen für die Karte am iPhone. Alle Wege sind erfunden. */
+/* Das Netz der Straßen für die Karte am iPhone und am Mac (src/kern/spuren.ts). Alle Wege sind erfunden. */
 import Foundation
 import Testing
 @testable import WattbuchKern
@@ -8,6 +8,17 @@ private let METER = 1 / 111320.0                          // ein Meter in Breite
 private func weg(_ p: [(Double, Double)], versatz: Double = 0) -> [[Double]] { p.map { [($0.1 + versatz) * METER, 10 + ($0.0 + versatz) * METER] } }
 private func meter(_ l: [[Wegpunkt]]) -> Double { l.reduce(0) { s, z in s + zip(z, z.dropFirst()).reduce(0) { $0 + hypot(($1.1.b - $1.0.b) / METER, ($1.1.l - $1.0.l) / METER) } } }
 
+@Test func spurenWieAmMac() {
+  func schleife(_ i: Int) -> [[Double]] {
+    (0...400).map { k in let a = Double(k) / 400 * 2 * .pi, r = 0.05 * (1 + 0.3 * sin(a * 3 + Double(i % 5))); return [50.0123 + r * sin(a) + Double(i) * 1.3e-5, 9.0456 + r * 1.5 * (cos(a) - 1) + Double(i) * 0.7e-5] }
+  }
+  let n = spurnetz((0..<20).map(schleife) + [schleife(3).map { [$0[0] - 9, $0[1] + 4] }])
+  let stufen = n.stufen.map { s -> [String: Any] in let p = s.flatMap { $0 }; return ["linien": s.count, "punkte": p.count, "b": p.reduce(0) { $0 + $1.b }, "l": p.reduce(0) { $0 + $1.l }] }
+  /* die Stelle auf der Karte rechnet hier Apple selbst; nachgerechnet, damit der Mac seine Linien genau auf dessen Bild legt */
+  func stelle(_ b: Double, _ l: Double) -> [Double] { let t: Double = tan(Double.pi / 4 + b * Double.pi / 360); return [(l + 180) / 360, 0.5 - log(t) / (2 * Double.pi)] }
+  let welt = [stelle(0, 0), stelle(50, 9), stelle(-33.5, 151.2)]
+  pruefe("spuren", ["meist": n.meist, "von": [n.von.b, n.von.l], "bis": [n.bis.b, n.bis.l], "stufen": stufen, "karte": welt] as [String: Any], tol: 1e-7)
+}
 @Test func oftInStufen() {
   #expect([0, 1, 2, 3, 4, 7, 8, 15, 16, 200].map(oftStufe) == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
   #expect(OFT.indices.map(oftName) == ["1×", "2–3×", "4–7×", "8–15×", "ab 16×"])

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { kartenbeispiel } from './kartenbeispiel.mjs';
 
 test.skip(!['darwin', 'win32'].includes(process.platform), 'nur auf Mac und Windows');
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -495,7 +496,7 @@ function polyline(pts) {
   return out;
 }
 async function strava(aktivitaeten = [], routen = []) {
-  const seen = { central: [], tokens: [], uploads: [], sports: [], lists: 0, streams: [] };
+  const seen = { central: [], tokens: [], uploads: [], sports: [], lists: 0, streams: [], wege: [] };
   /* Runde: 12 km Ring bei erfundenen Koordinaten */
   const ring = Array.from({ length: 240 }, (_, i) => { const t = i / 239 * 2 * Math.PI; return [48.2 + Math.cos(t) * 0.0172, 11.3 + Math.sin(t) * 0.0258]; });
   const srv = http.createServer((req, res) => {
@@ -519,6 +520,7 @@ async function strava(aktivitaeten = [], routen = []) {
       }
       if (u.pathname === '/api/v3/uploads' && req.method === 'POST') { seen.uploads.push({ auth: req.headers.authorization, body }); return send(201, { id: 55, id_str: '55', activity_id: 987654321 }); }
       m = /^\/api\/v3\/activities\/(\d+)$/.exec(u.pathname);
+      if (m && req.method === 'GET') { seen.wege.push(m[1]); const a = aktivitaeten.find(x => String(x.id) === m[1]); return a ? send(200, { ...a, map: { ...a.map, polyline: a.genau } }) : send(404, { message: 'nicht da' }); }
       if (m && req.method === 'PUT') { seen.sports.push({ id: m[1], body: JSON.parse(body) }); return send(200, {}); }
       send(404, {});
     });
@@ -624,6 +626,52 @@ test('Strava mit eigener App: Draußen-Fahrten werden übernommen, mit und ohne 
   await expect(buehne.locator('.fh', { hasText: 'Mit Wattmesser' }).locator('button:not(.lo)')).toHaveText('ist Strecke', { timeout: 10_000 });
   await expect.poll(() => fs.existsSync(path.join(dir, 'daten', 'strecken', 'sr402.json'))).toBe(true);
   await buehne.click('nav button[data-s=lobby]'); await expect(buehne.locator('#cards .card')).toHaveCount(2);
+  expect(probleme).toEqual([]);
+  await app.close(); sv.zu(); weg(dir);
+});
+
+/* ---------- Karte aller Draußen-Fahrten (nur am Mac; Apples Karte ist hier nachgebaut) ---------- */
+test('Karte: Kachel bei den Fahrten, schieben und zoomen, Jahr und Art wählen, genaue Wege einmal holen, Losfahren schließt sie', async () => {
+  test.skip(process.platform !== 'darwin', 'Die Karte gibt es nur am Mac');
+  const dir = ordner(), wege = kartenbeispiel(path.join(dir, 'daten'), Date.parse('2026-12-20T12:00:00Z')), mit = path.join(dir, 'fragen.txt');
+  /* 40 der 44 kennt Strava noch, vier gibt es dort nicht mehr: Bei denen bleibt es beim groben Weg */
+  const sv = await strava(Object.entries(wege).slice(0, 40).map(([id, p]) => ({ id: +id, name: 'Erfunden', sport_type: 'Ride', trainer: false, distance: 9000, moving_time: 100, start_date: '2026-06-01T08:00:00Z', map: { summary_polyline: p }, genau: p })));
+  fs.writeFileSync(path.join(dir, 'daten', 'strava.json'), JSON.stringify({ clientId: 'test-id', clientSecret: 'test-geheim', scope: 'read,activity:write,activity:read_all', access: 'testzugang', refresh: 'testerneuern', expires: Math.floor(Date.now() / 1000) + 3600, athlete: { id: 7, name: 'Test F.' } }));
+  const { app, buehne, maschine, probleme } = await starte(dir, 1, { WATTBUCH_STRAVA_URL: sv.url, WATTBUCH_KARTE: path.join(ROOT, 'test', 'karten-helfer.mjs'), WATTBUCH_KARTE_MIT: mit });
+  await maschine.evaluate(() => { window.__simFahrer.aus = true; window.__fakeBle.set({ power: 0, cad: 0 }); });
+  const karte = () => buehne.evaluate(() => window.__wb.karte), fragen = () => fs.existsSync(mit) ? fs.readFileSync(mit, 'utf8').trim().split('\n').map(z => JSON.parse(z)) : [];
+  await expect.poll(() => sv.seen.lists, { timeout: 15_000 }).toBeGreaterThan(0);
+  await buehne.click('nav button[data-s=fahrten]'); await expect(buehne.locator('#kaK')).toBeVisible();
+  await expect(buehne.locator('#kaT')).toHaveText('Karte 2026'); await expect(buehne.locator('#kaK')).toHaveAttribute('data-foto', '1', { timeout: 10_000 });
+  expect(sv.seen.wege).toEqual([]);   // genaue Wege holt erst, wer die Karte öffnet
+  await buehne.click('#kaK'); await expect.poll(async () => (await karte()).umgebung, { timeout: 10_000 }).toBe(true);
+  let k = await karte(); expect([k.jahr, k.art, k.fahrten]).toEqual([2026, 'satellit', 40]); expect(k.meist).toBeGreaterThan(15);
+  await expect(buehne.locator('#kaN')).toHaveText('40 Fahrten'); await expect(buehne.locator('#kaL span')).toHaveText(['1×', '2–3×', '4–7×', '8–15×', 'ab 16×']);
+  /* hinaus geht nur der Ausschnitt: Zahlen, Art und sonst nichts */
+  for (const f of fragen()) expect(Object.keys(f).sort()).toEqual(['art', 'b', 'dunkel', 'h', 'n', 't', 'w', 'x', 'y']);
+  /* Rollen zoomt um den Zeiger: Die Stelle darunter bleibt stehen; Ziehen schiebt; die Pfeiltasten wählen hier keine Runde */
+  const g = await buehne.evaluate(() => [innerWidth, innerHeight]), px = g[0] * .3, py = g[1] * .4, unter = z => [z.x + (px - g[0] / 2) / z.s, z.y + (py - g[1] / 2) / z.s];
+  await buehne.mouse.move(px, py); await buehne.mouse.wheel(0, -100); await expect.poll(async () => (await karte()).s).toBeGreaterThan(k.s * 1.2);
+  const n = await karte(); unter(n).forEach((x, i) => expect(Math.abs(x - unter(k)[i])).toBeLessThan(1e-7));
+  await buehne.mouse.down(); await buehne.mouse.move(px + 120, py - 60, { steps: 4 }); await buehne.mouse.up();
+  k = await karte(); expect((n.x - k.x) * k.s).toBeCloseTo(120, 0); expect((n.y - k.y) * k.s).toBeCloseTo(-60, 0);
+  const runde = await buehne.locator('#hName').textContent(); await buehne.keyboard.press('ArrowRight'); await expect.poll(async () => Math.round(((await karte()).x - k.x) * k.s)).toBe(160); expect(await buehne.locator('#hName').textContent()).toBe(runde);
+  await buehne.keyboard.press('+'); await expect.poll(async () => (await karte()).s / k.s).toBeCloseTo(2, 3);
+  await buehne.click('#karte [data-art=karte]'); await expect.poll(() => fragen().at(-1).art).toBe('karte');
+  await buehne.locator('#kaJ button', { hasText: '2025' }).click(); await expect(buehne.locator('#kaN')).toHaveText('4 Fahrten');
+  await buehne.locator('#kaJ button', { hasText: 'Alle' }).click(); await expect(buehne.locator('#kaN')).toHaveText('44 Fahrten');
+  /* die genauen Wege: jede Fahrt einmal, gemerkt nur hier, nicht in der Sicherung */
+  const spuren = () => { try { return Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'daten', 'strava-spuren.json'), 'utf8'))).length; } catch { return 0; } };
+  await expect.poll(spuren, { timeout: 15_000 }).toBe(44); expect(sv.seen.wege).toHaveLength(44); expect(new Set(sv.seen.wege).size).toBe(44);
+  expect(fs.existsSync(path.join(dir, 'Sicherung', 'strava-spuren.json'))).toBe(false);
+  await buehne.keyboard.press('Escape'); await expect(buehne.locator('body')).not.toHaveAttribute('data-karte'); await expect(buehne.locator('body')).toHaveAttribute('data-sicht', 'fahrten');
+  /* kleinstes Fenster: alles passt */
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('buehne')).setSize(960, 600)); await warte(500);
+  await buehne.click('#kaK'); await expect(buehne.locator('#kaN')).toHaveText('40 Fahrten');
+  expect(await buehne.evaluate(() => [...document.querySelectorAll('#karte .pille,#karte .grund')].every(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.scrollWidth <= e.clientWidth + 1; }))).toBe(true);
+  /* wer lostritt, ist sofort in der Fahrt */
+  await maschine.evaluate(() => window.__fakeBle.set({ power: 160, cad: 85 }));
+  await expect(buehne.locator('body')).toHaveAttribute('data-stage', 'ride', { timeout: 15_000 }); await expect(buehne.locator('body')).not.toHaveAttribute('data-karte');
   expect(probleme).toEqual([]);
   await app.close(); sv.zu(); weg(dir);
 });

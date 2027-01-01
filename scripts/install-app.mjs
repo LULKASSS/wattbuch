@@ -2,7 +2,7 @@
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 const run = c => execSync(c, { stdio: 'inherit' });
-run('npm run check'); run('npx vite build'); run('npx electron-builder --mac --arm64 --dir');
+run('npm run check'); run('npm run bau'); run('npx electron-builder --mac --arm64 --dir');
 const src = 'dist/mac-arm64/Wattbuch Neu.app', ziel = '/Applications/Wattbuch Neu.app';
 if (!fs.existsSync(src)) throw new Error('Build fehlt: ' + src);
 run(`codesign --force --deep --sign - "${src}"`);

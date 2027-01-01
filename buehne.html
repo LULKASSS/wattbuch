@@ -90,6 +90,7 @@
   <button class="klein" id="rvWeg" type="button">Runde entfernen</button>
 </div></div>
 <div class="layer" id="fahrten"><div class="grund sicht breitw">
+  <button class="kachel kaK" id="kaK" type="button" hidden><canvas id="kaB"></canvas><span class="quelle"> Karten</span><b id="kaT"></b><em id="kaKm"></em></button>
   <div class="rolle" id="fhListe"></div>
 </div>
 <div class="grund fd rolle" id="fhDetail" hidden>
@@ -171,6 +172,17 @@
   <div class="kachel tage" id="ppTage" hidden></div>
   <div class="kachel rolle" id="ppListe"></div>
 </div></div>
+<div class="layer" id="karte"><canvas id="kaG"></canvas>
+  <div class="top">
+    <div class="pille wahlp" id="kaJ"></div>
+    <div class="topr"><div class="pille wahlp"><button type="button" data-art="satellit">Satellit</button><button type="button" data-art="karte">Karte</button></div><div class="pille wahlp"><button type="button" id="kaZ">Schließen</button></div></div>
+  </div>
+  <div class="kaF">
+    <span class="quelle"> Karten</span>
+    <div class="grund kaI"><div><b class="breit" id="kaW"></b><small>km</small><em id="kaN"></em></div><div class="kaL" id="kaL"></div></div>
+    <div class="pille wahlp"><button type="button" id="kaM" aria-label="Weiter weg">−</button><button type="button" id="kaP" aria-label="Näher">+</button></div>
+  </div>
+</div>
 <div id="toasts"></div>
 <div class="layer" id="big"><span class="breit" id="bigT"></span></div>
 

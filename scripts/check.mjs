@@ -23,7 +23,7 @@ if (/github\.io|releases\/latest|manifest\.json/.test(text('app/main.cjs'))) feh
 /* 5. IDs: jede in buehne.ts benutzte ID steht in buehne.html, keine doppelt */
 const html = text('buehne.html'), ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
 for (const id of new Set(ids)) if (ids.filter(x => x === id).length > 1) fehler.push(`doppelte ID: ${id}`);
-for (const m of text('src/buehne/buehne.ts').matchAll(/\$(?:<[^>]+>)?\('([^']+)'\)/g)) if (!ids.includes(m[1])) fehler.push(`ID fehlt in buehne.html: ${m[1]}`);
+for (const m of (text('src/buehne/buehne.ts') + text('src/buehne/karte.ts').replaceAll('E(', '$(').replaceAll('E<', '$<')).matchAll(/\$(?:<[^>]+>)?\('([^']+)'\)/g)) if (!ids.includes(m[1])) fehler.push(`ID fehlt in buehne.html: ${m[1]}`);
 
 if (fehler.length) { console.error('Fehlercheck:\n- ' + fehler.join('\n- ')); process.exit(1); }
 console.log(`Fehlercheck in Ordnung (${dateien.length} Dateien)`);
