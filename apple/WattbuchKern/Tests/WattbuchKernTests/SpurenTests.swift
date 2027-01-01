@@ -17,7 +17,10 @@ private func meter(_ l: [[Wegpunkt]]) -> Double { l.reduce(0) { s, z in s + zip(
   /* die Stelle auf der Karte rechnet hier Apple selbst; nachgerechnet, damit der Mac seine Linien genau auf dessen Bild legt */
   func stelle(_ b: Double, _ l: Double) -> [Double] { let t: Double = tan(Double.pi / 4 + b * Double.pi / 360); return [(l + 180) / 360, 0.5 - log(t) / (2 * Double.pi)] }
   let welt = [stelle(0, 0), stelle(50, 9), stelle(-33.5, 151.2)]
-  pruefe("spuren", ["meist": n.meist, "von": [n.von.b, n.von.l], "bis": [n.bis.b, n.bis.l], "stufen": stufen, "karte": welt] as [String: Any], tol: 1e-7)
+  let neu27 = Array(repeating: 2027, count: 10), alt26 = Array(repeating: 2026, count: 80)
+  let jahr = [[], [2027], [2027] + alt26.prefix(9) + [2025, 2025], neu27 + alt26, [2026, 2025, 2026, 2025]].map { kartenjahr($0) ?? 0 }
+  #expect(jahr == [0, 2027, 2026, 2027, 2026])
+  pruefe("spuren", ["meist": n.meist, "von": [n.von.b, n.von.l], "bis": [n.bis.b, n.bis.l], "stufen": stufen, "karte": welt, "jahr": jahr] as [String: Any], tol: 1e-7)
 }
 @Test func oftInStufen() {
   #expect([0, 1, 2, 3, 4, 7, 8, 15, 16, 200].map(oftStufe) == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4])

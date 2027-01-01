@@ -4,7 +4,7 @@
    Ziehen schiebt, Rollen und Aufziehen zoomt. Beim Bewegen wandert das letzte Bild mit, nach kurzer Ruhe kommt ein scharfes. */
 import type { FahrtKurz } from '../kern/typen';
 import { fmt } from '../kern/format';
-import { OFT, oftName, oftStufe } from '../kern/spuren';
+import { kartenjahr, OFT, oftName, oftStufe } from '../kern/spuren';
 import { ton } from './bild';
 import { FEIN, type Netzbild } from './spurenwerker';
 
@@ -17,9 +17,15 @@ interface Foto { x: number; y: number; w: number; h: number; bild: ImageBitmap; 
 interface Buch { marke: string; netz: Netzbild; fahrten: number; km: number; ids: string[] }
 
 /* ---------- Was auf die Karte kommt ---------- */
-let fahrten: FahrtKurz[] = [], spuren: Record<string, [string, boolean]> | null = null, jahre: number[] = [];
-const buecher = new Map<number, Buch>(), jahrVon = (f: FahrtKurz) => new Date(f.start).getFullYear();
-const mitWeg = (j: number) => fahrten.filter(f => f.draussen && f.stravaId && spuren && spuren[f.stravaId] && (!j || jahrVon(f) === j));
+interface Draussen { id: string; start: string; km: number; jahr: number }
+let spuren: Awaited<ReturnType<typeof W.spuren>> = null, alle: Draussen[] = [], jahre: number[] = [], vorn = 0;   // vorn: das Jahr, mit dem die Karte aufgeht
+const buecher = new Map<number, Buch>(), mitWeg = (j: number) => alle.filter(f => !j || f.jahr === j);
+/* Alle Draußen-Fahrten mit Weg, die jüngsten zuerst: die eigenen, dazu aus Strava, was Wattbuch nicht hat */
+function sammle(fahrten: FahrtKurz[]) {
+  const s = spuren || {}, hier = new Set(fahrten.map(f => f.stravaId)), e = (id: string, start: string, km: number): Draussen => ({ id, start, km, jahr: new Date(start).getFullYear() });
+  alle = [...fahrten.filter(f => f.draussen && f.stravaId && s[f.stravaId]).map(f => e(f.stravaId!, f.start, f.km)), ...Object.entries(s).filter(([id, x]) => x[2] && !hier.has(id)).map(([id, x]) => e(id, x[2]!, x[3] || 0))].sort((a, b) => b.start.localeCompare(a.start));
+  jahre = [...new Set(alle.map(f => f.jahr))].sort((a, b) => b - a); vorn = kartenjahr(alle.map(f => f.jahr));
+}
 let werker: Worker | null = null, frageN = 0; const offeneFragen = new Map<number, (b: Netzbild) => void>();
 function rechne(wege: string[]): Promise<Netzbild> {
   if (!werker) { werker = new Worker(new URL('./spurenwerker.ts', import.meta.url), { type: 'module' }); werker.onmessage = e => { offeneFragen.get(e.data.n)?.(e.data.bild); offeneFragen.delete(e.data.n); }; }
@@ -27,7 +33,7 @@ function rechne(wege: string[]): Promise<Netzbild> {
 }
 /* Jahr 0 = alle. Gerechnet wird nur, wenn sich an den Wegen etwas geändert hat. */
 async function buch(j: number): Promise<Buch> {
-  const l = mitWeg(j), ids = l.map(f => f.stravaId!), marke = ids.map(i => i + (spuren![i][1] ? '!' : '')).join(), da = buecher.get(j); if (da && da.marke === marke) return da;
+  const l = mitWeg(j), ids = l.map(f => f.id), marke = ids.map(i => i + (spuren![i][1] ? '!' : '')).join(), da = buecher.get(j); if (da && da.marke === marke) return da;
   /* die genauen nach vorn: Sie zeichnen die Straße, die groben zählen nur mit */
   const netz = await rechne([...ids.filter(i => spuren![i][1]), ...ids.filter(i => !spuren![i][1])].map(i => spuren![i][0]));
   const b = { marke, netz, fahrten: l.length, km: l.reduce((s, f) => s + f.km, 0), ids }; buecher.set(j, b); return b;
@@ -73,9 +79,9 @@ function netzAuf(g: CanvasRenderingContext2D, n: Netzbild, v: Blick, b: number, 
 /* ---------- Die Kachel über der Liste der Fahrten ---------- */
 let kachelMarke = '', kachelFoto: ImageBitmap | null = null, kachelFuer = '';
 async function kachel() {
-  const k = E('kaK'), j = jahre[0]; k.hidden = !j; if (!j) return;
+  const k = E('kaK'), j = vorn; k.hidden = !j; if (!j) return;
   E('kaT').textContent = 'Karte ' + j;
-  const b = await buch(j); if (jahre[0] !== j) return; E('kaKm').textContent = fmt(b.km) + ' km';
+  const b = await buch(j); if (vorn !== j) return; E('kaKm').textContent = fmt(b.km) + ' km';
   const cv = E<HTMLCanvasElement>('kaB'), z = flaeche(cv); if (!z) return;
   const marke = [b.marke, z.b, z.t, DUNKEL.matches].join(); if (marke === kachelMarke) return; kachelMarke = marke;
   const v = passend(b.netz, z.b, z.t, { o: 16, u: 16, s: 24 }), male = (f: ImageBitmap | null) => {
@@ -154,7 +160,7 @@ function fuss(b: Buch) {
 async function zeige(rahmen: boolean) {
   const j = jahr, b = await buch(j); if (!offen || jahr !== j) return; jetzt = b; fuss(b);
   if (rahmen) { const c = cv(); setze(passend(b.netz, c.clientWidth, c.clientHeight, { o: 84, u: 120, s: 50 })); } else neuMalen();   // genauere Wege verschieben den Ausschnitt nicht
-  W.spurenHolen(b.ids);
+  W.spurenHolen([...b.ids, ...alle.map(f => f.id)]);                         // dieses Jahr zuerst, dann der Rest
 }
 
 export const strassen = {
@@ -162,10 +168,10 @@ export const strassen = {
   get stand() { return { offen, jahr, art, ...v, fotos: fotos.length, umgebung: !!umgebung, fahrten: jetzt?.fahrten || 0, meist: jetzt?.netz.meist || 0 }; },
   /* Fahrten oder Wege haben sich geändert, oder die Liste der Fahrten geht auf */
   async neu(f: FahrtKurz[]) {
-    fahrten = f; spuren = await W.spuren(); jahre = spuren ? [...new Set(mitWeg(0).map(jahrVon))].sort((a, b) => b - a) : [];
-    if (offen) { if (!jahre.length) { strassen.zu(); return; } if (jahr && !jahre.includes(jahr)) { jahr = jahre[0]; knoepfe(); zeige(true); } else { knoepfe(); zeige(false); } } else await kachel();
+    spuren = await W.spuren(); sammle(f);
+    if (offen) { if (!jahre.length) { strassen.zu(); return; } if (jahr && !jahre.includes(jahr)) { jahr = vorn; knoepfe(); zeige(true); } else { knoepfe(); zeige(false); } } else await kachel();
   },
-  async auf() { if (offen || !jahre.length) return; offen = true; jahr = jahre[0]; jetzt = null; document.body.dataset.karte = '1'; knoepfe(); zeige(true); },
+  async auf() { if (offen || !jahre.length) return; offen = true; jahr = vorn; jetzt = null; document.body.dataset.karte = '1'; knoepfe(); zeige(true); },
   zu() { if (!offen) return; offen = false; cancelAnimationFrame(gleitet); gleitet = 0; clearTimeout(warteT); clearTimeout(nochT); delete document.body.dataset.karte; delete E('karte').dataset.foto; setTimeout(() => { if (!offen) fotosWeg(); }, 300); kachel(); },
   groesse() { if (offen) setze(v); else if (jahre.length) kachel(); },
   farben() { kachelMarke = ''; if (offen) { fotosWeg(); knoepfe(); setze(v); } else if (jahre.length) kachel(); },

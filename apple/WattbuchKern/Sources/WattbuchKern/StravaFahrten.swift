@@ -4,7 +4,7 @@ import Foundation
 
 public struct StravaAktivitaet: Sendable, Equatable {
   public var nr: String, name: String, sport: String, start: String, bewegt: Double, rolle: Bool, extern: String
-  public var hm: Double, wattGemessen: Bool, wattSchnitt: Double?
+  public var hm: Double, meter: Double, wattGemessen: Bool, wattSchnitt: Double?
   public var weg: String?               // wo es langging, als Polyline
   public var id: String { "sv" + nr }
   public var zeit: Double { datum(start)?.timeIntervalSince1970 ?? 0 }
@@ -17,6 +17,7 @@ public struct StravaAktivitaet: Sendable, Equatable {
     rolle = (j["trainer"] as? NSNumber)?.boolValue == true || sport == "VirtualRide"
     extern = j["external_id"] as? String ?? ""
     hm = ((j["total_elevation_gain"] as? NSNumber)?.doubleValue ?? 0).rounded()
+    meter = ((j["distance"] as? NSNumber)?.doubleValue ?? 0).rounded()
     wattGemessen = (j["device_watts"] as? NSNumber)?.boolValue != false
     wattSchnitt = (j["average_watts"] as? NSNumber).map { $0.doubleValue.rounded() }
     weg = ((j["map"] as? [String: Any])?["summary_polyline"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -38,6 +39,16 @@ public func neueFahrten(_ liste: [StravaAktivitaet], da: [(id: String, start: St
 /* Die Wege aller Radfahrten einer Liste, für die Karte (Nummer → Polyline) */
 public func wegeAus(_ liste: [StravaAktivitaet]) -> [String: String] {
   liste.reduce(into: [:]) { w, a in if radArten.contains(a.sport), !a.extern.contains("wattbuch-"), let p = a.weg { w[a.nr] = p } }
+}
+
+/* Die Draußen-Fahrten einer Liste (Nummer → wann und wie weit): So kennt die Karte auch Fahrten, die Wattbuch selbst nicht hat,
+   etwa weil sie älter sind als die App. Regeln wie `draussenAus` in app/stravalauf.cjs. */
+public struct Draussen: Codable, Sendable, Equatable {
+  public var start: String, meter: Double
+  public init(start: String, meter: Double) { self.start = start; self.meter = meter }
+}
+public func draussenAus(_ liste: [StravaAktivitaet]) -> [String: Draussen] {
+  liste.reduce(into: [:]) { d, a in if radArten.contains(a.sport), !a.rolle, a.bewegt >= 300, !a.extern.contains("wattbuch-"), a.weg != nil { d[a.nr] = Draussen(start: a.start, meter: a.meter) } }
 }
 
 /* Stravas Messreihen (nach Art sortiert oder als Liste) → Fahrt; nil unter einer Minute Bewegung */

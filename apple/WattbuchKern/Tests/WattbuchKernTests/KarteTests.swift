@@ -43,6 +43,10 @@ import Testing
   let j: [[String: Any]] = [["id": 101, "sport_type": "Ride", "start_date": "2027-05-10T16:00:00Z", "map": ["summary_polyline": p]], ["id": 102, "sport_type": "Run", "start_date": "2027-05-10T16:00:00Z", "map": ["summary_polyline": p]],
                             ["id": 103, "sport_type": "Ride", "start_date": "2027-05-10T16:00:00Z", "map": ["summary_polyline": ""]], ["id": 104, "sport_type": "VirtualRide", "external_id": "wattbuch-1", "start_date": "2027-05-10T16:00:00Z", "map": ["summary_polyline": p]]]
   #expect(wegeAus(j.compactMap(StravaAktivitaet.init)) == ["101": p])            // nur Radfahrten mit Weg, nichts Eigenes
+  /* Draußen: dieselben, aber ohne Rolle und Zwift und erst ab fünf Minuten */
+  func a(_ id: Int, _ mehr: [String: Any] = [:]) -> [String: Any] { ["id": id, "sport_type": "GravelRide", "start_date": "2024-05-10T16:00:00Z", "moving_time": 1800, "distance": 12345.6, "map": ["summary_polyline": p]].merging(mehr) { _, n in n } }
+  let d = draussenAus((j + [a(201), a(202, ["trainer": true]), a(203, ["sport_type": "VirtualRide"]), a(204, ["moving_time": 200]), a(205, ["external_id": "wattbuch-9.tcx"]), a(206, ["map": ["summary_polyline": ""]])]).compactMap(StravaAktivitaet.init))
+  #expect(d == ["201": Draussen(start: "2024-05-10T16:00:00Z", meter: 12346)])
 
   let wolke = Scheinwolke(), o = (0..<2).map { _ in FileManager.default.temporaryDirectory.appendingPathComponent("wb-wege-" + UUID().uuidString, isDirectory: true) }
   defer { for u in o { try? FileManager.default.removeItem(at: u) } }
@@ -55,4 +59,12 @@ import Testing
   try JSONSerialization.data(withJSONObject: ["marke": marke.base64EncodedString(), "datei": [String: String]()] as [String: Any]).write(to: o[1].appendingPathComponent("abgleich.json"))
   #expect(try await Abgleich(ordner: o[1], wolke: wolke).lauf().geholt == ["wege.json"] && tv.wege()?["101"] == p)
   #expect(try await Abgleich(ordner: o[1], wolke: wolke).lauf() == Abgleich.Ergebnis())
+  /* die Liste der Draußen-Fahrten bleibt auf diesem Gerät; was am Fernseher gelöscht wurde, weiß auch das iPhone */
+  #expect(handy.draussen().isEmpty && handy.draussenDazu(d) && !handy.draussenDazu(d) && handy.draussen() == d)
+  #expect(try await Abgleich(ordner: o[0], wolke: wolke).lauf().gesendet.isEmpty)
+  #expect(handy.draussenDazu(["7": Draussen(start: "2024-01-01T10:00:00Z", meter: 1)]) && handy.draussen().count == 2 && handy.draussenDazu(d, ganz: true) && handy.draussen() == d)
+  #expect(Abgleich.geloeschteFahrten(ordner: o[0]).isEmpty)
+  await Abgleich(ordner: o[1], wolke: wolke).loesche("fahrten/sv201.json"); #expect(Abgleich.geloeschteFahrten(ordner: o[1]) == ["sv201"])
+  try await Abgleich(ordner: o[1], wolke: wolke).lauf(); try await Abgleich(ordner: o[0], wolke: wolke).lauf()
+  #expect(Abgleich.geloeschteFahrten(ordner: o[0]) == ["sv201"])
 }

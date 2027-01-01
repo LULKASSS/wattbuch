@@ -140,7 +140,7 @@ struct StravaZugang: Codable {
     return out
   }
   /* Neue Radfahrten aus Strava (höchstens 40 je Lauf, zwei Seiten der Liste): Fahrten und der Start der jüngsten Aktivität */
-  func fahrten(da: [(id: String, start: String)], weg: Set<String>, seit: Double, ftp: Double, weight: Double) async throws -> (neu: [Fahrt], letzte: Double, wege: [String: String]) {
+  func fahrten(da: [(id: String, start: String)], weg: Set<String>, seit: Double, ftp: Double, weight: Double) async throws -> (neu: [Fahrt], letzte: Double, wege: [String: String], draussen: [String: Draussen]) {
     let t = try await token()
     var liste: [StravaAktivitaet] = []
     for seite in 1...2 {
@@ -152,20 +152,22 @@ struct StravaZugang: Codable {
       let sm = try await roh("/api/v3/activities/\(a.nr)/streams?keys=time,watts,heartrate,cadence,distance,altitude,moving&key_by_type=true", t)
       if let r = fahrtAus(a, streams: sm, ftp: ftp, weight: weight) { out.append(r) }
     }
-    return (out, liste.map(\.zeit).max() ?? seit, wegeAus(liste))
+    return (out, liste.map(\.zeit).max() ?? seit, wegeAus(liste), draussenAus(liste))
   }
-  /* Einmal für alles, was schon hier liegt: wo die Radfahrten langgingen (höchstens 3000 Aktivitäten, die jüngsten zuerst) */
-  func wege() async throws -> [String: String] {
+  /* Einmal für alles, was bei Strava liegt: wo die Radfahrten langgingen und welche draußen waren (höchstens 3000 Aktivitäten, die jüngsten zuerst) */
+  func wege() async throws -> (wege: [String: String], draussen: [String: Draussen]) {
     let t = try await token()
-    var out: [String: String] = [:]
+    var liste: [StravaAktivitaet] = []
     for seite in 1...15 {
       let a = try await roh("/api/v3/athlete/activities?page=\(seite)&per_page=200", t) as? [[String: Any]] ?? []
-      out.merge(wegeAus(a.compactMap(StravaAktivitaet.init))) { a, _ in a }; if a.count < 200 { break }
+      liste += a.compactMap(StravaAktivitaet.init); if a.count < 200 { break }
     }
-    return out
+    return (wegeAus(liste), draussenAus(liste))
   }
-  /* Der genaue Weg einer einzelnen Aktivität, für die Karte am iPhone */
-  func spur(_ nr: String) async throws -> String? { genauerWeg(try await roh("/api/v3/activities/\(nr)", token()) as? [String: Any] ?? [:]) }
+  /* Der genaue Weg einer einzelnen Aktivität, für die Karte am iPhone; nil, wenn es keinen gibt oder sie bei Strava gelöscht ist */
+  func spur(_ nr: String) async throws -> String? {
+    do { return genauerWeg(try await roh("/api/v3/activities/\(nr)", token()) as? [String: Any] ?? [:]) } catch let f as Fehler where f.code == 404 { return nil }
+  }
   private func roh(_ pfad: String, _ token: String) async throws -> Any {
     var q = URLRequest(url: URL(string: "https://www.strava.com" + pfad)!); q.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     let (d, a) = try await URLSession.shared.data(for: q)
@@ -173,7 +175,7 @@ struct StravaZugang: Codable {
       #if DEBUG
       print("Strava:", pfad.split(separator: "?")[0].replacingOccurrences(of: #"\d{4,}"#, with: "<nr>", options: .regularExpression), String(data: d.prefix(300), encoding: .utf8) ?? "", "Freigabe:", zugang?.scope ?? "-", "Athlet bekannt:", zugang?.athlete?.id != nil)
       #endif
-      throw Fehler("Strava antwortet \((a as? HTTPURLResponse)?.statusCode ?? 0)")
+      let code = (a as? HTTPURLResponse)?.statusCode ?? 0; throw Fehler("Strava antwortet \(code)", code)
     }
     return try JSONSerialization.jsonObject(with: d)
   }
@@ -282,7 +284,7 @@ struct StravaZugang: Codable {
   }
 }
 
-struct Fehler: Error { let text: String; init(_ t: String) { text = t } }
+struct Fehler: Error { let text: String, code: Int?; init(_ t: String, _ c: Int? = nil) { text = t; code = c } }
 
 #if os(iOS)
 private final class Fensterwahl: NSObject, ASWebAuthenticationPresentationContextProviding {

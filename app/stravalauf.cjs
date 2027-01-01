@@ -73,6 +73,12 @@ function rundenName(c) {
   const b = [...m].sort((a, b) => b[1] - a[1])[0];
   return b && b[1] >= 2 ? b[0].slice(0, 60) : `Deine Runde · ${Math.round(c[0].km)} km`;
 }
+/* Draußen-Fahrten für die Karte: Strava-ID → [Start, Meter] */
+function draussenAus(list) {
+  const aus = {};
+  for (const a of list) { const s = a.sport_type || a.type || ''; if (SVR.test(s) && s !== 'VirtualRide' && !a.trainer && (a.moving_time || 0) >= 300 && !/wattbuch-/.test(a.external_id || '') && a.map && a.map.summary_polyline) aus[a.id] = [new Date(a.start_date).toISOString(), Math.round(a.distance || 0)]; }
+  return aus;
+}
 /* Strava-Streams → Fahrt mit einem Wert pro Sekunde Bewegung (Pausen fallen raus) */
 function fahrtAus(a, st) {
   const g = k => st && st[k] && Array.isArray(st[k].data) ? st[k].data : null;
@@ -150,10 +156,10 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
   async function liste(after) { const list = []; for (let page = 1; page < 50; page++) { const r = await ruf(() => strava.activities({ after, page })); list.push(...(r.list || [])); if (!r.list || r.list.length < 100) break; } return list; }
   async function hole(force) {
     if (S.holt || !S.st.connected || !S.st.canRead) return;
-    const st = stand(); if (!force && st.am && Date.now() - st.am < 864e5 && daten.wege()) return;   // ohne Wege (vor dieser Fassung) gleich noch einmal
+    const st = stand(); if (!force && st.am && Date.now() - st.am < 864e5 && daten.wege() && daten.draussen()) return;   // ohne Wege (vor dieser Fassung) gleich noch einmal
     S.holt = true;
     try {
-      const list = await liste(0); wegeMerken(list);
+      const list = await liste(0); wegeMerken(list); draussenMerken(list);
       const weg = new Set(st.rundenWeg || []), da = daten.strecken(), hat = (c, ids) => c.some(y => ids.has('sf' + y.a.id));
       for (const c of runden(list).filter(c => !hat(c, weg)).slice(0, 3)) {
         const alt = da.find(r => r.fav && hat(c, new Set([r.id])));
@@ -183,6 +189,7 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
     for (const a of list) { const p = SVR.test(a.sport_type || a.type || '') && a.map && a.map.summary_polyline; if (p && neu[a.id] !== p) { neu[a.id] = p; anders = true; } }
     if (anders) daten.wegeSpeichern(neu);
   }
+  function draussenMerken(list) { const neu = draussenAus(list); if (JSON.stringify(neu) === JSON.stringify(daten.draussen())) return; daten.draussenSpeichern(neu); meldeSpuren(); }
   const ausgepackt = new Map();
   function wege() {
     const W = daten.wege() || {}, aus = {};
@@ -192,25 +199,42 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
     }
     return aus;
   }
-  /* 5. Karte aller Draußen-Fahrten: die Wege noch gepackt (Strava-ID → [Polyline, genau]). Wer die Karte öffnet, holt für ihre
-     Fahrten einmal die genauen: höchstens 60 je Viertelstunde (Stravas Grenze gilt für alles zusammen, auch für das iPhone),
-     der Rest kommt beim nächsten Mal. Gemeldet wird alle 20 Fahrten, damit die Karte nach und nach genauer wird. */
-  function spuren() { const aus = {}; for (const [id, p] of Object.entries(daten.wege() || {})) aus[id] = [p, false]; for (const [id, p] of Object.entries(daten.spuren())) aus[id] = [p, true]; return aus; }
+  /* 5. Karte aller Draußen-Fahrten: die Wege noch gepackt (Strava-ID → [Polyline, genau], dazu Start und km, wenn es eine
+     Draußen-Fahrt ist, die hier nicht gelöscht wurde). So stehen auch Fahrten auf der Karte, die Wattbuch selbst nicht hat.
+     Wer die Karte öffnet, stößt die genauen Wege an: je Fahrt einmal, höchstens 60 je Viertelstunde (Stravas Grenze gilt für
+     alles zusammen, auch für das iPhone). Danach geht es von selbst weiter, bis alle da sind, auch wenn die Karte wieder zu ist.
+     Gemeldet wird alle 20 Fahrten, damit die Karte nach und nach genauer wird. */
+  function spuren() {
+    const aus = {}, weg = new Set(konto.weg ? konto.weg() : []);
+    for (const [id, p] of Object.entries(daten.wege() || {})) aus[id] = [p, false];
+    for (const [id, p] of Object.entries(daten.spuren())) aus[id] = [p, true];
+    for (const [id, [start, m]] of Object.entries(daten.draussen() || {})) if (aus[id] && !weg.has('sv' + id)) aus[id].push(start, m / 1000);
+    return aus;
+  }
+  const VIERTEL = 15 * 60000;
   async function spurenHolen(ids) {
-    if (S.spurt || !S.st.connected || !S.st.canRead) return;
-    const jetzt = Date.now(); S.spurZeiten = (S.spurZeiten || []).filter(t => jetzt - t < 15 * 60000);
-    const da = daten.spuren(), W = daten.wege() || {}, fehlt = [...new Set(ids.map(String))].filter(id => W[id] && !da[id]).slice(0, Math.max(0, 60 - S.spurZeiten.length)); if (!fehlt.length) return;
-    S.spurt = true; let neu = {}, fehler = 0;
+    if (ids) S.spurIds = [...new Set(ids.map(String))];                       // vorn steht, was gerade angesehen wird
+    if (S.spurt || !S.spurIds || !S.st.connected || !S.st.canRead) return;
+    S.spurt = true; clearTimeout(S.spurT); let neu = {}, fehler = 0, warte = 0;
+    const da = new Set(Object.keys(daten.spuren())), schlecht = S.spurSchlecht ||= new Set(), W = daten.wege() || {};
     const ablegen = () => { if (!Object.keys(neu).length) return; daten.spurenDazu(neu); neu = {}; meldeSpuren(); };
     try {
-      for (const id of fehlt) {
+      for (;;) {
+        const offen = S.spurIds.filter(id => W[id] && !da.has(id)), id = offen.find(i => !schlecht.has(i));
+        if (!id) { if (offen.length) { schlecht.clear(); warte = 4 * VIERTEL; } break; }   // was nicht kam, kommt in einer Stunde noch einmal dran
+        S.spurZeiten = (S.spurZeiten || []).filter(t => Date.now() - t < VIERTEL);
+        if (S.spurZeiten.length >= 60) { warte = S.spurZeiten[0] + VIERTEL - Date.now() + 500; break; }
         S.spurZeiten.push(Date.now());
         try { neu[id] = (await ruf(() => strava.weg(id))).polyline || W[id]; fehler = 0; }
-        catch (e) { if (e.status === 404) { neu[id] = W[id]; continue; } log('Strava-Weg: ' + e.message); if (++fehler === 3) break; }   // bei Strava gelöscht: Der grobe Weg bleibt
-        if (Object.keys(neu).length === 20) ablegen();
+        catch (e) {
+          if (e.status === 404) neu[id] = W[id];                              // bei Strava gelöscht: Der grobe Weg bleibt
+          else { log('Strava-Weg: ' + e.message); schlecht.add(id); if (++fehler === 3) { warte = VIERTEL; break; } continue; }
+        }
+        da.add(id); if (Object.keys(neu).length === 20) ablegen();
       }
       ablegen();
     } finally { S.spurt = false; }
+    if (warte) S.spurT = setTimeout(() => spurenHolen().catch(e => log('Strava-Wege: ' + e.message)), warte);
   }
   /* 2b. Eigene Routen als Strecken. Eine Route ohne Linie oder ohne Zugriff (privat, alte Freigabe ohne read_all) wird übersprungen */
   async function routen(weg) {
@@ -243,8 +267,8 @@ function createStravaLauf({ strava, daten, konto, melde = () => {}, strecke = ()
   return {
     status, start, vormerken, abbrechen, hole, rundeWeg, alsStrecke, wege, spuren, spurenHolen,
     verbinden: async () => { await strava.connect(); const s = await status(); offeneSuchen(); lauf(); hole(true); return s; },
-    trennen: async () => { await strava.disconnect(); return status(); },
-    stop: () => { clearInterval(takt); clearTimeout(S.t); }
+    trennen: async () => { clearTimeout(S.spurT); await strava.disconnect(); return status(); },
+    stop: () => { clearInterval(takt); clearTimeout(S.t); clearTimeout(S.spurT); }
   };
 }
-module.exports = { createStravaLauf, tcx, runden, polyDec, fahrtAus };
+module.exports = { createStravaLauf, tcx, runden, polyDec, fahrtAus, draussenAus };

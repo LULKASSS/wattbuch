@@ -1,4 +1,4 @@
-/* Wo man draußen wie oft gefahren ist (Wunsch von Lukas, 01.01.2027: Heatmap am iPhone), nur Apple. Aus den Wegen vieler
+/* Wo man draußen wie oft gefahren ist (Wunsch von Lukas, 01.01.2027: Heatmap), am Mac ebenso (src/kern/spuren.ts). Aus den Wegen vieler
    Fahrten wird ein Netz: Jede Straße steht einmal darin und weiß, von wie vielen Fahrten sie befahren wurde.
    Zwei Fahrten auf derselben Straße liegen nie genau übereinander (GPS, vereinfachte Wege), darum zählt ein Raster aus
    20-m-Feldern samt Nachbarn. Reine Rechnung, gezeichnet wird in Wattbuch/HandyKarte.swift. */
@@ -12,6 +12,13 @@ public struct Wegpunkt: Sendable, Equatable {
 public let OFT = [1, 2, 4, 8, 16]
 public func oftStufe(_ n: Int) -> Int { (OFT.lastIndex { n >= $0 }) ?? 0 }
 public func oftName(_ i: Int) -> String { i == 0 ? "1×" : i == OFT.count - 1 ? "ab \(OFT[i])×" : "\(OFT[i])–\(OFT[i + 1] - 1)×" }
+
+/* Das Jahr, mit dem die Karte aufgeht (jahre: eins je Fahrt): das jüngste mit mindestens zehn Fahrten, sonst das mit den meisten.
+   Sonst stünde nach der ersten Runde an Neujahr eine fast leere Karte da. nil = keine Fahrten */
+public func kartenjahr(_ jahre: [Int]) -> Int? {
+  let l = Dictionary(grouping: jahre) { $0 }.mapValues(\.count).sorted { $0.key > $1.key }
+  return (l.first { $0.value >= 10 } ?? l.first { $0.value == l.map(\.value).max() })?.key
+}
 
 public struct Spurnetz: Sendable, Equatable {
   public var stufen: [[[Wegpunkt]]] = Array(repeating: [], count: OFT.count)   // je Stufe ihre Linien

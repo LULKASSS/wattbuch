@@ -87,6 +87,9 @@ import WattbuchFunk
   @ObservationIgnored private var ausgepackt: [String: [[Double]]] = [:]
   #if os(iOS)
   private(set) var spurenStand = 0                              // zählt hoch, sobald genauere Wege für die Karte da sind
+  private var draussen: [String: Draussen] = [:]                // Draußen-Fahrten bei Strava ohne die gelöschten
+  @ObservationIgnored private var spurenJahr: Int?
+  @ObservationIgnored private var spurenSchlecht: Set<String> = []   // kamen gerade nicht: zuletzt noch einmal
   @ObservationIgnored private var holtSpuren = false
   @ObservationIgnored private var spurenSeit = 0.0
   @ObservationIgnored private var spurenZahl = 0
@@ -313,12 +316,18 @@ import WattbuchFunk
   #if os(iOS)
   /* ---------- Die Karte: wo es draußen wie oft langging (HandyKarte.swift) ---------- */
   struct Kartenbuch { var marke = 0; var netz = Spurnetz(); var fahrten = 0; var km = 0.0 }   // marke: dieselbe Zahl, dasselbe Bild
-  private func jahr(_ f: FahrtKurz) -> Int { Int(isoTag(tagVon(f)).prefix(4)) ?? 0 }
-  /* Draußen-Fahrten mit Weg, die jüngsten zuerst; jahr nil = alle */
-  private func mitWeg(_ j: Int?) -> [(nr: String, f: FahrtKurz)] {
-    alle.compactMap { f in !f.rolle && f.id.hasPrefix("sv") && (j == nil || jahr(f) == j) ? (String(f.id.dropFirst(2)), f) : nil }.filter { wege[$0.nr] != nil }.sorted { $0.f.start > $1.f.start }
+  private struct Kartenfahrt { let nr: String, start: String, km: Double, jahr: Int }
+  /* Draußen-Fahrten mit Weg, die jüngsten zuerst; jahr nil = alle. Aus Strava auch die, die es hier nicht gibt (älter als die
+     App), aber keine, die gelöscht wurde */
+  private func mitWeg(_ j: Int?) -> [Kartenfahrt] {
+    func jahr(_ tag: Int) -> Int { Int(isoTag(tag).prefix(4)) ?? 0 }
+    let da = alle.filter { $0.id.hasPrefix("sv") }, hier = Set(da.map(\.id))
+    var l = da.filter { !$0.rolle }.map { Kartenfahrt(nr: String($0.id.dropFirst(2)), start: $0.start, km: $0.km, jahr: jahr(tagVon($0))) }
+    for (nr, d) in draussen where !hier.contains("sv" + nr) { l.append(Kartenfahrt(nr: nr, start: d.start, km: d.meter / 1000, jahr: jahr(tagNr(d.start)))) }
+    return l.filter { (j == nil || $0.jahr == j) && wege[$0.nr] != nil }.sorted { $0.start > $1.start }
   }
-  var kartenjahre: [Int] { Set(mitWeg(nil).map { jahr($0.f) }).sorted(by: >) }
+  var kartenjahre: [Int] { Set(mitWeg(nil).map(\.jahr)).sorted(by: >) }
+  var kartenjahrVorn: Int? { kartenjahr(mitWeg(nil).map(\.jahr)) }
   func kartenbuch(_ j: Int?) async -> Kartenbuch {
     let l = mitWeg(j), genau = speicher.spuren()
     var h = Hasher(); h.combine(j); for x in l { h.combine(x.nr); h.combine(genau[x.nr] == nil) }; let marke = h.finalize()
@@ -326,21 +335,25 @@ import WattbuchFunk
     /* die genauen nach vorn: Sie zeichnen die Straße, die groben zählen nur mit */
     let texte = l.compactMap { genau[$0.nr] } + l.filter { genau[$0.nr] == nil }.compactMap { wege[$0.nr] }
     let netz = await Task.detached(priority: .userInitiated) { spurnetz(texte.map(ausPolyline)) }.value
-    let b = Kartenbuch(marke: marke, netz: netz, fahrten: l.count, km: l.reduce(0) { $0 + $1.f.km }); karteFertig[j ?? 0] = b; return b
+    let b = Kartenbuch(marke: marke, netz: netz, fahrten: l.count, km: l.reduce(0) { $0 + $1.km }); karteFertig[j ?? 0] = b; return b
   }
-  /* In der Liste schickt Strava nur grobe Wege, die Kurven abschneiden. Wer die Karte öffnet, holt für ihre Fahrten einmal
-     die genauen: höchstens 60 je Viertelstunde (Stravas Grenze gilt für alles zusammen), der Rest kommt beim nächsten Mal. */
+  /* In der Liste schickt Strava nur grobe Wege, die Kurven abschneiden. Wer die Karte öffnet, stößt die genauen an: je Fahrt
+     einmal, das angesehene Jahr zuerst, höchstens 60 je Viertelstunde (Stravas Grenze gilt für alles zusammen). Danach geht es
+     von selbst weiter, bis alle da sind, solange die App offen ist. */
   func holeSpuren(_ j: Int?) {
-    guard !sim, strava.verbunden, !holtSpuren else { return }
-    let jetzt = Date().timeIntervalSince1970; if jetzt - spurenSeit > 900 { spurenSeit = jetzt; spurenZahl = 0 }
-    let da = speicher.spuren(), fehlt = mitWeg(j).map(\.nr).filter { da[$0] == nil }.prefix(max(0, 60 - spurenZahl)); guard !fehlt.isEmpty else { return }
+    spurenJahr = j; guard !sim, strava.verbunden, !holtSpuren else { return }
     holtSpuren = true
     Task {
-      var neu: [String: String] = [:], fehler = 0
+      var neu: [String: String] = [:], da = Set(speicher.spuren().keys), fehler = 0
       @MainActor func ablegen() { guard !neu.isEmpty else { return }; speicher.spurenDazu(neu); neu = [:]; spurenStand += 1 }
-      for nr in fehlt {
+      while strava.verbunden {
+        let offen = (mitWeg(spurenJahr) + mitWeg(nil)).map(\.nr).filter { !da.contains($0) }; if offen.isEmpty { break }
+        let jetzt = Date().timeIntervalSince1970; if jetzt - spurenSeit > 900 { spurenSeit = jetzt; spurenZahl = 0 }
+        guard let nr = offen.first(where: { !spurenSchlecht.contains($0) }) else { spurenSchlecht = []; ablegen(); try? await Task.sleep(for: .seconds(3600)); continue }
+        if spurenZahl >= 60 { ablegen(); try? await Task.sleep(for: .seconds(spurenSeit + 901 - jetzt)); continue }
         spurenZahl += 1
-        do { neu[nr] = try await strava.spur(nr) ?? wege[nr]; fehler = 0 } catch { fehler += 1; if fehler == 3 { break } }   // ohne genauen Weg bleibt es beim groben
+        do { neu[nr] = try await strava.spur(nr) ?? wege[nr]; da.insert(nr); fehler = 0 }   // ohne genauen Weg bleibt es beim groben
+        catch { spurenSchlecht.insert(nr); fehler += 1; if fehler == 3 { fehler = 0; ablegen(); try? await Task.sleep(for: .seconds(900)) } }
         if neu.count == 20 { ablegen() }
       }
       holtSpuren = false; ablegen()
@@ -354,6 +367,9 @@ import WattbuchFunk
   }
   private func ladeBuch() {
     let w = speicher.wege() ?? [:]; if w != wege { wege = w }
+    #if os(iOS)
+    let fort = Abgleich.geloeschteFahrten(ordner: speicher.ordner).union(routenStand.weg), d = speicher.draussen().filter { !fort.contains("sv" + $0.key) }; if d != draussen { draussen = d }
+    #endif
     fahrten = speicher.kurze(ftpJetzt: werte.ftp).reversed(); ladeVolle()
     rechnePlan(); werteAus()
     guard !Modell.faehrt else { return }
@@ -471,7 +487,7 @@ import WattbuchFunk
   }
   /* Eigene Rad-Routen aus Strava als Strecken: nur am iPhone (der Fernseher bekommt sie über iCloud), höchstens einmal
      am Tag, auf Zuruf (Ziehen) frühestens nach einer Minute. Nie mit simulierter Rolle. */
-  private struct RoutenStand: Codable { var am = 0.0; var weg: [String] = []; var fahrtenAm: Double?; var letzte: Double?; var wegeGanz: Bool? }
+  private struct RoutenStand: Codable { var am = 0.0; var weg: [String] = []; var fahrtenAm: Double?; var letzte: Double?; var draussenGanz: Bool? }
   private var routenStand: RoutenStand {
     get { (try? JSONDecoder().decode(RoutenStand.self, from: Data(contentsOf: speicher.ordner.appendingPathComponent("strava-routen.json")))) ?? RoutenStand() }
     set { if let d = try? JSONEncoder().encode(newValue) { try? d.write(to: speicher.ordner.appendingPathComponent("strava-routen.json"), options: .atomic) } }
@@ -480,7 +496,7 @@ import WattbuchFunk
      Aktivität, die schon gesehen wurde; beim ersten Mal ab der jüngsten Strava-Fahrt, die hier liegt. */
   func holeFahrten(sofort: Bool) {
     let st = routenStand, jetzt = Date().timeIntervalSince1970
-    guard !Modell.faehrt, !sim, strava.verbunden, !holtFahrten, jetzt - (st.fahrtenAm ?? 0) > (sofort ? 60 : 3600) else { return }
+    guard !Modell.faehrt, !sim, strava.verbunden, !holtFahrten, jetzt - (st.fahrtenAm ?? 0) > (sofort ? 60 : st.draussenGanz == true ? 3600 : 240) else { return }
     holtFahrten = true
     let alle = speicher.fahrten().map { (id: $0.id, start: $0.start) }
     let juengste = alle.filter { $0.id.hasPrefix("sv") }.compactMap { datum($0.start)?.timeIntervalSince1970 }.max()
@@ -490,10 +506,10 @@ import WattbuchFunk
       do {
         let e = try await strava.fahrten(da: alle, weg: Set(st.weg), seit: seit, ftp: werte.ftp, weight: werte.weight)
         var s = routenStand; s.fahrtenAm = jetzt; s.letzte = e.letzte; routenStand = s
-        /* Karten: die Wege der neuen Fahrten gleich mit, die der alten einmal nachholen */
-        var w = e.wege
-        if st.wegeGanz != true, alle.contains(where: { $0.id.hasPrefix("sv") }), let alte = try? await strava.wege() { w.merge(alte) { a, _ in a }; s.wegeGanz = true; routenStand = s }
-        let mehr = speicher.wegeDazu(w)
+        /* Karten: die Wege der neuen Fahrten gleich mit, alles Ältere bei Strava einmal nachholen */
+        var w = e.wege, mehr = speicher.draussenDazu(e.draussen)
+        if st.draussenGanz != true, let a = try? await strava.wege() { w.merge(a.wege) { a, _ in a }; if speicher.draussenDazu(a.draussen, ganz: true) { mehr = true }; s = routenStand; s.draussenGanz = true; routenStand = s }
+        if speicher.wegeDazu(w) { mehr = true }
         #if DEBUG
         print("Strava-Fahrten: neu", e.neu.count)
         #endif

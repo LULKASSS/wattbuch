@@ -1,6 +1,7 @@
 /* Die Karte aller Draußen-Fahrten (Wunsch von Lukas, 01.01.2027: „ne heatmap … was ich dieses jahr gefahren bin, gern mit ner
    realistischen karte und da wo ich oft gefahren bin andere farben“). Satellitenbild von Apple, darauf jede Straße einmal, in der
-   Farbe und Breite dafür, wie viele Fahrten sie schon hatten. Gezeigt wird das jüngste Jahr mit Fahrten. Das Netz rechnet
+   Farbe und Breite dafür, wie viele Fahrten sie schon hatten. Auf geht sie mit dem jüngsten Jahr, das zehn Fahrten hat
+   (kartenjahr); drauf ist alles, was bei Strava liegt, auch was Wattbuch selbst nicht hat. Das Netz rechnet
    WattbuchKern/Spuren.swift; die Wege kommen aus Strava (Modell.kartenbuch). Apple erfährt nur, welchen Ausschnitt man ansieht. */
 #if os(iOS)
 import MapKit
@@ -36,7 +37,7 @@ private struct Netzkarte: UIViewRepresentable {
   func makeCoordinator() -> Zeichner { Zeichner() }
   func makeUIView(context: Context) -> Kartenflaeche {
     let k = Kartenflaeche(); k.delegate = context.coordinator; k.layoutMargins = UIEdgeInsets(top: 60, left: 14, bottom: 118, right: 14)   // Kompass und Apples Zeichen neben den Knöpfen
-    k.rand = UIEdgeInsets(top: 130, left: 30, bottom: 230, right: 30); return k
+    k.rand = UIEdgeInsets(top: 14, left: 30, bottom: 84, right: 30); return k   // kommt zu den layoutMargins dazu: frei zwischen Knöpfen und Fußzeile, auch am kleinsten iPhone
   }
   func updateUIView(_ k: Kartenflaeche, context: Context) {
     let z = context.coordinator
@@ -58,11 +59,11 @@ struct KartenSeite: View {
   @Environment(Modell.self) private var m
   @Environment(\.dismiss) private var zurueck
   @AppStorage("karteSchlicht") private var schlicht = false
-  @State private var wahl: Int?                                             // 0 = alle Jahre, nil = das jüngste
+  @State private var wahl: Int?                                             // 0 = alle Jahre, nil = das, mit dem sie aufgeht
   @State private var buch: Modell.Kartenbuch?
   private struct Lage: Equatable { var jahr: Int?, stand: Int, fahrten: Int }
   var body: some View {
-    let jahre = m.kartenjahre, j = wahl ?? jahre.first ?? 0, jahr = j == 0 ? nil : j
+    let jahre = m.kartenjahre, j = wahl ?? m.kartenjahrVorn ?? 0, jahr = j == 0 ? nil : j
     Netzkarte(buch: buch, jahr: jahr, schlicht: schlicht).ignoresSafeArea()
       .overlay(alignment: .top) {
         HStack {
@@ -106,7 +107,7 @@ struct KartenKachel: View {
   @State private var breite: CGFloat = 0
   private struct Lage: Equatable { var fahrten: Int, stand: Int, breite: CGFloat }
   var body: some View {
-    if let jahr = m.kartenjahre.first {
+    if let jahr = m.kartenjahrVorn {
       Kachel(wohin: .karte) {
         VStack(alignment: .leading, spacing: 0) {
           ZStack { Ton.mulde; if let b = bild { Image(uiImage: b).resizable().scaledToFill().transition(.opacity) } }
@@ -141,9 +142,10 @@ struct KartenKachel: View {
 }
 
 #if DEBUG
-/* Zum Ansehen (-sim -beispiel -kartenbeispiel): 44 erfundene Fahrten auf erfundenen Straßen, die vorn oft, hinten selten befahren sind */
+/* Zum Ansehen (-sim -beispiel -kartenbeispiel): 60 erfundene Fahrten auf erfundenen Straßen, die vorn oft, hinten selten befahren sind */
 func kartenBeispiel(_ sp: Speicher) {
   guard sp.fahrt("sv91000") == nil else { return }
+  var aelter: [String: Draussen] = [:]
   let orte: [(Double, Double)] = [(0, 0), (4, 1), (7, 5), (3, 8), (-3, 7), (-5, 2), (11, 8), (13, 2), (8, -4), (1, -6), (-6, -5), (16, 11), (-11, 9)]   // km Ost, Nord
   let runden = [[0, 1, 2, 3, 4, 5, 0], [0, 1, 2, 3, 0], [0, 1, 7, 8, 9, 0], [0, 1, 2, 6, 11, 7, 1, 0], [0, 5, 12, 4, 5, 0], [0, 9, 10, 5, 0], [0, 1, 2, 1, 0]]
   func strasse(_ a: Int, _ b: Int) -> [[Double]] {                          // zwischen zwei Orten immer dieselbe, egal in welcher Richtung
@@ -154,14 +156,16 @@ func kartenBeispiel(_ sp: Speicher) {
     }
     return a < b ? s : s.reversed()
   }
-  for i in 0..<44 {
-    let r = runden[[0, 1, 1, 6, 2, 1, 6, 0, 3, 1, 6, 4, 5, 1][i % 14]], nr = "9100\(i)", vor = Double(8 + i * 9) * 86400, rausch = Double((i * 7) % 9 - 4) * 0.00002
+  for i in 0..<60 {                                                         // die letzten 16 kennt nur Strava, zwei Jahre davor
+    let r = runden[[0, 1, 1, 6, 2, 1, 6, 0, 3, 1, 6, 4, 5, 1][i % 14]], nr = "9100\(i)", vor = Double(8 + i * 9 + (i < 44 ? 0 : 365)) * 86400, rausch = Double((i * 7) % 9 - 4) * 0.00002
     let w = zip(r, r.dropFirst()).flatMap { strasse($0, $1) }.map { [$0[0] + rausch, $0[1] + rausch] }
     let km = zip(w, w.dropFirst()).reduce(0) { $0 + hypot(($1.1[0] - $1.0[0]) * 111.32, ($1.1[1] - $1.0[1]) * 70.8) }, n = Int(km / 27 * 3600)
+    if i >= 44 { aelter[nr] = Draussen(start: isoText(Date().addingTimeInterval(-vor)), meter: km * 1000); sp.wegeDazu([nr: alsPolyline(w)]); continue }
     var f = Fahrt(id: "sv" + nr, start: isoText(Date().addingTimeInterval(-vor)), name: ["Feierabendrunde", "Zum See", "Große Schleife"][i % 3], p: (0..<n).map { 150 + 30 * sin(Double($0) / 90) }, gain: km * 9, trainer: false, ftp: 210, weight: 75)
     f.dist = (0..<n).map { km * 1000 * Double($0 + 1) / Double(n) }; f.alt = (0..<n).map { 220 + 60 * sin(Double($0) / 700) }; f.src = "strava"
     sp.fahrtSpeichern(f); sp.wegeDazu([nr: alsPolyline(w)])
   }
+  sp.draussenDazu(aelter)
 }
 #endif
 #endif

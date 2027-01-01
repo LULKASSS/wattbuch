@@ -395,10 +395,17 @@ Bis dahin blieb alles von Garmin mit Absicht auf dem iPhone. Lukas hat zugestimm
 - Am 01.01.2027 zu TestFlight hochgeladen: Apple TV Build 2612311641 (angenommen, Verarbeitung bei Apple nicht abgewartet). Der gleichnamige Build fürs iPhone ist schon überholt: Dort zählt 2701011221, mit Garmin für den Fernseher und der Karte.
 
 ## Karte aller Draußen-Fahrten am iPhone (Wunsch von Lukas, 01.01.2027: „ne heatmap … was ich dieses jahr gefahren bin, gern mit ner realistischen karte“)
-- **Zu sehen:** bei den Fahrten eine Kachel mit Satellitenbild, dahinter die ganze Karte zum Schieben und Zoomen. Jede Straße einmal, von Blau (1×) über Violett, Rot und Orange bis Gelb (ab 16×). Oben Jahr und der Wechsel zwischen Satellit und Karte, unten Kilometer, Fahrten und die Farben. Am 1. Januar ist „dieses Jahr“ leer, darum steht vorn das jüngste Jahr mit Fahrten.
+- **Zu sehen:** bei den Fahrten eine Kachel mit Satellitenbild, dahinter die ganze Karte zum Schieben und Zoomen. Jede Straße einmal, von Blau (1×) über Violett, Rot und Orange bis Gelb (ab 16×). Oben Jahr und der Wechsel zwischen Satellit und Karte, unten Kilometer, Fahrten und die Farben. Auf geht sie mit dem jüngsten Jahr, das zehn Fahrten hat, sonst mit dem vollsten (`kartenjahr`): Nach der ersten Runde an Neujahr stand sonst eine Karte mit einer einzigen Fahrt da.
 - **Gezählt** wird in `WattbuchKern/Spuren.swift`: Felder von 20 m samt Nachbarn, jede Fahrt je Stelle einmal (Rückweg und Runden zählen nicht doppelt), Kreuzungen mit beliebten Straßen leuchten nicht auf, Kehren bleiben ganz. Urlaubsrunden sind gezeichnet, bestimmen aber nicht den ersten Ausschnitt. 150 Fahrten zu 60 km brauchen am M1 Pro eine halbe Sekunde, im Hintergrund.
-- **Genaue Wege:** In der Liste schickt Strava vereinfachte Wege. Beim Öffnen der Karte holt das iPhone je Fahrt einmal den genauen (höchstens 60 je Viertelstunde), bis dahin und ohne Netz gelten die groben.
+- **Genaue Wege:** In der Liste schickt Strava vereinfachte Wege. Beim Öffnen der Karte holt das iPhone je Fahrt einmal den genauen (höchstens 60 je Viertelstunde, danach von selbst weiter, solange die App offen ist), bis dahin und ohne Netz gelten die groben.
 - Geprüft: Swift-Tests (83), iPhone und Apple TV bauen, im Simulator mit erfundenen Fahrten hell, dunkel, Satellit, Karte, herangezoomt, Jahr gewechselt. **Nicht geprüft:** die echten Wege, das Nachholen der genauen aus dem echten Strava, ein echtes iPhone.
+
+### Ältere Fahrten aus Strava (Wunsch von Lukas, 01.01.2027: „Er hat bei strava nicht die alten routen nachgezogen“)
+- **Warum sie fehlten:** Die Karte zeichnete nur Fahrten, die es in Wattbuch gibt. Strava reicht weiter zurück, und am Mac kommen mit der gemeinsamen Strava-App gar keine neuen Draußen-Fahrten dazu.
+- **Jetzt (iPhone und Mac):** Drauf ist jede Draußen-Radfahrt aus Stravas Liste ab fünf Minuten, ohne Rolle und Zwift, ohne in Wattbuch Gelöschtes (`draussenAus`, in beiden Sprachen). Gemerkt werden nur Nummer, Start und Länge, nur auf dem Gerät. Fahrtenliste, Saison, FTP und Apple TV bleiben, wie sie sind.
+- Das iPhone holt die ganze Liste nach dem Update einmal, danach kommen neue Fahrten wie bisher dazu; der Mac liest sie ohnehin täglich ganz.
+- Erster Ausschnitt am iPhone: Die Ränder kamen zu den `layoutMargins` dazu, am kleinsten iPhone stand deshalb halb Deutschland da. Jetzt füllt die Gegend den Platz zwischen Knöpfen und Fußzeile.
+- Geprüft: `npm test` (105 Logik-, 23 App-Tests), Swift-Tests (84), im Simulator mit erfundenen Fahrten (kleinstes iPhone, Jahr 2024 nur mit Fahrten, die Wattbuch nicht hat). **Nicht geprüft:** mit dem echten Strava.
 
 ## Karte aller Draußen-Fahrten am Mac (Wunsch von Lukas, 01.01.2027: „Und macbook“)
 - **Zu sehen:** dasselbe wie am iPhone, mit denselben Farben und derselben Rechnung (`src/kern/spuren.ts`, verglichen in `spurenWieAmMac`). Regeln in `CLAUDE.md`.

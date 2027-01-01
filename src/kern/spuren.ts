@@ -8,6 +8,13 @@ export const OFT = [1, 2, 4, 8, 16];
 export function oftStufe(n: number): number { let s = 0; for (let i = 0; i < OFT.length; i++) if (n >= OFT[i]) s = i; return s; }
 export const oftName = (i: number) => i === 0 ? '1×' : i === OFT.length - 1 ? `ab ${OFT[i]}×` : `${OFT[i]}–${OFT[i + 1] - 1}×`;
 
+/* Das Jahr, mit dem die Karte aufgeht (jahre: eins je Fahrt): das jüngste mit mindestens zehn Fahrten, sonst das mit den meisten.
+   Sonst stünde nach der ersten Runde an Neujahr eine fast leere Karte da. 0 = keine Fahrten */
+export function kartenjahr(jahre: number[]): number {
+  const zahl = new Map<number, number>(); for (const j of jahre) zahl.set(j, (zahl.get(j) || 0) + 1);
+  const l = [...zahl].sort((a, b) => b[0] - a[0]); return (l.find(x => x[1] >= 10) || l.reduce((a, b) => b[1] > a[1] ? b : a, [0, 0]))[0];
+}
+
 export interface Spurnetz {
   stufen: Wegpunkt[][][];                                    // je Stufe ihre Linien
   meist: number;                                             // so oft kam man an der beliebtesten Stelle vorbei

@@ -42,6 +42,11 @@ public actor Abgleich {
     stand = (try? JSONDecoder().decode(Stand.self, from: Data(contentsOf: ordner.appendingPathComponent("abgleich.json")))) ?? Stand()
     if stand.kennt != Abgleich.arten { stand.marke = nil; stand.kennt = Abgleich.arten }
   }
+  /* Fahrten, die auf irgendeinem Gerät gelöscht wurden */
+  public static func geloeschteFahrten(ordner: URL) -> Set<String> {
+    let st = (try? JSONDecoder().decode(Stand.self, from: Data(contentsOf: ordner.appendingPathComponent("abgleich.json")))) ?? Stand()
+    return Set(st.datei.filter { $0.key.hasPrefix("fahrten/") && $0.value.hasPrefix("weg") }.map { String($0.key.dropFirst(8).dropLast(5)) })
+  }
   private func sichern() { if let d = try? JSONEncoder().encode(stand) { try? d.write(to: merk, options: .atomic) } }
   private func url(_ name: String) -> URL { ordner.appendingPathComponent(name) }
   private static func abdruck(_ d: Data) -> String { SHA256.hash(data: d).prefix(8).map { String(format: "%02x", $0) }.joined() }

@@ -45,6 +45,13 @@ public final class Speicher {
   /* Dieselben Wege genau, nur auf diesem iPhone und nicht im Abgleich: Sie sind groß und lassen sich jederzeit neu holen */
   public func spuren() -> [String: String] { lies(ordner.appendingPathComponent("spuren.json"), [String: String].self) ?? [:] }
   public func spurenDazu(_ neu: [String: String]) { if !neu.isEmpty { schreib(ordner.appendingPathComponent("spuren.json"), spuren().merging(neu) { _, n in n }) } }
+  /* Welche davon draußen waren, auch Fahrten, die es hier nicht gibt (StravaFahrten.swift); ebenfalls nur auf diesem iPhone */
+  public func draussen() -> [String: Draussen] { lies(ordner.appendingPathComponent("draussen.json"), [String: Draussen].self) ?? [:] }
+  /* ganz: die Liste ist vollständig und ersetzt die alte. Wahr, wenn sich etwas ändert */
+  @discardableResult public func draussenDazu(_ neu: [String: Draussen], ganz: Bool = false) -> Bool {
+    let alt = draussen(), alle = ganz ? neu : alt.merging(neu) { _, n in n }; if alle == alt { return false }
+    schreib(ordner.appendingPathComponent("draussen.json"), alle); return true
+  }
   /* neu gelesen wird nur, wenn sich die Zahl der Dateien geändert hat (das Verzeichnis zu zählen kostet fast nichts) */
   public func fahrten() -> [Fahrt] {
     let n = (try? fm.contentsOfDirectory(atPath: dir("fahrten").path))?.count ?? 0

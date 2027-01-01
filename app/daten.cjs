@@ -113,6 +113,9 @@ function createDaten(dir) {
     /* Wege der Fahrten aus Strava, gepackt wie dort (Strava-ID → Polyline); nur für die Karten, bleibt auf diesem Gerät */
     wege: () => lies(path.join(dir, 'strava-wege.json'), null),
     wegeSpeichern: w => { schreib(path.join(dir, 'strava-wege.json'), w); melde(); },
+    /* Welche davon draußen waren: Strava-ID → [Start, Meter], auch Fahrten, die es hier nicht gibt (älter als die App) */
+    draussen: () => lies(path.join(dir, 'strava-draussen.json'), null),
+    draussenSpeichern: d => schreib(path.join(dir, 'strava-draussen.json'), d),
     /* Dieselben Wege genau, für die Karte aller Draußen-Fahrten: je Fahrt einmal geholt, auch nur auf diesem Gerät */
     spuren: () => lies(path.join(dir, 'strava-spuren.json'), {}),
     spurenDazu: w => schreib(path.join(dir, 'strava-spuren.json'), { ...lies(path.join(dir, 'strava-spuren.json'), {}), ...w }),

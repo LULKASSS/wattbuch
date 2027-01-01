@@ -18,7 +18,7 @@ import { weltkurve, naehe } from '../src/kern/kurve';
 import { szenen } from '../src/kern/szenen';
 import { FORMEN, bergform, landschaft, richtung } from '../src/buehne/welt/landschaft';
 import { einpassung, gefahren, hoeheBei, kmSchritt, profilAus, steigungBei, stelle, stueck, weg } from '../src/kern/karte';
-import { aufKarte, spurnetz } from '../src/kern/spuren';
+import { aufKarte, kartenjahr, spurnetz } from '../src/kern/spuren';
 import { createRequire } from 'node:module';
 const kz = createRequire(import.meta.url)('../app/kennzahl.cjs');
 
@@ -177,7 +177,8 @@ const karte = {
 /* ---------- Netz der Draußen-Fahrten: 21 erfundene Fahrten auf fünf Schleifen, leicht versetzt, eine weit weg ---------- */
 const schleife = (i: number) => Array.from({ length: 401 }, (_, k) => { const a = k / 400 * 2 * Math.PI, r = .05 * (1 + .3 * Math.sin(a * 3 + i % 5)); return [50.0123 + r * Math.sin(a) + i * 1.3e-5, 9.0456 + r * 1.5 * (Math.cos(a) - 1) + i * .7e-5]; });
 const netz = spurnetz([...Array.from({ length: 20 }, (_, i) => schleife(i)), schleife(3).map(([b, l]) => [b - 9, l + 4])]);
-const spuren = { meist: netz.meist, von: netz.von, bis: netz.bis, stufen: netz.stufen.map(s => ({ linien: s.length, punkte: s.reduce((n, l) => n + l.length, 0), b: s.flat().reduce((n, p) => n + p[0], 0), l: s.flat().reduce((n, p) => n + p[1], 0) })), karte: [[0, 0], [50, 9], [-33.5, 151.2]].map(([b, l]) => aufKarte(b, l)) };
+const spuren = { meist: netz.meist, von: netz.von, bis: netz.bis, stufen: netz.stufen.map(s => ({ linien: s.length, punkte: s.reduce((n, l) => n + l.length, 0), b: s.flat().reduce((n, p) => n + p[0], 0), l: s.flat().reduce((n, p) => n + p[1], 0) })), karte: [[0, 0], [50, 9], [-33.5, 151.2]].map(([b, l]) => aufKarte(b, l)),
+  jahr: [[], [2027], [2027, ...Array(9).fill(2026), 2025, 2025], [...Array(10).fill(2027), ...Array(80).fill(2026)], [2026, 2025, 2026, 2025]].map(kartenjahr) };
 
 const abstand = welt.map(w => w.abstand);
 const out = { abstand, welt: welt.map(w => ({ ...w, abstand: undefined })), karte, spuren, saison: saisonT, kennzahl, form: formT, physik, strecken, testbahn: { id: tb.id, dist: tb.dist, n: tb.ele.length, line: tb.line }, fahrten, coach, rampe, aufnahme, start, rivale, format };
